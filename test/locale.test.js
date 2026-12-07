@@ -29,7 +29,8 @@ test('resolves links, saved preferences, and browser languages in order', () => 
   assert.equal(resolveLanguage(undefined, undefined, ['fr', 'zh-HK']), 'zh-TW');
   assert.equal(resolveLanguage(undefined, undefined, ['zh-Hans-HK']), 'zh');
   assert.equal(resolveLanguage(undefined, undefined, ['ja-JP']), 'ja');
-  assert.equal(resolveLanguage(undefined, undefined, ['fr-FR']), 'zh');
+  assert.equal(resolveLanguage(undefined, undefined, ['fr-FR']), 'ja');
+  assert.equal(resolveLanguage(undefined, undefined, []), 'ja');
 });
 
 test('resolves legacy quota messages in the selected language', async () => {

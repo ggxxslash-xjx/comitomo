@@ -1,5 +1,9 @@
 # コミとも
 
+**[Try the browser demo](https://ggxxslash-xjx.github.io/comitomo-demo/)**
+
+Explore routes and settlement with a sample group of four. Each edition has 36 fictional circles and 72 items. No sign-in required.
+
 [日本語](README.md) · [中文](README.zh-CN.md) · [English](README.en.md)
 
 An unofficial Comic Market web app for circle favorites, group purchasing, venue routing, and expense settlement. Maps cover **C109 (December 29–31, 2026)** and **C108 (August 15–16, 2026)** at Tokyo Big Sight.
@@ -8,47 +12,24 @@ An unofficial Comic Market web app for circle favorites, group purchasing, venue
 
 [![Where private shopping plans are stored, how AI reads a menu, and how a sellout changes the route](docs/images/00-privacy-ai.png)](docs/images/00-privacy-ai.png)
 
-Your favorites, personal item choices, quantities, and notes stay in this browser. The app server does not store your private shopping list. Group members see only the circles or items you choose to share.
-
-With X and GPT configured, the app looks up one public circle name or X handle at a time. It finds the event menu, reads item names and prices, and crops individual product images. On event days, it periodically checks announcements from shared circles and updates the list and route when items sell out or return to stock.
-
-A fresh self-hosted installation starts with an empty circle list. Choose an edition and add circles to see its booth map, menus and shopping list. When a public X post is analyzed, the preview shows token usage and an estimated cost.
-
-The language menu lists 日本語, 简体中文, 繁體中文, English, and 한국어, in that order. On the first visit the app matches the browser’s preferred languages and falls back to Simplified Chinese. A manual choice is saved on the device. Artist, circle and product names retain their original spelling.
-
-## Try the demo
-
-[Open the demo](https://ggxxslash-xjx.github.io/comitomo-demo/)
-
-A new demo opens with 36 fictional circles, 72 items and four group members. Edit quantities and buyers, compare member routes, and inspect purchase allocations, handoffs and balances. You can also enter your own circles and items without signing in. Try maps, routes, purchase records, and ZIP export and restore. The app works offline after the first visit finishes caching.
-
-X search, GPT menu analysis and item crops, and live stock updates are unavailable in the static demo. To use them, deploy your own server and configure `X_BEARER_TOKEN` and `OPENAI_API_KEY`. Group sharing and sync also require a backend.
-
 ## Feature guide
 
 Open any image to view it at full size. Circles, merchandise, posts, purchases, and balances are fictional.
 
 [![Feature overview](docs/images/04-feature-guide.png)](docs/images/04-feature-guide.png)
 
-Follow the workflow from preparation and venue routing through group purchasing and settlement.
-
 [![Original menu and individual item crops](docs/images/01-preparation.png)](docs/images/01-preparation.png)
-
-Compare the fictional circle 灯台ラムネ制作室’s original menu with three item crops, planned quantities, and device-only notes.
 
 [![Event-day map and stock updates](docs/images/02-event-day.png)](docs/images/02-event-day.png)
 
-Fictional stops appear on the official venue map. A sellout changes the shopping list and route.
-
 [![Group purchases, handoffs and net settlement](docs/images/03-group-settlement.png)](docs/images/03-group-settlement.png)
-
-Compare requested and purchased quantities, check off handoffs, and see the balance after offsets.
 
 [![Booth pickups, cash help and backups](docs/images/05-field-tools.png)](docs/images/05-field-tools.png)
 
-Set pickup and gift reminders, confirm a cash handover on both sides, sync after reconnecting, and preview a ZIP before merging it.
-
 ## Using the app
+
+<details>
+<summary>Show usage details</summary>
 
 1. Import a Web Catalog CSV/TSV, paste a list, add a circle by hand or X handle/post, carry over an edition, or restore a ZIP. All dates and unplaced circles in the open edition enter a device-local artwork queue. While online, the app looks up each public circle name or handle and displays current covers, menus and identifiable item crops in the circle list. Missing announcements are checked again and lookups resume after quota resets.
 2. Select items on their cards, choose quantities, add a local note, enlarge a crop or open the original poster. The site processes one public identity per lookup. The favorites file, private shopping choices and notes stay on the device. Sharing a circle or item with a group is explicit.
@@ -62,6 +43,12 @@ Choose sharing separately for each item. When you share an item, the app shows a
 Open a circle’s booth visit notes to record gifts, letters, reservations, booth hours, or queue status. Gift and pickup visits can stay on your route after a sellout. Members can opt in to share public booth queue reports, arrange meetups, and open the handoff checklist. Save sold-out items to your device’s post-event shopping list. Export the day’s itinerary and reminders as a tall PNG, or use Print to save a PDF. Pickup credentials stay on the device and are omitted from exports.
 
 Use ZIP backup to save your personal lists, purchase records, reminders, and local images across editions. On another device, preview the archive before merging it. If a record ID already exists, the current device wins. Store the archive securely because it contains personal data.
+
+A fresh self-hosted installation starts with an empty circle list. Choose an edition and add circles to see its booth map, menus and shopping list. When a public X post is analyzed, the preview shows token usage and an estimated cost.
+
+The language menu lists 日本語, 简体中文, 繁體中文, English, and 한국어, in that order. On the first visit the app matches the browser’s preferred languages and falls back to Japanese. A manual choice is saved on the device. Artist, circle and product names retain their original spelling.
+
+</details>
 
 ## Privacy and offline use
 
@@ -82,7 +69,7 @@ node --test
 node scripts/build.mjs
 ```
 
-Run `node scripts/build-demo.mjs` to build the static demo in `dist/demo/`. Publish the contents of that directory at the root of the publishing branch in a dedicated GitHub Pages demo repository.
+Run `node scripts/build-demo.mjs` to build the static demo in `dist/demo/`. Publish the contents of that directory at the root of the publishing branch in a dedicated GitHub Pages demo repository. X search, AI menu analysis, live stock updates and group sync across devices require a self-hosted server.
 
 The development server defaults to `http://127.0.0.1:4173`. Set `COMIKE_PORT` to use a different port. Local SQLite data is stored in the ignored `.data/` directory. The build produces `dist/server/index.js`. Production requires HTTPS, a D1 binding named `DB`, and the migrations in `drizzle/`. For Sites, the build generates `dist/.openai/hosting.json`. To supply a project ID, optionally create a local `.openai/hosting.json` with `d1` set to `DB`, `r2` set to `null`, and your `project_id`.
 

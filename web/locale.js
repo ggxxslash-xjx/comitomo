@@ -24,7 +24,7 @@ export function normalizeLanguage(value) {
 
 export function resolveLanguage(requested, saved, preferred = []) {
   return normalizeLanguage(requested) || normalizeLanguage(saved) ||
-    preferred.map(normalizeLanguage).find(Boolean) || 'zh';
+    preferred.map(normalizeLanguage).find(Boolean) || 'ja';
 }
 
 function selectedLanguage() {
