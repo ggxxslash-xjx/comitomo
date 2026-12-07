@@ -1,8 +1,8 @@
 const basePath = new URL(self.registration.scope).pathname;
 const prefix = basePath === '/' ? 'comike-shell-v' : 'comitomo:' + basePath + ':shell-v';
-const cacheName = prefix + '67';
+const cacheName = prefix + '68';
 const artworkCache = 'comike-c108-art';
-const shell = ['/', '/style.css', '/app.js', '/screen-fit.js', '/releases.js', '/outings.js', '/day-plans.js', '/day-export.js', '/locale.js', '/translations.js', '/core.js', '/support.js', '/events.js', '/c108-samples.js', '/c108-data.js', '/c108-east.svg', '/c108-east7.svg', '/c108-west.svg', '/c108-south.svg', '/venue.js', '/venue-ids.js', '/venue-view.js', '/artwork.js', '/backup.js', '/zip.js', '/profile-storage.js', '/c109-data.js', '/c109-east.svg', '/c109-east7.svg', '/c109-west.svg', '/c109-south.svg', '/hinata-64.png', '/hinata-180.png', '/hinata-192.png', '/hinata-512.png', '/app.webmanifest'].map(path => basePath + path.slice(1));
+const shell = ['/', '/style.css', '/app.js', '/screen-fit.js', '/releases.js', '/outings.js', '/demo-group.js', '/day-plans.js', '/day-export.js', '/locale.js', '/translations.js', '/core.js', '/support.js', '/events.js', '/c108-samples.js', '/c108-data.js', '/c108-east.svg', '/c108-east7.svg', '/c108-west.svg', '/c108-south.svg', '/venue.js', '/venue-ids.js', '/venue-view.js', '/artwork.js', '/backup.js', '/zip.js', '/profile-storage.js', '/c109-data.js', '/c109-east.svg', '/c109-east7.svg', '/c109-west.svg', '/c109-south.svg', '/hinata-64.png', '/hinata-180.png', '/hinata-192.png', '/hinata-512.png', '/app.webmanifest'].map(path => basePath + path.slice(1));
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(cacheName)
     .then(cache=>cache.addAll(shell.map(path=>new Request(path,{cache:'reload'}))))

@@ -12,7 +12,7 @@ The language menu lists 日本語, 简体中文, 繁體中文, English, and 한�
 
 [Open the demo](https://ggxxslash-xjx.github.io/comitomo-demo/)
 
-Add fictional sample circles or enter your own circles and items without signing in. Try maps, routes, purchase records, and ZIP export and restore. The app works offline after the first visit finishes caching.
+A new demo opens with 36 fictional circles, 72 items and four group members. Edit quantities and buyers, compare member routes, and inspect purchase allocations, handoffs and balances. You can also enter your own circles and items without signing in. Try maps, routes, purchase records, and ZIP export and restore. The app works offline after the first visit finishes caching.
 
 X search, GPT menu analysis and item crops, and live stock updates are unavailable in the static demo. To use them, deploy your own server and configure `X_BEARER_TOKEN` and `OPENAI_API_KEY`. Group sharing and sync also require a backend.
 
@@ -76,7 +76,7 @@ node scripts/build.mjs
 
 Run `node scripts/build-demo.mjs` to build the static demo in `dist/demo/`. Publish the contents of that directory at the root of the publishing branch in a dedicated GitHub Pages demo repository.
 
-The development server defaults to `http://127.0.0.1:4173`. Set `COMIKE_PORT` to use a different port. Local SQLite data is stored in the ignored `.data/` directory. The build produces `dist/server/index.js`. Production requires HTTPS, a D1 binding named `DB`, and the migrations in `drizzle/`. For Sites, copy `.openai/hosting.example.json` to `.openai/hosting.json` and add your own `project_id`. Git ignores this local configuration.
+The development server defaults to `http://127.0.0.1:4173`. Set `COMIKE_PORT` to use a different port. Local SQLite data is stored in the ignored `.data/` directory. The build produces `dist/server/index.js`. Production requires HTTPS, a D1 binding named `DB`, and the migrations in `drizzle/`. For Sites, the build generates `dist/.openai/hosting.json`. To supply a project ID, optionally create a local `.openai/hosting.json` with `d1` set to `DB`, `r2` set to `null`, and your `project_id`.
 
 For optional X integration, copy `.env.example` to `.env.local`, fill in your own values, then run `node --env-file=.env.local scripts/dev.mjs`. Use server-side secrets with the same names when deploying.
 

@@ -12,7 +12,7 @@
 
 [デモを開く](https://ggxxslash-xjx.github.io/comitomo-demo/)
 
-架空のサークルを追加し、サークルリスト、商品の手入力、会場図とルート、購入記録、ZIP の書き出しと取り込みを試せます。初回のキャッシュ完了後はオフラインでも使えます。
+初回は架空の36サークルと72商品、4人グループが登録されています。希望数や買い手を変えて、各自の巡回ルート、購入の配分、受け渡しや精算を確認できます。サークルリスト、商品の手入力、会場図とルート、購入記録、ZIP の書き出しと取り込みを試せます。初回のキャッシュ完了後はオフラインでも使えます。
 
 X検索、GPTによるお品書きの解析・切り抜き、在庫の自動更新を利用するには、自分でサーバーを運用し、`X_BEARER_TOKEN` と `OPENAI_API_KEY` を設定してください。静的デモでは利用できません。グループでの共有と同期にもサーバーが必要です。
 
@@ -76,7 +76,7 @@ node scripts/build.mjs
 
 `node scripts/build-demo.mjs` で静的デモを `dist/demo/` に生成します。このディレクトリの内容を独立したデモ用リポジトリの GitHub Pages 配信元に配置します。
 
-開発サーバーは既定で `http://127.0.0.1:4173` を使用します。`COMIKE_PORT` で変更できます。SQLite は Git 管理外の `.data/` に作成されます。ビルド済みの Worker は `dist/server/index.js` です。運用時は HTTPS、D1 の `DB` バインディング、および `drizzle/` のマイグレーションが必要です。Sites に配備するには、`.openai/hosting.example.json` を `.openai/hosting.json` にコピーし、自分の `project_id` を追加します。このファイルは Git の対象外です。
+開発サーバーは既定で `http://127.0.0.1:4173` を使用します。`COMIKE_PORT` で変更できます。SQLite は Git 管理外の `.data/` に作成されます。ビルド済みの Worker は `dist/server/index.js` です。運用時は HTTPS、D1 の `DB` バインディング、および `drizzle/` のマイグレーションが必要です。Sites 用の `dist/.openai/hosting.json` はビルド時に生成します。プロジェクト固有の設定が必要な場合は、ローカルの `.openai/hosting.json` に `d1`（`DB`）、`r2`（`null`）、`project_id` を指定できます。
 
 X 連携を有効にするには、`.env.example` を `.env.local` にコピーし、手元の値を設定してから `node --env-file=.env.local scripts/dev.mjs` を実行します。本番環境では同じ名前でサーバーのシークレットに登録します。
 

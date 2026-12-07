@@ -12,7 +12,7 @@
 
 [打开演示](https://ggxxslash-xjx.github.io/comitomo-demo/)
 
-无需登录。添加虚构示例社团或手动录入社团和商品，即可查看地图和路线、登记购买，并导出或恢复 ZIP。首次缓存完成后可离线使用。
+无需登录。首次打开已加入四人示例团，包含 36 个虚构社团、72 件商品和已选需求。可调整数量与买手，查看成员路线、实购分配、交接和互抵结算。也可手动录入社团和商品，即可查看地图和路线、登记购买，并导出或恢复 ZIP。首次缓存完成后可离线使用。
 
 静态演示无法使用 X 搜索、GPT 品书识别与切图、实时库存更新。这些功能需自行部署服务端并配置 `X_BEARER_TOKEN` 和 `OPENAI_API_KEY`。拼团共享与同步也需要后端。
 
@@ -76,7 +76,7 @@ node scripts/build.mjs
 
 运行 `node scripts/build-demo.mjs` 在 `dist/demo/` 生成静态演示。将该目录内容发布到独立演示仓库的 GitHub Pages 发布分支根目录。
 
-本地预览默认使用 `http://127.0.0.1:4173`，可用 `COMIKE_PORT` 修改端口。SQLite 数据保存在 Git 忽略的 `.data/`。构建产物是 `dist/server/index.js`。部署需要 HTTPS、名为 `DB` 的 D1 绑定和 `drizzle/` 下的迁移。在 Sites 上部署时，将 `.openai/hosting.example.json` 复制为 `.openai/hosting.json`，添加自己的 `project_id`。本地部署配置已加入 Git 忽略列表。
+本地预览默认使用 `http://127.0.0.1:4173`，可用 `COMIKE_PORT` 修改端口。SQLite 数据保存在 Git 忽略的 `.data/`。构建产物是 `dist/server/index.js`。部署需要 HTTPS、名为 `DB` 的 D1 绑定和 `drizzle/` 下的迁移。构建会自动生成 Sites 所需的 `dist/.openai/hosting.json`。如需绑定自己的项目，可在本机另建 `.openai/hosting.json`，填写 `d1`（`DB`）、`r2`（`null`）和 `project_id`。
 
 要启用 X 功能，将 `.env.example` 复制到 `.env.local`，填写自己的值，然后运行 `node --env-file=.env.local scripts/dev.mjs`。线上使用同名服务端秘密变量。
 

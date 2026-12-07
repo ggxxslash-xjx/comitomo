@@ -57,18 +57,41 @@ try {
       assert.equal(await action('batch-open').isDisabled(), true);
       assert.equal(await modal.count(), 0);
       await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-      await action('demo-circles').click();
-      assert.equal(await rows.count(), 2);
+      const saved = () => page.evaluate(() => {
+        const key=Object.keys(localStorage).find(key=>key.startsWith('comike-together-v1:viewer:pages-demo:'));
+        return JSON.parse(localStorage.getItem(key)).local;
+      });
+      assert.equal((await saved()).circles.length,36);
+      const dayCount=await rows.count();
+      assert.ok(dayCount>=10);
       assert.equal(await action('demo-circles').count(), 0);
       await action('circle-new').click();
       await modal.locator('[name=name]').fill('Blue Lantern QA');
       await submit('circle');
       assert.equal(await rows.filter({hasText:'Blue Lantern QA'}).count(), 1);
-      await sample.locator('[data-plan-change=qty]').fill('3');
-      await sample.locator('[data-plan-change=qty]').press('Tab');
+      await sample.locator('[data-plan-change=qty]').first().fill('3');
+      await sample.locator('[data-plan-change=qty]').first().press('Tab');
 
+      await rows.filter({hasText:'紙ひこうき観測所'}).locator('[data-action=circle-open]').click();
+      await modal.locator('[name=assignee]').selectOption('ren');
+      await submit('circle');
       await nav('team');
-      assert.match(await page.locator('#active-day-content').innerText(), /self-hosted server/);
+      assert.match(await page.locator('.team-stop').filter({hasText:'紙ひこうき観測所'}).locator('.team-product p').first().innerText(), /レン/);
+      assert.match(await page.locator('#team-tasks').innerText(), /ミオ|レン|ソラ/);
+      assert.ok(await page.locator('.team-product').count()>0);
+      await nav('route');
+      assert.equal(await page.locator('#buyer option').count(),4);
+      await page.locator('#buyer').selectOption('sora');
+      await page.locator('#buyer').selectOption('self');
+      await action('purchase-batch').first().click();
+      await modal.locator('[data-action=purchase-proportional]').click();
+      await submit('purchase-batch');
+      await modal.waitFor({state:'hidden'});
+      await nav('ledger');
+      assert.ok(await page.locator('.settlement-pair').count()>0);
+      const handoff=action('handoff').first();
+      await handoff.check();
+      assert.equal(await handoff.isChecked(),true);
       assert.equal(await action('create').count(), 0);
       await nav('route');
       await page.locator('.venue-marker').first().waitFor();
@@ -77,18 +100,18 @@ try {
       assert.equal(await action('support-create').count(), 0);
       await page.locator('#event-selection').selectOption('C108');
       await page.waitForURL(site+'?event=C108&lang=en');
-      await action('demo-circles').click();
+      assert.equal(await action('demo-circles').count(),0);
       await nav('route');
       await page.locator('.venue-marker').first().waitFor();
       assert.match(await page.locator('.venue-floor image').getAttribute('href'), /^\.\/c108-.*\.svg$/);
 
       disconnected = true;
       await page.goto(site+'index.html?event=C109&lang=en');
-      assert.equal(await rows.count(), 3);
-      assert.equal(await sample.locator('[data-plan-change=qty]').inputValue(), '3');
+      assert.equal(await rows.count(), dayCount+1);
+      assert.equal(await sample.locator('[data-plan-change=qty]').first().inputValue(), '3');
       await nav('route');
       await page.locator('.venue-marker').first().waitFor();
-      await page.locator('.stop').filter({hasText:'灯台ラムネ制作室'}).locator('[data-action=buy]').click();
+      await page.locator('.stop').filter({hasText:'灯台ラムネ制作室'}).locator('[data-action=buy]').first().click();
       await modal.locator('[name=qty]').fill('1');
       await submit('buy');
       await modal.waitFor({state:'hidden'});
@@ -102,6 +125,13 @@ try {
       assert.match(download.suggestedFilename(), /\.zip$/);
       disconnected = false;
       const fresh = await browser.newPage();
+      // A pre-upgrade device with its own planner keeps its data and may opt in.
+      await fresh.addInitScript(() => {
+        const key='comike-together-v1:viewer:pages-demo:'+location.pathname;
+        if (!localStorage.getItem(key)) localStorage.setItem(key,JSON.stringify({local:{
+          name:'Tester',circles:[],starts:{},tickets:{},activeDays:[1,2,3],claims:{},checks:{},
+          visited:{},currentSpot:{},notices:[],completed:[],shortfalls:[]},token:''}));
+      });
       await fresh.goto(site+'?lang=en');
       assert.equal(await fresh.locator('#rows .circle-entry').count(), 0);
       await fresh.locator('[data-action=backup-open]').click();
@@ -115,6 +145,10 @@ try {
         return JSON.parse(localStorage.getItem(key)).local.circles.find(circle => circle.id === 'demo-c109-1').products[0].bought;
       });
       assert.equal(bought, 1);
+      await fresh.locator('[data-action=demo-circles]').click();
+      await fresh.reload();
+      assert.equal(await fresh.locator('[data-action=demo-circles]').count(),0);
+      assert.ok(await fresh.locator('#rows').getByText('Blue Lantern QA').count());
       assert.deepEqual(errors, []);
       assert.deepEqual(outsideDemo, []);
       const requestedAssets = unexpected.filter(path => path !== '/favicon.ico');

@@ -1,3 +1,4 @@
+import {demoGroup} from './demo-group.js';
 import {venueId} from './venue-ids.js';
 import {installScreenFit,scheduleMeasurement,selectedFit,setFit} from './screen-fit.js';
 import {releases} from './releases.js';
@@ -22,22 +23,24 @@ const demoHelp = 'Try circle lists, manual purchases, routes and ZIP backups on 
 const demoApiHelp = 'X search, GPT menu analysis and item crops, and live stock updates are unavailable here. To use them, deploy your own server and configure X_BEARER_TOKEN and OPENAI_API_KEY.';
 const demoGroupHelp = 'Group sharing and sync require a self-hosted server.';
 const demoOnlineActions = new Set(['x-discover','batch-open','batch-recover','refresh-menu','media-retry','media-online','monitor','personal-booth','public-cover','create','join','resume-team','sync','support-create','support-report']);
-function demoCircles() {
-  const day = EVENT === 'C108' ? 1 : 2;
-  const examples = EVENT === 'C108'
-    ? [['灯台ラムネ制作室','南1','a-39a','月夜のラムネ便',700],['紙ひこうき観測所','南1','a-40b','風待ちカード',400]]
-    : [['灯台ラムネ制作室','东2','ア-49a','月夜のラムネ便',700],['紙ひこうき観測所','西1','ほ-07a','風待ちカード',400]];
-  return examples.map(([name,hall,booth,item,price],index) => {
-    const id = 'demo-' + EVENT.toLowerCase() + '-' + (index + 1);
-    return {id,name,hall,booth,day,priority:index ? 'want' : 'must',
-      products:[{id:id+'-item',name:item,kind:'single',price,qty:2,bought:0,stock:'available'}]};
-  });
+const sampleGroupLabel = 'Explore a four-member sample group with 36 fictional circles, selected items and purchases. Changes stay on this device.';
+function enterDemoGroup() {
+  const sample=demoGroup(EVENT);
+  const existing=new Set(local.circles.map(circle=>circle.id));
+  local.circles.push(...sample.circles.filter(circle=>!existing.has(circle.id)));
+  local.claims={...sample.claims,...local.claims};
+  local.demoGroup=true;
+  snapshot=sample.snapshot;
+  memberId=snapshot.myId;
+}
+function hasPlanningGroup() {
+  return Boolean(token || (localDemo && local.demoGroup));
 }
 function demoNotice() {
-  const hasNewSamples = demoCircles().some(sample => !local.circles.some(circle => circle.id === sample.id));
+  const hasNewSamples = !local.demoGroup;
   return '<aside class="demo-notice" aria-label="'+esc(tr(demoTitle))+'"><strong>'+esc(tr(demoTitle))+'</strong><p>'+
-    esc([tr(demoHelp),tr(demoApiHelp),tr(demoGroupHelp)].join(' '))+'</p>'+
-    (hasNewSamples ? button(tr('Add fictional sample circles'),'demo-circles',{icon:'plus'}) : '')+'</aside>';
+    esc([tr(sampleGroupLabel),tr(demoHelp),tr(demoApiHelp),tr(demoGroupHelp)].join(' '))+'</p>'+
+    (hasNewSamples ? button(tr('Load sample group'),'demo-circles',{icon:'plus'}) : ui.tab==='circles' ? button(tr('Group'),'nav',{id:'team',icon:'team'}) : '')+'</aside>';
 }
 
 const standalone=window.matchMedia('(display-mode: standalone)').matches || navigator.standalone===true;
@@ -69,7 +72,7 @@ const defaultDay=EVENT==='C108'?1:2;
 const read = (key,storage) => { try { return JSON.parse((storage || localStorage).getItem(key)); } catch { return null; } };
 const blank = () => ({name:tr('Me'),circles:[],starts:{},tickets:{},activeDays:[...eventDays],claims:{},checks:{},visited:{},currentSpot:{},notices:[],completed:[],shortfalls:[]});
 function carryFromPrevious(destination) {
-  if (!priorKey) return {changed:false,shared:false};
+  if (localDemo || !priorKey) return {changed:false,shared:false};
   const prior=read(priorKey)?.local;
   if (!prior?.circles?.length) return {changed:false,shared:false};
   const shared=new Map(destination.circles.filter(c=>c.shared).map(c=>[c.id,circlePriority(c.priority)]));
@@ -1036,9 +1039,9 @@ function teamManagementView() {
     '</div></section>';
 }
 function teamView(board) {
-  if (localDemo) return '<section class="card panel"><h2>'+esc(tr('Manage group'))+'</h2><p>'+esc(tr(demoGroupHelp))+'</p></section>';
+  if (localDemo && !local.demoGroup) return '<section class="card panel"><h2>'+esc(tr('Manage group'))+'</h2><p>'+esc(tr(demoGroupHelp))+'</p></section>';
   const shared=board.groups.filter(c=>c.shared).sort((a,b)=>priorityRank(a.priority)-priorityRank(b.priority));
-  const catalog=token && shared.length?'<section class="card"><div class="card-head"><div><h2>'+tr('Circles shared with the group')+'</h2><p>'+esc(dateLabel())+'</p></div></div><div class="panel">'+
+  const catalog=hasPlanningGroup() && shared.length?'<section class="card"><div class="card-head"><div><h2>'+tr('Circles shared with the group')+'</h2><p>'+esc(dateLabel())+'</p></div></div><div class="panel">'+
     shared.map(c=>'<div class="payment"><div class="grow"><strong>'+esc(c.name)+'</strong><p>'+esc([c.hall?zoneLabel(c.hall):'',c.booth].filter(Boolean).join(' · '))+'</p></div>'+
       mini(tr('View circle'),'circle-open',c.variants[0].circle.id,c.day)+'</div>').join('')+'</div></section>':'';
   const ownRoute=routeForDate(ui.day,board,me()).open;
@@ -2089,7 +2092,7 @@ function circleForm(c) {
     select(tr('Hall'),'hall',hallOptions(c?.hall))+input(tr('Booth number'),'booth',c?.booth,'placeholder="ア-14a" maxlength="16"')+'</div>'+
     '<div class="fields">'+input(tr('Circle\'s X account'),'x',c?.x?'@'+c.x:'',('placeholder="'+tr('@handle or profile URL')+'" maxlength="110"'))+
     select(tr('Visit priority'),'priority',priorityOptions(circlePriority(c?.priority)))+'</div>'+
-    (token?check(tr('Share this circle’s details with the group'),'shared',c?.shared):'')+
+    (hasPlanningGroup()?check(tr('Share this circle’s details with the group'),'shared',c?.shared):'')+
     (board.people.length>1?select(tr('Buyer (when shared)'),'assignee',option('',tr('Assign automatically'),c?.assignee)+board.people.map(p=>option(p.id,p.name,c?.assignee)).join('')):'')+
     input(tr('Official catalog URL · On this device'),'catalog',catalogPage(c?.catalog),'type="url" placeholder="https://webcatalog.circle.ms/…" maxlength="250"')+
     textArea(tr('Private notes'),'memo',c?.memo,'maxlength="1000"')+
@@ -2222,7 +2225,7 @@ function transferForm(line,product,circle,board) {
     ('<p class="form-note">'+tr('Enter zero to undo this purchase.')+'</p>'),tr('Save purchase')),{lineId:line.id,day:circle.day});
 }
 function purchaseBatchButton(circle,product) {
-  return token && circle.shared && product.buyer===me() && purchaseTotals(product.lines).remaining>0 ?
+  return hasPlanningGroup() && circle.shared && product.buyer===me() && purchaseTotals(product.lines).remaining>0 ?
     '<div class="actions">'+mini(tr('Record and allocate purchases'),'purchase-batch',purchaseTaskKey(circle,product),circle.day)+'</div>':'';
 }
 function purchaseBatchRows(product) {
@@ -2251,7 +2254,7 @@ function purchaseBatchForm(key,day) {
       input(person(board.people,line.owner)+' · '+tr('Up to {qty}',{qty:capacity}),'allocation-'+line.id,current,
         'required type="number" inputmode="numeric" min="0" max="'+capacity+'"')).join('')+'</div>'+
     select(tr('Reason for shortfall'),'reason',reasonOptions),
-    tr('Save and sync allocation')),{key,day});
+    tr(localDemo?'Save purchase':'Save and sync allocation')),{key,day});
 }
 function fillProportionalPurchase() {
   const formNode=dialog.querySelector('[data-form="purchase-batch"]');
@@ -2394,10 +2397,9 @@ async function act(action,target,day=ui.day) {
   if (!viewer) return;
   if (localDemo && demoOnlineActions.has(action)) return flash(tr(demoApiHelp));
   if (action==='demo-circles' && localDemo) {
-    const additions=demoCircles().filter(sample=>!local.circles.some(circle=>circle.id===sample.id));
-    if (!additions.length) return;
-    local.circles.push(...additions);
-    ui.day=additions[0].day;
+    if (local.demoGroup) return;
+    enterDemoGroup();
+    ui.day=defaultDay;
     ui.tab='circles';
     modify();
   }
@@ -2814,7 +2816,7 @@ dialog.addEventListener('submit',async event=>{
       if (field('catalog')&&!catalog) throw Error(tr('Enter an HTTPS link to the official Circle.ms catalog.'));
       const image=await prepareArtwork(fields.get('cover'));
       await saveArtwork('circle',c.id,image ?? (fields.has('remove-cover')?null:undefined));
-      const shared=!!token && fields.has('shared');
+      const shared=hasPlanningGroup() && fields.has('shared');
       const share=!!previous?.shared||shared;
       const day=value('day',3), hall=hallName(field('hall'));
       if (shared && (!day || c.inheritedFrom && !(hall && booth))) throw Error(tr('Confirm this edition’s date and booth before sharing the circle.'));
@@ -3206,7 +3208,11 @@ function openViewer(profile) {
   ui.sortColumn=Object.hasOwn(sortColumns,saved.sortColumn)?saved.sortColumn:'';
   ui.sortDesc=!!saved.sortDesc;
   if (location.hash==='#team') ui.tab='team';
-  const stoppedSharing=!token && stopSharingCircles();
+  const seedDemo=localDemo && !stored;
+  if (seedDemo) enterDemoGroup();
+  else if (localDemo && local.demoGroup) snapshot=demoGroup(EVENT).snapshot;
+  if (seedDemo) persist();
+  const stoppedSharing=!hasPlanningGroup() && stopSharingCircles();
   if (inherited.changed || stoppedSharing) modify(inherited.shared,false);
   render();
   artworkReady=loadArtwork(viewer);

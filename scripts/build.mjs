@@ -66,5 +66,5 @@ try {
   await copyFile(new URL('.openai/hosting.json', root), hostingOutput);
 } catch (error) {
   if (error.code !== 'ENOENT') throw error;
-  await copyFile(new URL('.openai/hosting.example.json', root), hostingOutput);
+  await writeFile(hostingOutput, JSON.stringify({ d1: 'DB', r2: null }, null, 2) + '\n');
 }

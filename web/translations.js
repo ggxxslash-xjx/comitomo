@@ -1,5 +1,8 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Explore a four-member sample group with 36 fictional circles, selected items and purchases. Changes stay on this device.": ["架空の36サークルと商品を選んだ4人グループで、共同購入と精算を試せます。変更はこの端末に保存されます。", "体验四人示例团的 36 个虚构社团、已选商品和购买记录，可修改数量、买手和交接状态。修改保存在当前设备。", "體驗四人示範團的 36 個虛構社團、已選商品和購買紀錄。修改儲存在這部裝置。", "Explore a four-member sample group with 36 fictional circles, selected items and purchases. Changes stay on this device.", "가상 서클 36곳의 상품을 고른 4인 그룹에서 구매와 정산을 체험하세요. 변경 사항은 이 기기에 저장됩니다."],
+  "Load sample group": ["サンプルグループを読み込む", "载入示例拼团", "載入示範團", "Load sample group", "예시 그룹 불러오기"],
+  "The demo opens with a four-member sample group and 36 fictional circles.": ["デモに4人グループと36の架空サークルを追加しました。", "演示内置四人拼团和 36 个虚构社团。", "示範內建四人團和 36 個虛構社團。", "The demo opens with a four-member sample group and 36 fictional circles.", "데모에 4인 그룹과 가상 서클 36곳을 추가했어요."],
   "GitHub Pages demo supports personal lists, event routes, and ZIP backups.": ["GitHub Pagesのデモで個人リスト、巡回ルート、ZIPバックアップを使えます。", "GitHub Pages 演示支持个人清单、会场路线和 ZIP 备份。", "GitHub Pages 示範支援個人清單、會場路線和 ZIP 備份。", "GitHub Pages demo supports personal lists, event routes, and ZIP backups.", "GitHub Pages 데모에서 개인 목록, 행사 동선, ZIP 백업을 사용할 수 있어요."],
   "Local demo": ["ローカルデモ", "本地演示", "本機示範", "Local demo", "로컬 데모"],
   "Try circle lists, manual purchases, routes and ZIP backups on this device.": ["サークルリスト、購入の手入力、巡回ルート、ZIPバックアップをこの端末で試せます。", "可在当前设备试用社团清单、手动登记购买、会场路线和 ZIP 备份。", "可在此裝置試用社團清單、手動登記購買、會場路線和 ZIP 備份。", "Try circle lists, manual purchases, routes and ZIP backups on this device.", "이 기기에서 서클 목록, 수동 구매 기록, 동선, ZIP 백업을 체험할 수 있어요."],
