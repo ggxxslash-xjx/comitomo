@@ -7,7 +7,7 @@ const output = new URL('dist/demo/', root);
 const assets = [
   'app.js', 'app.webmanifest', 'artwork.js', 'backup.js', 'core.js', 'day-export.js',
   'day-plans.js', 'events.js', 'locale.js', 'outings.js', 'profile-storage.js',
-  'releases.js', 'screen-fit.js', 'style.css', 'support.js', 'sw.js',
+  'releases.js', 'screen-fit.js', 'style.css', 'support.js',
   'translations.js', 'venue-ids.js', 'venue-view.js', 'venue.js', 'zip.js',
   'c108-samples.js', 'demo-group.js', 'provider-keys.js',
   ...['c108', 'c109'].flatMap(event => [
@@ -16,6 +16,9 @@ const assets = [
   ...[64, 180, 192, 512].map(size => 'hinata-' + size + '.png'),
 ];
 const index = await readFile(new URL('index.html', source), 'utf8');
+const worker = await readFile(new URL('sw.js',source),'utf8');
+const demoWorker = worker.replace("'/app.webmanifest'", "'/app.webmanifest', '/demo-prints.webp'");
+if (demoWorker===worker) throw new Error('Could not add demo artwork to the offline cache');
 const demoIndex = index.replace('<html ', '<html data-local-demo ');
 if (demoIndex === index) throw new Error('Could not enable local demo mode in index.html');
 
@@ -23,6 +26,8 @@ await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 await Promise.all([
   ...assets.map(name => copyFile(new URL(name, source), new URL(name, output))),
+  copyFile(new URL('docs/images/demo-prints.webp',root),new URL('demo-prints.webp',output)),
+  writeFile(new URL('sw.js',output),demoWorker),
   copyFile(new URL('LICENSE', root), new URL('LICENSE', output)),
   writeFile(new URL('index.html', output), demoIndex),
   writeFile(new URL('.nojekyll', output), ''),

@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:76, date:'2026-12-07', notes:['The offline day sheet includes hall maps and numbered shopping stops.']},
   {version:75, date:'2026-12-07', notes:['The app opens in Japanese when none of the preferred languages are supported.']},
   {version:74, date:'2026-12-07', notes:['Local API settings support temporary or encrypted browser keys.']},
   {version:73, date:'2026-12-07', notes:['The demo opens with a four-member sample group and 36 fictional circles.']},

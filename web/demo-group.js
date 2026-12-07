@@ -1,3 +1,5 @@
+import {buildBoard} from './core.js';
+
 // All identities, merchandise, orders and receipts in this scenario are fictional.
 const names = [
   '灯台ラムネ制作室','紙ひこうき観測所','雲間書房','銀河糸巻堂','深海郵便室','朝焼け標本舎',
@@ -59,4 +61,55 @@ export function demoGroup(event) {
     if (index%8===1 && product.qty) peer.claims['self:'+product.id]={qty:1,paid:product.price,part:true,at:1};
   }
   return {circles,claims,snapshot:{myId:'self',team:{id:'demo-'+event,name:'星砂巡回団'},members}};
+}
+
+const circlePattern=/^demo-c10[89]-(?:[1-9]|[12]\d|3[0-6])$/;
+export const hasDemoData=local=>local.demoGroup || local.circles.some(c=>circlePattern.test(c.id) && c.products.some(p=>p.id===c.id+'-item' || p.id===c.id+'-print'));
+
+export function demoArtwork(id) {
+  const match=/^(?:(?:mio|ren|sora)-)?demo-c10[89]-(\d+)-(item|print)$/.exec(id || '');
+  const index=Number(match?.[1])-1;
+  if (!(index>=0 && index<titles.length)) return null;
+  return {column:index%6,row:Math.floor(index/6),postcard:match[2]==='print'};
+}
+
+export function removeDemoData(local,event) {
+  const sample=demoGroup(event);
+  const circles=[...sample.circles,...sample.snapshot.members.flatMap(member=>member.circles)];
+  const circleIds=new Set(circles.map(c=>c.id));
+  const productIds=new Set(circles.flatMap(c=>c.products.map(p=>p.id)));
+  const removedKeys=new Set();
+  const removedItems=new Set();
+  const assets=[];
+  for (const day of new Set(circles.map(c=>c.day))) {
+    const board=buildBoard(local,sample.snapshot.members,'self',day);
+    for (const group of board.groups) {
+      if (group.variants.every(v=>circleIds.has(v.circle.id) && v.circle.products.every(p=>productIds.has(p.id)))) removedKeys.add(group.key);
+      for (const p of group.products.filter(p=>productIds.has(p.id))) removedItems.add(group.key+':'+p.key);
+    }
+  }
+  local.circles=local.circles.filter(c=>{
+    if (!circleIds.has(c.id)) return true;
+    c.products=c.products.filter(p=>!productIds.has(p.id));
+    if (c.products.length) { circleIds.delete(c.id); return true; }
+    assets.push(['circle',c.id],['menu',c.id]);
+    return false;
+  });
+  for (const id of productIds) assets.push(['product',id]);
+  const sampleLine=key=>productIds.has(key?.split(':')[1]);
+  for (const records of [local.claims,local.checks]) {
+    for (const key of Object.keys(records || {})) if (sampleLine(key)) delete records[key];
+  }
+  for (const field of ['completed','notices']) local[field]=(local[field] || []).filter(n=>!circleIds.has(n.circleId));
+  local.shortfalls=(local.shortfalls || []).filter(n=>!sampleLine(n.lineId));
+  for (const [day,keys] of Object.entries(local.visited || {})) local.visited[day]=keys.filter(key=>!removedKeys.has(key));
+  for (const [day,spot] of Object.entries(local.currentSpot || {})) {
+    const same=c=>c.day===Number(day) && c.hall===spot?.hall && c.booth===spot?.booth;
+    if (circles.some(same) && !local.circles.some(same)) delete local.currentSpot[day];
+  }
+  for (const records of Object.values(local.outings || {})) {
+    for (const key of Object.keys(records)) if (circleIds.has(key) || removedItems.has(key)) delete records[key];
+  }
+  delete local.demoGroup;
+  return assets;
 }

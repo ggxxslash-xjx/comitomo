@@ -11,7 +11,7 @@ const output = new URL('../dist/demo/', import.meta.url);
 const files = new Set(await readdir(output));
 const mime = {
   html: 'text/html', js: 'text/javascript', css: 'text/css',
-  png: 'image/png', svg: 'image/svg+xml', webmanifest: 'application/manifest+json',
+  webp: 'image/webp', png: 'image/png', svg: 'image/svg+xml', webmanifest: 'application/manifest+json',
 };
 const unexpected = [];
 let disconnected = false;
@@ -87,7 +87,21 @@ try {
       await nav('route');
       assert.equal(await page.locator('#buyer option').count(),4);
       await page.locator('#buyer').selectOption('sora');
+      assert.equal(await page.locator('.route-checklist [data-action=outing-circle]').count(),0);
       await page.locator('#buyer').selectOption('self');
+      const stop=page.locator('.route-checklist .stop').first();
+      const notes=stop.locator('[data-action=outing-circle]');
+      for (const width of [320,390,768]) {
+        await page.setViewportSize({width,height:844});
+        const info=await stop.locator('.stop-content > .grow').boundingBox();
+        const button=await notes.boundingBox();
+        assert.ok(Math.abs(info.x-button.x)<1 && button.y>=info.y+info.height-1,'notes align below booth at '+width);
+      }
+      await page.setViewportSize({width:390,height:844});
+      const circleName=await stop.locator('.stop-content strong').innerText();
+      await notes.click();
+      assert.ok((await modal.innerText()).includes(circleName));
+      await modal.locator('[data-action=close]').click();
       await action('purchase-batch').first().click();
       await modal.locator('[data-action=purchase-proportional]').click();
       await submit('purchase-batch');
@@ -116,6 +130,28 @@ try {
       assert.equal(await sample.locator('[data-plan-change=qty]').first().inputValue(), '3');
       await nav('route');
       await page.locator('.venue-marker').first().waitFor();
+      await action('outing-export').first().click();
+      const floors=modal.locator('.outing-floor');
+      await floors.first().waitFor();
+      assert.ok(await floors.count()>1);
+      const stops=await page.locator('.route-checklist .stop[id]').count();
+      assert.equal(await modal.locator('.outing-sheet li').filter({hasText:/^\d+\. /}).count(),stops);
+      assert.match(await modal.locator('section').filter({has:page.getByRole('heading',{name:'Unmapped stops'})}).innerText(),/Blue Lantern QA/);
+      await floors.evaluateAll(images=>Promise.all(images.map(img=>img.decode())));
+      assert.ok(await floors.evaluateAll(images=>images.every(img=>img.complete && img.naturalWidth===1080)));
+      assert.match(await modal.locator('section:has(.outing-floor)').first().innerText(),/ × [1-9]/);
+      await page.evaluate(()=>{window.print=()=>{window.printedMaps=document.querySelectorAll('#printed-day-plan .outing-floor').length;};});
+      await modal.locator('[data-action=outing-print]').click();
+      await page.waitForFunction(()=>window.printedMaps>0);
+      assert.equal(await page.evaluate(()=>window.printedMaps),await floors.count());
+      const sheetDownload=page.waitForEvent('download');
+      await modal.locator('[data-action=outing-png]').click();
+      const sheetFile=await readFile(await (await sheetDownload).path());
+      assert.equal(sheetFile.subarray(1,4).toString(),'PNG');
+      assert.ok(sheetFile.readUInt32BE(20)>2000);
+      await modal.locator('[data-action=close]').click();
+      assert.ok(await page.locator('.purchase .demo-book image').count()>0);
+      assert.ok(await page.evaluate(async()=>{const cache=await caches.open((await caches.keys()).find(k=>k.includes('shell-v'))); return !!await cache.match('./demo-prints.webp');}));
       await page.locator('.stop').filter({hasText:'灯台ラムネ制作室'}).locator('[data-action=buy]').first().click();
       await modal.locator('[name=qty]').fill('1');
       await submit('buy');
@@ -128,6 +164,7 @@ try {
       const download = await downloading;
       const buffer = await readFile(await download.path());
       assert.match(download.suggestedFilename(), /\.zip$/);
+      await modal.locator('[data-action=close]').click();
       disconnected = false;
       const fresh = await browser.newPage();
       // A pre-upgrade device with its own planner keeps its data and may opt in.
@@ -154,6 +191,18 @@ try {
       await fresh.reload();
       assert.equal(await fresh.locator('[data-action=demo-circles]').count(),0);
       assert.ok(await fresh.locator('#rows').getByText('Blue Lantern QA').count());
+      await action('demo-clear').click();
+      await action('demo-clear').waitFor({state:'detached'});
+      assert.deepEqual((await saved()).circles.map(c=>c.name),['Blue Lantern QA']);
+      await page.reload();
+      assert.equal(await action('demo-clear').count(),0);
+      assert.equal(await page.locator('#rows .circle-entry').filter({hasText:'Blue Lantern QA'}).count(),1);
+      await page.locator('#event-selection').selectOption('C108');
+      await page.waitForURL(site+'?event=C108&lang=en');
+      assert.equal(await action('demo-clear').count(),0);
+      assert.equal(await rows.count(),0);
+      await action('demo-circles').click();
+      assert.equal(await action('demo-clear').count(),1);
       assert.deepEqual(errors, []);
       assert.deepEqual(outsideDemo, []);
       const requestedAssets = unexpected.filter(path => path !== '/favicon.ico');

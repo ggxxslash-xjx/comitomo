@@ -337,6 +337,8 @@ body:has(.map-return) .toast{bottom:calc(72px + env(safe-area-inset-bottom))}
   body:has(.map-return) .toast{bottom:calc(118px + env(safe-area-inset-bottom))}
 }
 .venue-marker:focus circle{stroke:var(--ink);stroke-width:3}
+.route-checklist .stop-content{display:grid;grid-template-columns:auto minmax(0,1fr) auto}
+.route-checklist .stop-content > [data-action="outing-circle"]{grid-column:2 / -1;justify-self:start;margin-bottom:4px}
 .route-checklist .stop{scroll-margin-block:85px}
 .route-checklist .stop:focus{outline:2px solid var(--blue);outline-offset:1px}
 .cover-button{display:inline-grid;place-items:center;padding:0;min-width:0;border:1px solid var(--line);border-radius:8px;background:#faf7f2;cursor:zoom-in}
@@ -492,6 +494,7 @@ html:not([lang=zh-CN]) .mode-btn{padding-inline:7px;font-size:.76rem}
 .outing-meta > span { max-width: 100%; }
 .outing-link { font-size: .84rem; text-underline-offset: .15em; }
 .outing-sheet { padding: 16px; margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; background: #fffaf1; }
+.outing-floor { display: block; width: 100%; height: auto; margin: .5em 0; }
 .outing-sheet ul, #printed-day-plan ul { padding-inline-start: 1.35em; }
 .outing-sheet li, #printed-day-plan li { margin: .2em 0; overflow-wrap: anywhere; }
 .meeting-pin circle { fill: #d45425; stroke: #fff; stroke-width: 2.5; }
@@ -500,7 +503,10 @@ html:not([lang=zh-CN]) .mode-btn{padding-inline:7px;font-size:.76rem}
 @media print {
   body > :not(#printed-day-plan) { display: none !important; }
   html, body { overflow: visible !important; background: white !important; }
-  #printed-day-plan { display: block; color: #181515; font-size: 11pt; }
+  #printed-day-plan { display:block; color:#181515; font-size:10pt; columns:2; column-gap:7mm; }
+  #printed-day-plan > h1, #printed-day-plan > p { column-span:all; }
+  #printed-day-plan section { break-inside:avoid; margin-top:3mm; }
+  #printed-day-plan .outing-floor { max-height: 65mm; object-fit: contain; break-inside: avoid; }
   #printed-day-plan h2 { break-after: avoid; }
   #printed-day-plan li { break-inside: avoid; }
 }
@@ -613,3 +619,8 @@ html.standalone-app{
 }
 .demo-notice p { margin: 4px 0 0; line-height: 1.5; overflow-wrap: anywhere; }
 .demo-notice .btn { margin-top: 10px; }
+
+.artwork-frame.demo-book svg { width:82%; height:92%; border-inline-start:3px solid #dfd4be; box-shadow:1px 1px 2px #58494155; background:#fcf9f1; }
+.artwork-frame.demo-postcard svg { width:89%; height:74%; border:3px solid white; box-shadow:0 1px 3px #58494155; }
+.demo-notice-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 12px; }
+.demo-notice-head .btn { margin:0; }

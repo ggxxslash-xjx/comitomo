@@ -62,6 +62,7 @@ for(const engine of [webkit,chromium]){
     await submit(page,'support-report');await dlg(page).waitFor({state:'hidden'});
     await act(page,'support-report').click();await act(dlg(page),'support-clear').click();await dlg(page).waitFor({state:'hidden'});
     await act(page,'outing-export').click();await act(dlg(page),'outing-print').click();
+    await page.waitForFunction(()=>window.printedPlan);
     assert.match(await page.evaluate(()=>window.printedPlan),/Fixture Circle 05/);await close(page);
     await fromList(artist);await act(dlg(page),'outing-circle').click();
     await dlg(page).getByRole('button',{name:'Booth hours',exact:true}).click();await field(page,'status').selectOption('closes');

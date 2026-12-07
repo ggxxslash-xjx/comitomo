@@ -2,7 +2,8 @@ import {t} from './locale.js';
 import {giftPolicies,scheduleStates,queueStates,queueLifetime,meetingPoints,clockMinutes,publicLink,effectiveBoothInfo,visitPlan,eventClock} from './day-plans.js';
 import {id,person,postUrl,priorityRank} from './core.js';
 import {zoneLabel} from './support.js';
-import {exportPlanImage} from './day-export.js';
+import {venueRoute} from './venue.js';
+import {renderHallMap,exportPlanImage} from './day-export.js';
 
 const giftLabel={unknown:'Unconfirmed',accept:'Gifts accepted',letters:'Letters only',decline:'Gifts declined'};
 const timingLabel={open:'Sales open or resumed',opens:'Sales start delayed',closes:'Closing early',absent:'Absent',away:'Creator temporarily away'};
@@ -118,8 +119,7 @@ export function createOutings(app,markup) {
       '<div class="actions">'+actionBar()+'</div></div><div class="panel">'+(content || '<p class="panel-text">'+t('Open a circle’s booth visit notes to add a gift, letter, or reservation.')+'</p>')+'</div></section>';
   }
   function stop(group,day,board,visit,mine) {
-    return boothStatus(visit,board)+(mine?remindRows(group,day,visit)+
-      '<div class="outing-meta">'+circleButton(group.key,day)+'</div>':'');
+    return boothStatus(visit,board)+(mine?remindRows(group,day,visit):'');
   }
   function nextReminder(route) {
     if (route.buyer!==app.me() || !route.open.length) return '';
@@ -238,20 +238,31 @@ export function createOutings(app,markup) {
       {outing:{key,day:value.day || day}});
   }
   const laterButton=(group,product,day)=>mini(t('Add to post-event list'),'outing-later-add',JSON.stringify([group.key,product.key]),day);
-  function sheet(day,ownRoute) {
-    const {board,open}=ownRoute;
+  async function sheet(day,ownRoute) {
+    const {board,open,start}=ownRoute;
     const me=app.me();
+    const route=venueRoute(open,start,app.event);
+    const byHall=new Map();
+    for (const {stop,index,location} of route.mapped) {
+      const hall=location?.hall || '';
+      if (!byHall.has(hall)) byHall.set(hall,[]);
+      const products=stop.products.filter(p=>p.stock!=='sold').flatMap(p=>{
+        const qty=p.lines.reduce((n,l)=>n+(l.buyer===me?Math.max(0,l.qty-l.bought):0),0);
+        return qty?[p.name+' × '+qty]:[];
+      });
+      const booth=[zoneLabel(hall || stop.hall),stop.booth].filter(Boolean).join(' · ') || t('Booth not set');
+      byHall.get(hall).push(index+'. '+[booth,stop.name,ownRoute.visits.get(stop.key)?.browse?t('Browse only'):'',...products].filter(Boolean).join(' · '));
+    }
+    const floors=await Promise.all([...byHall].map(async ([hall,rows])=>{
+      if (!hall) return {heading:t('Unmapped stops'),rows};
+      const map=await renderHallMap(hall,route,app.event).catch(()=>null);
+      return {heading:zoneLabel(hall),map,rows:map?rows:[t('Hall map unavailable'),...rows]};
+    }));
     const sections=[
-      {heading:t('Event route'),rows:open.map((group,i)=>{
-        const products=group.products.filter(p=>p.stock!=='sold').flatMap(p=>{
-          const q=p.lines.reduce((n,l)=>n+(l.buyer===me?l.qty-l.bought:0),0);
-          return q?[p.name+' × '+q]:[];
-        });
-        return (i+1)+'. '+[zoneLabel(group.hall),group.booth,group.name,ownRoute.visits.get(group.key)?.browse?t('Browse only'):'',...products].filter(Boolean).join(' · ');
-      })},
+      ...floors,
       {heading:t('My remaining purchases'),rows:[...board.groups].sort((a,b)=>priorityRank(a.priority)-priorityRank(b.priority)).flatMap(g=>
         g.products.flatMap(p=>p.lines.filter(l=>l.owner===me && l.qty>l.bought).map(l=>[
-          g.priority==='must'?t('Must buy'):'',g.name,p.name+' × '+(l.qty-l.bought),p.stock==='sold'?t('Sold out'):'',l.buyer && l.buyer!==me?person(board.people,l.buyer):''
+          g.priority==='must'?t('Must buy'):'',[zoneLabel(g.hall),g.booth,g.name].filter(Boolean).join(' · '),p.name+' × '+(l.qty-l.bought),p.stock==='sold'?t('Sold out'):'',l.buyer && l.buyer!==me?person(board.people,l.buyer):''
         ].filter(Boolean).join(' · '))))},
       {heading:t('Packing and booth visit reminders'),rows:[
         ...[...knownRecords(board,'gift').values()].filter(r=>!r.done).map(r=>[r.circle,r.item,r.recipient,t(r.packed?'Packed':'Pack before leaving'),r.later?t('Postponed'):''].filter(Boolean).join(' · ')),
@@ -264,12 +275,12 @@ export function createOutings(app,markup) {
   }
   function sheetMarkup(plan) {
     return '<h1>'+esc(plan.title)+'</h1><p>'+esc(plan.subtitle)+'</p>'+plan.sections.map(s=>
-      '<section><h2>'+esc(s.heading)+'</h2><ul>'+s.rows.map(row=>'<li>'+esc(row)+'</li>').join('')+'</ul></section>').join('');
+      '<section><h2>'+esc(s.heading)+'</h2>'+(s.map?'<img class="outing-floor" src="'+s.map.src+'" width="'+s.map.width+'" height="'+s.map.height+'" alt="'+esc(s.heading)+'">':'')+'<ul>'+s.rows.map(row=>'<li>'+esc(row)+'</li>').join('')+'</ul></section>').join('');
   }
   async function action(action,target,day) {
     const board=app.board(day);
     if (action==='outing-export') {
-      const plan=sheet(day,app.route(day,board,app.me()));
+      const plan=await sheet(day,app.route(day,board,app.me()));
       modal(t('Offline day sheet'),'<p class="form-note">'+t('This export includes personal plans. Save it on your device and review it before sharing.')+'</p>'+
         '<div class="actions">'+button(t('Save tall PNG'),'outing-png')+button(t('Print / save PDF'),'outing-print')+'</div>'+
         '<div class="outing-sheet">'+sheetMarkup(plan)+'</div>',{outing:{plan,day}});
@@ -282,7 +293,10 @@ export function createOutings(app,markup) {
       node.id='printed-day-plan';
       node.innerHTML=sheetMarkup(app.context().outing.plan);
       document.body.append(node);
-      try { window.print(); } finally { node.remove(); }
+      try {
+        await Promise.all([...node.querySelectorAll('img')].map(img=>img.decode()));
+        window.print();
+      } finally { node.remove(); }
     } else if (action==='outing-later') laterCard();
     else if (action==='outing-later-edit') laterForm(target==='new'?id():target,day);
     else if (action==='outing-later-done' || action==='outing-later-remove') {

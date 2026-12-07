@@ -1,5 +1,5 @@
 import {vaultName,hasSavedKeys,keyHeaders,keyStatus,lockKeys,forgetKeys,saveKeys,unlockKeys} from './provider-keys.js';
-import {demoGroup} from './demo-group.js';
+import {demoGroup,demoArtwork,hasDemoData,removeDemoData} from './demo-group.js';
 import {venueId} from './venue-ids.js';
 import {installScreenFit,scheduleMeasurement,selectedFit,setFit} from './screen-fit.js';
 import {releases} from './releases.js';
@@ -38,14 +38,36 @@ function enterDemoGroup() {
   snapshot=sample.snapshot;
   memberId=snapshot.myId;
 }
+const demoOptOutKey='comitomo:demo-opt-out:'+appBase;
+async function clearDemo() {
+  const assets=[];
+  localStorage.setItem(demoOptOutKey,'1');
+  for (const event of Object.keys(editions)) {
+    const key=profileEditionKey(event,viewer);
+    const doc=event===EVENT?saved:read(key);
+    if (!doc?.local || !hasDemoData(doc.local)) continue;
+    assets.push(...removeDemoData(doc.local,event));
+    if (event!==EVENT) localStorage.setItem(key,JSON.stringify(doc));
+  }
+  snapshot=null;
+  memberId='';
+  ui.buyer='';
+  ui.partner='';
+  mapReturn=null;
+  stopSharingCircles();
+  modify();
+  await artworkReady;
+  await Promise.all(assets.filter(([type,id])=>localArtwork(type,id)).map(([type,id])=>saveArtwork(type,id,null)));
+}
 function hasPlanningGroup() {
   return Boolean(token || (localDemo && local.demoGroup));
 }
 function demoNotice() {
-  const hasNewSamples = !local.demoGroup;
-  return '<aside class="demo-notice" aria-label="'+esc(tr(demoTitle))+'"><strong>'+esc(tr(demoTitle))+'</strong><p>'+
-    esc([tr(sampleGroupLabel),tr(demoHelp),tr(demoApiHelp),tr(demoGroupHelp)].join(' '))+'</p>'+
-    (hasNewSamples ? button(tr('Load sample group'),'demo-circles',{icon:'plus'}) : ui.tab==='circles' ? button(tr('Group'),'nav',{id:'team',icon:'team'}) : '')+'</aside>';
+  const clear=hasDemoData(local)?button(tr('Delete demo data'),'demo-clear',{class:'link'}):'';
+  const group=!local.demoGroup?button(tr('Load sample group'),'demo-circles',{icon:'plus'}):
+    ui.tab==='circles'?button(tr('Group'),'nav',{id:'team',icon:'team'}):'';
+  return '<aside class="demo-notice" aria-label="'+esc(tr(demoTitle))+'"><div class="demo-notice-head"><strong>'+esc(tr(demoTitle))+'</strong>'+clear+'</div><p>'+
+    esc([tr(sampleGroupLabel),tr(demoHelp),tr(demoApiHelp),tr(demoGroupHelp)].join(' '))+'</p>'+group+'</aside>';
 }
 
 const standalone=window.matchMedia('(display-mode: standalone)').matches || navigator.standalone===true;
@@ -121,6 +143,11 @@ function productArtwork(p,localId='',allowRemote=false,linked=true,large=false) 
   const remote = typeof art?.url==='string' && /^https:\/\/pbs\.twimg\.com\/media\/[\w-]+(?:\.(?:jpg|jpeg|png|webp))?$/.test(art.url);
   const cls='artwork-frame'+(large?' large':'');
   if (localSrc) return '<span class="'+cls+'">'+localImage(localSrc,p.name)+'</span>';
+  const demo=localDemo && demoArtwork(p.id);
+  if (!remote && demo) {
+    const art='<svg viewBox="'+demo.column+' '+demo.row+' 1 1" preserveAspectRatio="xMidYMid slice" role="img" aria-label="'+esc(p.name)+'"><image href="./demo-prints.webp" width="6" height="6" preserveAspectRatio="none"/></svg>';
+    return '<span class="'+cls+(demo.postcard?' demo-postcard':' demo-book')+'">'+art+'</span>';
+  }
   if (!remote) return '';
   const {width=1000,height=1000}=art;
   const src=artworkUrl(art.url);
@@ -955,7 +982,7 @@ function routeDayChecklist(route) {
     const urgent=routeRisk(c,buyer);
     const stopId=skipped?'':' id="route-stop-'+day+'-'+(i+1)+'" tabindex="-1"';
     const browse=visits.get(c.key)?.browse?pill(tr('Browse only'),'gray'):'';
-    const head='<div class="stop-content"><span class="stop-index '+(!i&&!skipped?'next':'')+'">'+(skipped?'✓':i+1)+'</span><div class="grow"><strong>'+esc(c.name)+'</strong>'+'<div class="route-priority">'+priorityBadge(c.priority)+browse+(!skipped && urgent?pill(tr('Visit sooner')+' · '+stockLabels[urgent],stockColors[urgent]):'')+'</div>'+'<p>'+esc([place?zoneLabel(place):'',c.booth].filter(Boolean).join(' · ') || tr('Booth not set'))+(pending.length?' · '+purchaseTotals(pending.flatMap(e=>e.lines)).remaining+' '+tr('left to buy'):'')+'</p></div>'+(myRoute?mini(tr(skipped?'Restore stop':'Skip stop'),'visit',c.key,day):'')+'</div>';
+    const head='<div class="stop-content"><span class="stop-index '+(!i&&!skipped?'next':'')+'">'+(skipped?'✓':i+1)+'</span><div class="grow"><strong>'+esc(c.name)+'</strong>'+'<div class="route-priority">'+priorityBadge(c.priority)+browse+(!skipped && urgent?pill(tr('Visit sooner')+' · '+stockLabels[urgent],stockColors[urgent]):'')+'</div>'+'<p>'+esc([place?zoneLabel(place):'',c.booth].filter(Boolean).join(' · ') || tr('Booth not set'))+(pending.length?' · '+purchaseTotals(pending.flatMap(e=>e.lines)).remaining+' '+tr('left to buy'):'')+'</p></div>'+(myRoute?mini(tr(skipped?'Restore stop':'Skip stop'),'visit',c.key,day)+outings.circleButton(c.key,day):'')+'</div>';
     const products=pending.map(({p,lines})=>{
       const owners=lines.map(l=>'<div class="purchase-person"><div class="grow"><p>'+esc(person(board.people,l.owner))+' × '+(l.qty-l.bought)+(l.bought?' · '+tr('Bought')+' × '+l.bought:'')+'</p>'+(l.owner===me() && l.product.memo?'<p class="private-memo">'+esc(l.product.memo)+'</p>':'')+'</div>'+(myRoute && !c.shared?mini(tr('Record purchase'),'buy',l.id,day):'')+'</div>').join('');
       return '<div class="purchase purchase-group">'+(p.adult?'':productArtwork(p,lines.find(l=>l.owner===me())?.product.id,c.shared))+'<div class="grow"><strong>'+esc(p.name)+' × '+purchaseTotals(lines).remaining+'</strong>'+stockInfo(p,purchaseTotals(lines).remaining)+owners+
@@ -1295,7 +1322,7 @@ function render() {
   const editionTools=ui.tab==='circles'?editionCircleTools():ui.tab==='team' && !localDemo?teamManagementView():'';
   const afterDay=ledgers?ledgers.event:ui.tab==='circles'?inheritedView():'';
   const next=document.createElement('template');
-  next.innerHTML = heading()+'<main class="page"><section class="hero"><div class="hero-copy"><div class="hero-meta">'+icon('pin')+(tr('Tokyo Big Sight ·')+' ')+edition.range+'</div><h1>'+label+'</h1><p>'+(ui.mode==='prep'?tr('Organize circles, budget, and group purchases.'):tr('See the next stop, shopping list, and stock updates.'))+'</p></div><div class="ticket" aria-hidden="true"><strong>'+EVENT+'</strong><span>COMIC MARKET</span></div></section>'+editionBar()+(localDemo?demoNotice():'')+'<div class="sync-state" role="status">'+icon(token?'wifi':'shield')+'<span>'+esc(connectionStatus())+'</span></div>'+editionTools+dayWorkspace(dayContent)+afterDay+('<footer class="footer"><span>'+tr('コミとも · Unofficial tool')+'</span><nav><a href="')+editionInfo(EVENT)+'" target="_blank" rel="noopener noreferrer">'+EVENT+(' '+tr('Official information')+'</a><a href="https://docs.circle.ms/webcatalog/ctn/reader/012_02.html" target="_blank" rel="noopener noreferrer">'+tr('Web Catalog export')+'</a></nav></footer></main><nav class="mobile-nav" aria-label="'+tr('Main navigation')+'">')+nav()+'</nav>';
+  next.innerHTML = heading()+'<main class="page">'+(localDemo?demoNotice():'')+'<section class="hero"><div class="hero-copy"><div class="hero-meta">'+icon('pin')+(tr('Tokyo Big Sight ·')+' ')+edition.range+'</div><h1>'+label+'</h1><p>'+(ui.mode==='prep'?tr('Organize circles, budget, and group purchases.'):tr('See the next stop, shopping list, and stock updates.'))+'</p></div><div class="ticket" aria-hidden="true"><strong>'+EVENT+'</strong><span>COMIC MARKET</span></div></section>'+editionBar()+'<div class="sync-state" role="status">'+icon(token?'wifi':'shield')+'<span>'+esc(connectionStatus())+'</span></div>'+editionTools+dayWorkspace(dayContent)+afterDay+('<footer class="footer"><span>'+tr('コミとも · Unofficial tool')+'</span><nav><a href="')+editionInfo(EVENT)+'" target="_blank" rel="noopener noreferrer">'+EVENT+(' '+tr('Official information')+'</a><a href="https://docs.circle.ms/webcatalog/ctn/reader/012_02.html" target="_blank" rel="noopener noreferrer">'+tr('Web Catalog export')+'</a></nav></footer></main><nav class="mobile-nav" aria-label="'+tr('Main navigation')+'">')+nav()+'</nav>';
   for (const details of next.content.querySelectorAll('details[data-book-details]')) {
     details.open=expanded.has(details.dataset.bookDetails);
   }
@@ -2452,6 +2479,7 @@ async function act(action,target,day=ui.day) {
     ui.tab='circles';
     modify();
   }
+  else if (action==='demo-clear' && localDemo) await clearDemo();
   else if (action==='gallery-sign-out') await signOutGallery();
   else if (action==='backup-open') backupForm();
   else if (action==='backup-download') {
@@ -3271,7 +3299,7 @@ function openViewer(profile) {
   ui.sortColumn=Object.hasOwn(sortColumns,saved.sortColumn)?saved.sortColumn:'';
   ui.sortDesc=!!saved.sortDesc;
   if (location.hash==='#team') ui.tab='team';
-  const seedDemo=localDemo && !stored;
+  const seedDemo=localDemo && !stored && !read(demoOptOutKey);
   if (seedDemo) enterDemoGroup();
   else if (localDemo && local.demoGroup) snapshot=demoGroup(EVENT).snapshot;
   if (seedDemo) persist();
@@ -3377,6 +3405,10 @@ window.addEventListener('pagehide',()=>{
   if (currentModal.providerSettings && dialog.open) { dialog.replaceChildren(); dialog.close(); }
 });
 window.addEventListener('storage',event=>{
+  if (localDemo && event.key===localKey && hasDemoData(local) && event.newValue) {
+    const updated=JSON.parse(event.newValue);
+    if (updated.local && !hasDemoData(updated.local)) { location.reload(); return; }
+  }
   if (keySetupEnabled() && (event.key===vaultName || event.key===null)) {
     lockKeys(); void loadCapabilities(); return;
   }
