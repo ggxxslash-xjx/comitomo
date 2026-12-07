@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {floorView,locateBooth,venueHalls,venueRoute,walkingLeg} from '../web/venue.js';
+
+test('locates C109 blocks from district-only catalog entries and respects event-day exclusions',()=>{
+  assert.deepEqual(locateBooth({hall:'东',booth:'ア-49ab',day:2}),{hall:'东2',point:[529.31,82.79]});
+  assert.equal(locateBooth({hall:'東地区',booth:'ヒ-23b',day:2}).hall,'东3');
+  assert.equal(locateBooth({hall:'南',booth:'ａ－１９ｂ',day:2}).hall,'南2');
+  assert.equal(locateBooth({hall:'西',booth:'ほ-07a',day:2}).hall,'西1');
+  for (const [hall,booth,day] of [['东','ア-90a',1],['东','イ-11a',3],['东7','N-08b',3],['西','き-09b',2],['西','あ-62b',1],['南1','ZZ-19a',2]]) {
+    assert.equal(locateBooth({hall,booth,day}),null);
+  }
+});
+
+test('walks within mapped floor bounds and reports unlocated stops separately',()=>{
+  for (const hall of venueHalls) {
+    const plan=floorView(hall);
+    const [left,top,width,height]=plan.view;
+    const point=Object.values(plan.stalls).at(-12);
+    const leg=walkingLeg(hall,plan.entry,point);
+    assert.ok(leg.length>1,hall);
+    for (let i=1;i<leg.length;i++) {
+      const [x,y]=leg[i], [px,py]=leg[i-1];
+      assert.ok(x===px || y===py,hall);
+      assert.ok(x>=left-1 && x<=left+width+1 && y>=top-1 && y<=top+height+1,hall);
+    }
+  }
+  const stops=[{hall:'东',booth:'ア-49ab',day:2},{hall:'东2',booth:'ヌ-14a',day:2},{hall:'东7',booth:'C-36b',day:2},{hall:'',booth:'',day:2}];
+  const route=venueRoute(stops,{hall:'东2',day:2});
+  assert.deepEqual(route.visits,['东2','东7']);
+  assert.equal(route.mapped[3].location,null);
+  assert.ok(route.legs.every(leg=>leg.path.length>1));
+});
+
+test('draws the route from the hall entrance when the first booth has no chosen starting point',()=>{
+  const southStop={hall:'南1',booth:'a-39ab',day:1};
+  const location=locateBooth(southStop,'C108');
+  const path=walkingLeg('南1',floorView('南1','C108').entry,location.point,'C108');
+  assert.ok(path.length>1);
+  const route=venueRoute([southStop],{hall:'',day:1},'C108');
+  assert.deepEqual(route.visits,['南1']);
+  assert.deepEqual(route.legs,[{hall:'南1',index:1,path}]);
+});
+
+test('uses the C108 layouts, dates and day-specific exclusions for example stops',()=>{
+  const southStop={hall:'南1',booth:'a-39ab',day:1};
+  const eastStopA={hall:'东2',booth:'ア-49ab',day:2};
+  const eastStopB={hall:'东2',booth:'ア-48ab',day:2};
+  assert.equal(locateBooth(southStop,'C108').hall,'南1');
+  assert.equal(locateBooth(eastStopA,'C108').hall,'东2');
+  assert.notDeepEqual(floorView('东2','C108').view,floorView('东2','C109').view);
+  assert.equal(locateBooth({hall:'东1',booth:'イ-11a',day:2},'C108'),null);
+  assert.equal(locateBooth({hall:'东',booth:'ス-31a',day:2},'C108').hall,'东1');
+  assert.equal(locateBooth({hall:'东',booth:'ス-31a',day:2},'C109').hall,'东2');
+  const route=venueRoute([eastStopA,eastStopB],{hall:'东2',day:2},'C108');
+  assert.ok(route.legs.every(leg=>leg.path.length>1));
+});

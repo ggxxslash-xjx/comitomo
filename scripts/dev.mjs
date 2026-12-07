@@ -1,0 +1,70 @@
+import {createServer} from 'node:http';
+import {mkdir,readdir,readFile} from 'node:fs/promises';
+import {resolve,join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {Readable} from 'node:stream';
+import {DatabaseSync} from 'node:sqlite';
+import {api} from '../worker/api.js';
+
+const data = process.env.COMIKE_DATA_DIR ? resolve(process.env.COMIKE_DATA_DIR) : fileURLToPath(new URL('../.data/',import.meta.url));
+await mkdir(data,{recursive:true});
+const sqlite = new DatabaseSync(join(data,'team.sqlite'));
+sqlite.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;');
+const migrations = new URL('../drizzle/',import.meta.url);
+sqlite.exec('CREATE TABLE IF NOT EXISTS local_migrations (file TEXT PRIMARY KEY)');
+const applied = sqlite.prepare('SELECT file FROM local_migrations WHERE file=?');
+const record = sqlite.prepare('INSERT INTO local_migrations(file) VALUES(?)');
+for (const file of (await readdir(migrations)).filter(name=>name.endsWith('.sql')).sort()) {
+  const sql=await readFile(new URL(file,migrations),'utf8');
+  sqlite.exec('BEGIN IMMEDIATE');
+  try {
+    if (!applied.get(file)) {
+      sqlite.exec(sql);
+      record.run(file);
+    }
+    sqlite.exec('COMMIT');
+  } catch (error) { sqlite.exec('ROLLBACK'); throw error; }
+}
+const db = {
+  prepare(sql) {
+    const stmt = sqlite.prepare(sql);
+    const wrap = args => ({first:()=>stmt.get(...args) ?? null,all:()=>({results:stmt.all(...args)}),run:()=>({meta:stmt.run(...args)})});
+    return {bind:(...args)=>wrap(args),...wrap([])};
+  },
+  async batch(commands) {
+    sqlite.exec('BEGIN IMMEDIATE');
+    try {
+      const results = commands.map(cmd=>cmd.run());
+      sqlite.exec('COMMIT');
+      return results;
+    } catch (error) { sqlite.exec('ROLLBACK'); throw error; }
+  }
+};
+const env = {...process.env,DB:db,COMITOMO_LOCAL_DEVELOPMENT:true};
+const types = {html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',webmanifest:'application/manifest+json',svg:'image/svg+xml',png:'image/png'};
+const host = process.env.COMIKE_HOST || '127.0.0.1';
+const port = Number(process.env.COMIKE_PORT ?? 4173);
+const server=createServer(async (incoming,outgoing)=>{
+  try {
+    const address = 'http://' + incoming.headers.host;
+    const request = new Request(new URL(incoming.url,address),{
+      headers:incoming.headers,method:incoming.method,
+      ...(incoming.method === 'GET' || incoming.method === 'HEAD' ? {} : {body:Readable.toWeb(incoming),duplex:'half'})
+    });
+    const pathname = new URL(request.url).pathname;
+    if (pathname.startsWith('/api/')) {
+      const response = await api(request,env,pathname);
+      outgoing.writeHead(response.status,Object.fromEntries(response.headers));
+      outgoing.end(Buffer.from(await response.arrayBuffer()));
+      return;
+    }
+    const name = pathname === '/' ? 'index.html' : pathname.slice(1);
+    if (!/^[\w.-]+\.(?:html|js|css|webmanifest|svg|png)$/.test(name)) { outgoing.writeHead(404).end(); return; }
+    const page = await readFile(new URL('../web/' + name,import.meta.url));
+    outgoing.writeHead(200,{'Content-Type':types[name.split('.').pop()],'Cache-Control':'no-cache','Referrer-Policy':'no-referrer'});
+    outgoing.end(incoming.method === 'HEAD' ? undefined : page);
+  } catch (error) {
+    outgoing.writeHead(error.code === 'ENOENT' ? 404 : 500).end('Request failed');
+  }
+});
+server.listen(port,host,()=>process.stdout.write('Local http://' + host + ':' + server.address().port + '\n'));

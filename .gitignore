@@ -1,0 +1,24 @@
+/dist/
+/.data/
+/.sites-runtime/
+/.env*
+!/.env.example
+/node_modules/
+.DS_Store
+
+# Local deployment binding and developer machine files
+/.openai/hosting.json
+/.wrangler/
+coverage/
+test-results/
+playwright-report/
+*.log
+*.sqlite*
+*.db
+*.pem
+*.key
+
+# Personal imports, device backups and exported shopping lists
+*.csv
+*.tsv
+*.zip

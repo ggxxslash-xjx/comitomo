@@ -1,0 +1,36 @@
+// Newest first. The first release supplies the version displayed throughout the app.
+export const releases = [
+  {version:72, date:'2026-12-07', notes:['GitHub Pages demo supports personal lists, event routes, and ZIP backups.']},
+  {version:71, date:'2026-12-07', notes:['Entry ticket options are Early, Morning and Afternoon.']},
+  {version:70, date:'2026-12-07', notes:['The interface follows the browser language and supports a manual choice.']},
+  {version:69, date:'2026-12-06', notes:['Routes now refresh after stock checks. A sold-out set and an available single mentioned in the same post are distinguished.']},
+  {version:68, date:'2026-12-06', notes:['Fixed a lookup failure when reading an artist’s X display name during import or bulk refresh.']},
+  {version:67, date:'2026-12-06', notes:['The circle list stays inside the day frame in both daily and all-days views.']},
+  {version:66, date:'2026-12-06', notes:['Read attendance days and booths from X display names, and clean artist names on import and bulk refresh.']},
+  {version:65, date:'2026-12-06', notes:['Circles with an unconfirmed day appear in the edition list. Search by X handle to open their details.']},
+  {version:64, date:'2026-12-06', notes:['Adding a circle from X looks up its attendance day and shows the source or why it is unconfirmed. Saving takes you to the circle.','Fixed route lines intercepting booth taps and cropped item images missing after closing the details view.','When a weak connection resends the same group entry, the app recognizes the saved record.']},
+  {version:63, date:'2026-12-06', notes:['C109 day tabs and outlines now use the colors of each day’s AM entry wristband.']},
+  {version:62, date:'2026-12-05', notes:['The bell keeps X credit alerts and site daily X limit notices, including the time live reads resume.']},
+  {version:61, date:'2026-12-05', notes:['The iOS Home Screen app now uses System default for screen fit unless you have chosen a different setting.']},
+  {version:60, date:'2026-12-05', notes:['The Home Screen app checks where the bottom edge can receive taps. Change the screen fit and view window dimensions in the changelog.']},
+  {version:59, date:'2026-12-05', notes:['Adjusted Home Screen spacing around the status bar and bottom tabs. The four tabs now extend to the bottom of the app window.']},
+  {version:58, date:'2026-12-05', notes:['After topping up, retry immediately. A successful live X read clears the old credit alert.']},
+  {version:57, date:'2026-12-05', notes:['After signing in with ChatGPT from the Home Screen, close the sign-in window to return to your list.']},
+  {version:56, date:'2026-12-05', notes:['The Home Screen header background reaches the top edge, and controls adapt to the system’s side insets.']},
+  {version:55, date:'2026-12-05', notes:['When opened from the Home Screen, only the page content scrolls. The bottom navigation stays at the bottom of the screen.']},
+  {version:54, date:'2026-12-04', notes:['Select a cover in the circle list or details to enlarge it. Circle details show the entire cover at its original aspect ratio.']},
+  {version:53, date:'2026-12-04', notes:['The version and changelog now appear to the right of the logo in the upper-left corner.']},
+  {version:52, date:'2026-12-04', notes:['After opening a stop from the map, use the floating button in the lower right to return to that booth.']},
+  {version:51, date:'2026-12-04', notes:['Use “Back to route map” beside a stop to return to its booth on the map.']},
+  {version:50, date:'2026-12-04', notes:['Followed circles appear as browse-only stops on your route, even before a menu is available or you choose an item.']},
+  {version:49, date:'2026-12-04', notes:['Switch Day tags to see that day’s circles, routes, assignments and accounts. Settlement across all days appears below the frame.']},
+  {version:48, date:'2026-12-04', notes:['Select the version at the top of the page to read the changelog, even offline.']},
+  {version:47, date:'2026-12-04', notes:['Artwork and booth visit actions moved to the top of circle details. Covers and individual item images remain visible in the list.']},
+  {version:46, date:'2026-12-04', notes:[
+    'Accounts with live X access now have 300 regular lookups and 600 event-day monitoring calls per day.',
+    'When X credits run out, the app alerts users and emails the site administrator.'
+  ]},
+  {version:45, date:'2026-12-04', notes:['When a mobile browser cannot load an X image directly, the site downloads it so individual item images can still be cropped.']},
+  {version:44, date:'2026-12-04', notes:['Importing circles starts artwork lookup across all event days, including circles without a confirmed day. Individual item images appear directly in the list.']},
+  {version:43, date:'2026-12-04', notes:['You can review saved covers and menus for the event and retry downloads for images already found.']}
+];

@@ -1,0 +1,152 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile,readdir} from 'node:fs/promises';
+import {DatabaseSync} from 'node:sqlite';
+import {api} from '../worker/api.js';
+import {queueLifetime} from '../web/day-plans.js';
+import {buildBoard,makeRoute,proportionalPurchase,purchaseTaskKey,purchaseTotals} from '../web/core.js';
+
+test('shares fresh queue reports only for public circles and limits pair meetups to invitees',async t=>{
+  const sqlite=new DatabaseSync(':memory:');
+  t.after(()=>sqlite.close());
+  sqlite.exec('PRAGMA foreign_keys=ON;');
+  const migrations=new URL('../drizzle/',import.meta.url);
+  for (const file of (await readdir(migrations)).filter(name=>name.endsWith('.sql')).sort()) {
+    sqlite.exec(await readFile(new URL(file,migrations),'utf8'));
+  }
+  const db={
+    prepare(sql) {
+      const stmt=sqlite.prepare(sql);
+      return {bind:(...args)=>({first:()=>stmt.get(...args),all:()=>({results:stmt.all(...args)}),run:()=>({meta:stmt.run(...args)})})};
+    },
+    batch:async commands=>commands.map(command=>command.run())
+  };
+  async function call(path,who,input,expected=200,method=input?'POST':'GET') {
+    const route='/api/'+path;
+    const request=new Request('https://test.example'+route,{method,
+      headers:{...(who?{Authorization:'Bearer '+who.token}:{}),...(input?{'Content-Type':'application/json'}:{})},
+      body:input?JSON.stringify(input):undefined});
+    const res=await api(request,{COMITOMO_LOCAL_DEVELOPMENT:true,DB:db},route);
+    const data=await res.json();
+    assert.equal(res.status,expected,data.error);
+    return data;
+  }
+  const owner=await call('team',null,{event:'C109',team:'group',name:'Owner'},201);
+  const join=async name=>call('join',null,{event:'C109',invite:(await call('invite',owner,{})).invite,name},201);
+  const peer=await join('Peer'), other=await join('Other');
+  const circleId=crypto.randomUUID(), unknown=crypto.randomUUID();
+  const doc={name:'Owner',activeDays:[2],circles:[{
+    id:circleId,day:2,shared:true,name:'Shared',hall:'东1',booth:'A-14a',products:[],
+    schedule:{status:'opens',time:'12:30',note:'private note',source:'https://x.com/i/web/status/12345678910'}
+  }],outings:{reservation:{[circleId]:{credential:'private credential'}}}};
+  const firstWrite={revision:0,writeId:crypto.randomUUID(),doc};
+  const firstSave=await call('member',owner,firstWrite,200,'PUT');
+  const repeated=await call('member',owner,firstWrite,200,'PUT');
+  assert.equal(repeated.writeId,firstWrite.writeId);
+  assert.equal(repeated.members.find(m=>m.id===owner.myId).rev,firstSave.members.find(m=>m.id===owner.myId).rev);
+  const stale=await call('member',owner,{...firstWrite,writeId:crypto.randomUUID()},409,'PUT');
+  assert.equal(stale.current.writeId,firstWrite.writeId);
+  const initial=await call('team',peer);
+  const stored=initial.members.find(m=>m.id===owner.myId);
+  assert.equal(stored.circles[0].schedule.time,'12:30');
+  assert.ok(!JSON.stringify(initial).includes('private'));
+  await call('day-coordination',owner,{action:'queue',circleId:unknown,day:2,status:'paused'},403);
+  await call('day-coordination',owner,{action:'queue',circleId,day:1,status:'paused'},403);
+  await call('day-coordination',peer,{action:'queue',circleId,day:2,status:'outside',note:'East door'});
+  assert.equal((await call('team',owner)).coordination.queues[0].memberId,peer.myId);
+  sqlite.prepare('UPDATE booth_queues SET at=?').run(Date.now()-queueLifetime);
+  assert.deepEqual((await call('team',owner)).coordination.queues,[]);
+  await call('day-coordination',peer,{action:'queue',circleId,day:2,status:'clear'});
+  await call('day-coordination',peer,{action:'clear-queue',circleId,day:2});
+  assert.deepEqual((await call('team',owner)).coordination.queues,[]);
+
+  const id=crypto.randomUUID(), groupId=crypto.randomUUID();
+  const meet={action:'meet',id,day:2,time:'14:30',point:'east',note:'Private pair meetup',invitee:peer.myId};
+  await call('day-coordination',owner,meet);
+  await call('day-coordination',owner,{...meet,id:groupId,invitee:'',note:'Group meetup'});
+  assert.deepEqual((await call('team',other)).coordination.meetings.map(m=>m.id),[groupId]);
+  await call('day-coordination',other,{action:'reply-meet',id,status:'arrived'},403);
+  await call('day-coordination',peer,{action:'cancel-meet',id},403);
+  await call('day-coordination',peer,{action:'reply-meet',id,status:'arrived'});
+  assert.equal((await call('team',owner)).coordination.replies[0].status,'arrived');
+  assert.deepEqual((await call('team',other)).coordination.replies,[]);
+  await call('day-coordination',owner,{action:'cancel-meet',id});
+  const ended=(await call('team',peer)).coordination;
+  assert.deepEqual(ended.meetings.map(m=>m.id),[groupId]);
+  assert.deepEqual(ended.replies,[]);
+
+  await t.test('shares allocated quantities with the shortfall and lets another member claim the remainder',async ()=>{
+    assert.deepEqual(proportionalPurchase(3,[2,3,2]),[1,1,1]);
+    const privateProduct=crypto.randomUUID();
+    const purchases=new Map();
+    for (const [buyer,name] of [[peer,'Peer'],[other,'Other']]) {
+      const product={id:crypto.randomUUID(),name:'Book',price:500,qty:2,stock:'available'};
+      const memberDoc={name,activeDays:[2],circles:[{
+        id:crypto.randomUUID(),day:2,shared:true,name:'Shared',hall:'东1',booth:'A-14a',
+        assignee:owner.myId,products:[product,{id:privateProduct,name:'Secret',qty:1,shared:false}]
+      }]};
+      purchases.set(buyer.myId,{lineId:buyer.myId+':'+product.id,memberDoc});
+      await call('member',buyer,{doc:memberDoc,revision:0},200,'PUT');
+    }
+    const {lineId:peerLine}=purchases.get(peer.myId), {lineId:otherLine,memberDoc}=purchases.get(other.myId);
+    const report={id:crypto.randomUUID(),lineId:otherLine,day:2,reason:'limited',at:Date.now(),taskRevision:0};
+    await call('member',owner,{revision:1,doc:{...doc,
+      claims:{[peerLine]:{qty:1,paid:500,part:true,at:Date.now()}},
+      shortfalls:[report,{...report,id:crypto.randomUUID(),lineId:peer.myId+':'+privateProduct}]
+    }},200,'PUT');
+    const boardFor=(state,member)=>buildBoard(state.members.find(person=>person.id===member.myId),state.members,member.myId,2,{},state.tasks);
+    const state=await call('team',other);
+    const published=state.members.find(person=>person.id===owner.myId).shortfalls;
+    assert.equal(published.length,1);
+    const {publishedAt,...savedReport}=published[0];
+    assert.ok(publishedAt>=report.at);
+    assert.deepEqual(savedReport,report);
+    const circle=boardFor(state,other).groups.find(group=>group.shared);
+    const product=circle.products.find(item=>item.name==='Book');
+    assert.deepEqual(purchaseTotals(product.lines),{wanted:4,bought:1,remaining:3});
+    assert.equal(product.buyer,'');
+    assert.equal(product.lines.find(line=>line.id===otherLine).bought,0);
+    const key=purchaseTaskKey(circle,product);
+    const claimed=await call('purchase-task',peer,{action:'claim',day:2,key,revision:0,buyer:''});
+    assert.equal(boardFor(claimed,peer).groups[0].products[0].buyer,peer.myId);
+    const sold={...report,id:crypto.randomUUID(),reason:'sold',at:report.at+1,taskRevision:1};
+    await call('member',peer,{revision:1,doc:{...purchases.get(peer.myId).memberDoc,shortfalls:[sold]}},200,'PUT');
+    const soldBoard=boardFor(await call('team',other),other);
+    assert.equal(soldBoard.groups[0].products[0].stock,'sold');
+    assert.equal(makeRoute(soldBoard,peer.myId,{day:2,hall:'东1',booth:''},new Set()).length,0);
+    memberDoc.circles[0].products[0].stockAt=sold.at+1;
+    await call('member',other,{revision:1,doc:memberDoc},200,'PUT');
+    assert.equal(boardFor(await call('team',other),other).groups[0].products[0].stock,'available');
+  });
+
+  await t.test('nets a later cash delivery against a purchase and confirms a retried settlement only once',async ()=>{
+    const id=crypto.randomUUID(), payment=crypto.randomUUID();
+    const cash=(who,action,status=200)=>call('support',who,{id,action},status);
+    const pay=(who,action,expected=200,extra={})=>call('settlement',who,{id:payment,action,...extra},expected);
+    await call('support',owner,{id,action:'create',target:peer.myId,amount:2000,day:3,zone:'西1',meeting:'QA point'});
+    await cash(other,'accept',409);
+    await cash(peer,'accept');
+    await cash(owner,'receive',409);
+    await cash(peer,'handed');
+    await pay(owner,'send',409,{to:peer.myId,amount:1500});
+    await cash(owner,'receive');
+    await cash(owner,'receive');
+    const records=(await call('team',peer)).support.requests.filter(r=>r.id===id);
+    assert.equal(records.length,1);
+    assert.equal(records[0].status,'received');
+    assert.equal(records[0].meeting,'');
+    assert.equal(records[0].zone,'');
+    await pay(owner,'send',409,{to:peer.myId,amount:2000});
+    await pay(owner,'send',200,{to:peer.myId,amount:1500});
+    await pay(owner,'send',200,{to:peer.myId,amount:1500});
+    await pay(owner,'confirm',403);
+    await pay(other,'confirm',403);
+    await pay(peer,'confirm');
+    await pay(peer,'confirm');
+    const payments=(await call('team',owner)).payments.filter(p=>p.id===payment);
+    assert.equal(payments.length,1);
+    assert.equal(payments[0].amount,1500);
+    assert.equal(payments[0].status,'confirmed');
+    await call('settlement',owner,{id:crypto.randomUUID(),action:'send',to:peer.myId,amount:1500},409);
+  });
+});

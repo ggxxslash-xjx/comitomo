@@ -1,0 +1,676 @@
+import {venueId} from './venue-ids.js';
+import {t} from './locale.js';
+import {defaultEdition,editions} from './events.js';
+export const HALLS = [venueId.east1, venueId.east2, venueId.east3, venueId.east7, venueId.west1, venueId.west2, venueId.south1, venueId.south2];
+export const id = () => crypto.randomUUID();
+export const yen = n => '¥' + n.toLocaleString('ja-JP');
+export const integer = (n, min = 0, max = 9999999) => Math.min(max, Math.max(min, Math.trunc(Number(n) || 0)));
+export const price = n => n == null || n === '' ? null : integer(n);
+export const norm = value => String(value ?? '').normalize('NFKC').trim();
+export const titleKey = value => norm(value).toLowerCase().replace(/\s+/g, '');
+export const cleanName = value => String(value ?? '').trim().slice(0, 160);
+export const handle = value => norm(value).replace(/^https?:\/\/(?:www\.)?(?:x|twitter)\.com\//i, '').replace(/^@/, '').split(/[/?#]/)[0].match(/^[a-z0-9_]{1,15}$/i)?.[0]?.toLowerCase() || '';
+export function postUrl(value) {
+  const match = norm(value).match(/^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/(?:[\w]{1,15}\/status|i\/web\/status)\/(\d{5,24})(?:[/?#]|$)/i);
+  return match ? 'https://x.com/i/web/status/' + match[1] : '';
+}
+export function hallName(value) {
+  const match = norm(value).replace(/東/g, venueId.east).match(/([东西南])\s*(?:地区\s*)?([1-8])?/);
+  if (!match) return '';
+  const hall = match[1] + (match[2] || '');
+  return HALLS.includes(hall) || /^[东西南]$/.test(hall) ? hall : '';
+}
+export function dayNumber(value, fallback = 2, event = defaultEdition) {
+  const text = norm(value);
+  const edition = editions[event];
+  const match = text.match(/(?:^|[^0-9])(\d{1,2})\s*[\/月.-]\s*(\d{1,2})(?![0-9])/);
+  if (match) return Number(match[1])===edition.month ? edition.dates.indexOf(Number(match[2]))+1 : 0;
+  const weekday = [
+    [/火|周二|星期二|Tuesday/i,'火'], [/水|周三|星期三|Wednesday/i,'水'], [/木|周四|星期四|Thursday/i,'木'],
+    [/土|周六|星期六|Saturday/i,'土'], [/^日(?:曜(?:日)?)?$|周日|星期[日天]|Sunday|[（(]日[)）]/i,'日']
+  ].find(([pattern])=>pattern.test(text))?.[1];
+  if (weekday && edition.weekdays.includes(weekday)) return edition.weekdays.indexOf(weekday)+1;
+  const ordinal = Number(text.match(/^(?:第\s*)?([123])(?:\s*(?:日目|天))?$/)?.[1]);
+  return ordinal && ordinal<=edition.days.length ? ordinal : fallback;
+}
+const boothPattern = /([\p{Script=Hiragana}\p{Script=Katakana}A-Za-z]{1,2})[\s–－-]*(\d{1,3})\s*[-–－]?\s*(ab|a|b)(?![a-z])/iu;
+export function boothName(value) {
+  const text = norm(value).replace(/ホール|ブロック|スペース|地区/g, ' ').replace(/[「」“”]/g, '').replace(/[aA]\s*[・/／]\s*[bB]/g, 'ab');
+  const code = text.match(boothPattern);
+  if (!code) return '';
+  return code[1] + '-' + code[2].padStart(2, '0') + code[3].toLowerCase();
+}
+export function circleKey(c) {
+  return [c.day, titleKey(c.name)].join(':');
+}
+export function sameCircle(a,b) {
+  if (a.day !== b.day) return false;
+  if (a.hall && b.hall && a.hall !== b.hall && !a.hall.startsWith(b.hall) && !b.hall.startsWith(a.hall)) return false;
+  if (a.booth && b.booth && a.booth.replace(/ab$/, 'a') !== b.booth.replace(/ab$/, 'a') && a.booth.replace(/ab$/, 'b') !== b.booth.replace(/ab$/, 'b')) return false;
+  return !!(a.booth && b.booth && a.hall && b.hall) || !!(a.x && a.x===b.x) || circleKey(a) === circleKey(b);
+}
+export const circlePriorities=['must','want','optional','hold'];
+export const circlePriority=value=>circlePriorities.includes(value)?value:value==='high'?'must':'want';
+export const priorityRank=value=>circlePriorities.indexOf(circlePriority(value));
+const ticketRanks = {
+  early: 1,
+  am: 2,
+  pm: 4
+};
+export const entryTickets = Object.keys(ticketRanks);
+export const entryTicket = value => entryTickets.includes(value) ? value : '';
+const ticketRank = value => ticketRanks[entryTicket(value)] ?? 3;
+
+export function activeEntryTickets(tickets) {
+  return Object.fromEntries(Object.entries(tickets || {}).filter(
+    ([day, value]) => ['1', '2', '3'].includes(day) && entryTicket(value)
+  ));
+}
+export const sameCircleIdentity=(a,b)=>{
+  const left=handle(a.x), right=handle(b.x);
+  if (left && right) return left===right;
+  return !!titleKey(a.name) && titleKey(a.name)===titleKey(b.name);
+};
+
+export const inheritedEdition=circle=>circle.inheritedFrom || circle.carriedFrom || '';
+export function inheritCircles(current,previous,fromEdition) {
+  const seen=new Set(current.inheritedCircleIds || []);
+  const matched=new Set();
+  let changed=false;
+  for (const source of previous.circles || []) {
+    if (!source?.id || !cleanName(source.name)) continue;
+    const existing=current.circles.filter(circle=>sameCircleIdentity(circle,source));
+    const priority=circlePriority(source.priority);
+    if (!seen.has(source.id)) {
+      seen.add(source.id);
+      changed=true;
+      if (!existing.length) {
+        const circle={id:id(),name:xDisplayName(source.name,fromEdition).artist,...(source.artist?{artist:xDisplayName(source.artist,fromEdition).artist}:{}),x:handle(source.x),day:0,hall:'',booth:'',products:[],shared:false,
+          priority,inheritedFrom:fromEdition};
+        current.circles.push(circle);
+        matched.add(circle.id);
+      }
+    }
+    for (const circle of existing) {
+      if (matched.has(circle.id) || (circle.shared && !source.shared)) continue;
+      matched.add(circle.id);
+      if (!circle.artist && source.artist) { circle.artist=xDisplayName(source.artist,fromEdition).artist; changed=true; }
+      if (!inheritedEdition(circle)) {
+        circle.carriedFrom=fromEdition;
+        // Keep an edition's existing non-default priority, including records made before priorityEdited was introduced.
+        if (priorityRank(circle.priority)!==priorityRank('want')) circle.priorityEdited=true;
+        changed=true;
+      }
+      if (inheritedEdition(circle)===fromEdition && !circle.priorityEdited && circlePriority(circle.priority)!==priority) {
+        circle.priority=priority;
+        changed=true;
+      }
+    }
+  }
+  if (changed) current.inheritedCircleIds=[...seen];
+  return changed;
+}
+
+export function announcedPlacement(text,event) {
+  const edition=editions[event], caption=norm(text);
+  const mentions=[...caption.matchAll(/(?:コミックマーケット|コミケ|[冬夏]コミ|\bC)\s*(\d{3})(?!\d)/gi)].map(m=>'C'+m[1]);
+  if (!mentions.length || mentions.some(mention=>mention!==event)) return {};
+  const days=new Set();
+  for (const m of caption.matchAll(/(?<!\d)(\d{1,2})\s*[/月]\s*(\d{1,2})(?!\d)/g)) {
+    if (Number(m[1])===edition.month && edition.dates.includes(Number(m[2]))) days.add(edition.dates.indexOf(Number(m[2]))+1);
+  }
+  for (const m of caption.matchAll(/(?<!\d)([1-3一二三])\s*日目/g)) {
+    const day=Number(m[1]) || '一二三'.indexOf(m[1])+1;
+    if (day<=edition.days.length) days.add(day);
+  }
+  if (!days.size) for (const match of caption.matchAll(/([火水木土日])曜(?:日)?[、・,\s「『(]*?(?=[東西南东]|(?:に|は)?(?:サークル参加|出展|出店))/g)) {
+    const index=edition.weekdays.indexOf(match[1]);
+    if (index!==-1) days.add(index+1);
+  }
+  const placements=new Map();
+  for (const match of caption.matchAll(/([東东西南])\s*(?:地区\s*)?(?:([1237])\s*(?:ホール|館|馆)?)?\s*[-:：・]?\s*["“「『(]?([ァ-ンぁ-んA-Za-z])["”」』)]?\s*(?:ブロック)?\s*[‐‑–—―−-]?\s*(\d{1,2})\s*(ab|a\s*[・/]\s*b|a|b)(?![a-z])/gi)) {
+    const tail=caption.slice(match.index+match[0].length).match(/^\s*\(\s*([東东西南])\s*([1237])\s*(?:ホール|館|馆)\s*\)/);
+    if (tail && (hallName(tail[1])!==hallName(match[1]) || match[2] && match[2]!==tail[2])) continue;
+    const hall=hallName(match[1]+(match[2] || tail?.[2] || ''));
+    const booth=boothName(match[3]+match[4]+match[5]);
+    if (hall && booth) placements.set(hall+':'+booth,{hall,booth});
+  }
+  return {...(days.size===1?{day:[...days][0]}:{}),...(placements.size===1?[...placements.values()][0]:{})};
+}
+// Parse only a trailing convention placement. Keep the artist's original spelling and width.
+const displayEdition=String.raw`#?(?:C|コミケ|コミックマーケット|[冬夏]コミ)\s*(?<number>\d{3})[\s:・-]*`;
+const displayDay=String.raw`(?:(?<ordinal>[123一二三])日目\s*)?(?:(?<month>\d{1,2})[月/](?<date>\d{1,2})日?\s*)?(?:\(?(?<weekday>[月火水木金土日])(?:曜日?)?\)?\s*)?`;
+const displayHall=String.raw`(?<region>[東西南])\s*(?:地区\s*)?(?:(?<hall>[1237])\s*(?:ホール|館)?\s*)?`;
+const displayBooth=String.raw`[“「『"]?\s*(?<block>[A-Za-zァ-ンぁ-ん])\s*[”」』"]?\s*(?:ブロック\s*)?[‐‑–—―−-]?\s*(?<slot>\d{1,2})\s*(?<side>ab|a\s*[・/]\s*b|a|b)`;
+const trailingHall=String.raw`(?:\s*\(\s*(?<tailRegion>[東西南])\s*(?<tailHall>[1237])\s*(?:ホール|館)\s*\))?`;
+const displayEnd=String.raw`[\s】〗」)]*$`;
+const displaySuffix=new RegExp('^(?:'+displayEdition+')?'+displayDay+'[・,:\\s-]*'+displayHall+displayBooth+trailingHall+displayEnd,'iu');
+const displayDayOnly=new RegExp('^'+displayEdition+displayDay+displayEnd,'iu');
+export function xDisplayName(value,event) {
+  const original=cleanName(value);
+  const edition=editions[event];
+  for (const start of original.matchAll(/[#＃ＣCコ冬夏０-９0-9一二三月火水木金土日東西南]/gi)) {
+    const prefix=original.slice(0,start.index).replace(/[\s@＠|｜【〖（(]+$/u,'');
+    if (!prefix) continue;
+    const suffix=norm(original.slice(start.index));
+    const m=displaySuffix.exec(suffix)?.groups || displayDayOnly.exec(suffix)?.groups;
+    if (!m) continue;
+    const hasDate=!!(m.ordinal || m.weekday || m.date);
+    if (!hasDate && !(m.number && m.region)) continue;
+    if (/(?:C|コミケ|コミックマーケット|[冬夏]コミ)\s*\d{3}\b/iu.test(norm(prefix))) return {artist:original};
+    // A second placement in a multi-day display name needs individual confirmation.
+    if (/(?:[a-zァ-ンぁ-ん][\s‐–－-]*\d{1,2}(?:ab|a|b)|[123一二三]日目)[\s/／,、|｜]*$/iu.test(norm(prefix))) return {artist:original};
+    const artist=prefix.trimEnd();
+    const result={artist};
+    if (!edition || (m.number && 'C'+m.number!==event) || (m.tailRegion && m.tailRegion!==m.region) ||
+        (m.hall && m.tailHall && m.hall!==m.tailHall)) return result;
+    const days=[];
+    if (m.ordinal) days.push(Number(m.ordinal) || '一二三'.indexOf(m.ordinal)+1);
+    if (m.weekday) days.push(edition.weekdays.indexOf(m.weekday)+1);
+    if (m.date) days.push(Number(m.month)===edition.month?edition.dates.indexOf(Number(m.date))+1:0);
+    if (days.length && days.every(d=>d===days[0] && d>0 && d<=edition.days.length)) {
+      result.placement={day:days[0],...(m.region?{hall:hallName(m.region+(m.tailHall || m.hall || '')),booth:boothName(m.block+m.slot+m.side)}:{})};
+      result.explicit=!!m.number;
+    }
+    return result;
+  }
+  return {artist:original};
+}
+export function placementSource(value,account) {
+  const x=handle(account);
+  return postUrl(value) || (x && String(value).toLowerCase()==='https://x.com/'+x?'https://x.com/'+x:'');
+}
+
+export const sharedProduct = (circle,product) => circle.shared===true && product.shared!==false && !product.privateHistory;
+export const productKey = p => [p.kind, titleKey(p.name)].join(':');
+const stockOrder=['unknown','available','limited','low','sold'];
+export const stockState = value => stockOrder.includes(value)?value:'unknown';
+export const stockLimit = value => Number.isInteger(value) && value>0 && value<=99 ? value : null;
+export const purchaseTaskKey = (circle,product) => JSON.stringify([circle.key,product.key]);
+export const shortageReasons=['sold','limited','carry','cash','other'];
+export function proportionalPurchase(total,capacities) {
+  const wanted=capacities.reduce((sum,qty)=>sum+qty,0);
+  if (!wanted) return capacities.map(()=>0);
+  total=integer(total,0,wanted);
+  const portions=capacities.map(qty=>Math.floor(total*qty/wanted));
+  const ranked=capacities.map((qty,i)=>({i,remainder:total*qty%wanted}))
+    .sort((a,b)=>b.remainder-a.remainder || a.i-b.i);
+  const unassigned=total-portions.reduce((sum,qty)=>sum+qty,0);
+  for (const {i} of ranked.slice(0,unassigned)) portions[i]++;
+  return portions;
+}
+export function observedStock(circle,events=[]) {
+  if (!circle.shared || !events.length) return circle;
+  return {...circle,products:circle.products.map(product=>{
+    if (!sharedProduct(circle,product)) return product;
+    const matching=events.filter(e=>!e.type && productKey(e)===productKey(product) && e.at>(product.stockAt || 0)).sort((a,b)=>a.at-b.at);
+    return matching.reduce((state,event)=>{
+      const reopens=event.restock===true || event.stock==='available' && event.restock!==false;
+      if (state.stock==='sold' && event.stock!=='sold' && !reopens) return state;
+      const limit=event.limit ?? (event.stock==='low'?state.limit:null);
+      return {...state,stock:event.stock,stockAt:event.at,limit,stockSource:event.source};
+    },product);
+  })};
+}
+
+
+export function decodeCatalog(buffer) {
+  try { return new TextDecoder('utf-8', {fatal:true}).decode(buffer); }
+  catch { return new TextDecoder('shift_jis').decode(buffer); }
+}
+function csvRows(text, delimiter) {
+  const rows = []; let row = [], field = '', quoted = false, line = 1, start = 1;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (char === '"' && (quoted || !field)) {
+      if (quoted && text[i + 1] === '"') { field += '"'; i++; }
+      else quoted = !quoted;
+    } else if (!quoted && (char === delimiter || char === '\r' || char === '\n')) {
+      row.push(field.trim()); field = '';
+      if (char !== delimiter) {
+        if (char === '\r' && text[i+1] === '\n') i++;
+        if (row.some(Boolean)) rows.push({row,line:start});
+        row = []; start = ++line;
+      }
+    } else {
+      field += char;
+      if (char==='\n' || (char==='\r' && text[i+1]!=='\n')) line++;
+    }
+  }
+  if (quoted) throw Error(t('The CSV contains an unclosed quote.'));
+  row.push(field.trim());
+  if (row.some(Boolean)) rows.push({row,line:start});
+  return rows;
+}
+const columns = {
+  name: ['name','circlename','circle','サークル名','サークル名称','社团名','社团','サークル'],
+  artist: ['artist','author','penname','執筆者','代表執筆者','ペンネーム','サークル主','主宰','主催','作者','笔名','筆名'],
+  booth: ['booth','space','spaceno','配置','スペース','スペース番号','配置場所','摊位','座位'],
+  num: ['番号','spacenumber','space番号','no'], block: ['block','ブロック','区块'],
+  side: ['side','ab','スペース枝番','枝番','番号枝番'],
+  hall: ['hall','area','ホール','地区','館','展厅','展馆'],
+  day: ['date','day','曜日','開催日','参加日','日程','日期','天数'],
+  x: ['x','twitter','twitterurl','xurl','xアカウント','twitterアカウント','账号'],
+  memo: ['memo','メモ','备注','note'], catalog: ['url','catalog','webcatalog','webカタログ','サークルurl'],
+  color:['color','colour','colornumber','checkcolor','checkcolornumber','favoritecolor','カラー','チェックカラー','チェックカラー番号','お気に入り色','お気に入りカラー','チェック色','色','颜色','色号','顏色','色號']
+};
+function catalogColor(value) {
+  const raw=norm(value);
+  if (!raw || /^0+$/.test(raw)) return '';
+  if (/^\d{1,3}$/.test(raw)) return String(Number(raw));
+  if (/^#?[\da-f]{6}$/i.test(raw)) return '#'+raw.replace(/^#/,'').toLowerCase();
+  if (/^#[\da-f]{3}$/i.test(raw)) return raw.toLowerCase();
+  return raw.slice(0,40);
+}
+// The Web Catalog checklist is a tagged file, not a table with column names.
+function officialChecklist(records,event) {
+  const circles=[], skipped=[];
+  for (const {row,line} of records) {
+    const type=titleKey(row[0]);
+    if (type==='header') {
+      const number=norm(row[2]).match(/^(?:Comic\s*Market|C)\s*(\d+)$/i)?.[1];
+      if (number && 'C'+number!==event) throw Error(t('These favorites are for C')+number+t('. Switch editions before importing.'));
+      continue;
+    }
+    if (['color','lastselect','macprintinfo'].includes(type)) continue;
+    const unmatched=type==='unknown';
+    const name=cleanName(unmatched?row[1]:type==='circle'?row[10]:'');
+    if (!name) { skipped.push(line); continue; }
+    const day=unmatched?0:dayNumber(row[5],0,event);
+    const slot=norm(row[8]), side=norm(row[21]).toLowerCase();
+    const suffix={0:'a',1:'b',a:'a',b:'b',ab:'ab'}[side] || '';
+    const space=/^\d{1,3}(?:ab|[ab])?$/i.test(slot) ? boothName(norm(row[7])+slot+(/[ab]$/i.test(slot)?'':suffix)) : '';
+    const website=unmatched?'':row[14] || '';
+    const profile=website.match(/^https?:\/\/(?:www\.)?(?:twitter|x)\.com\/([a-z0-9_]{1,15})\/?(?:[?#].*)?$/i);
+    const catalog=/^https:\/\/webcatalog\.circle\.ms\/Circle\/\d+\/?$/i.test(website)?website:'';
+    const color=unmatched?'':catalogColor(row[2]);
+    circles.push({id:id(),name,artist:cleanName(row[unmatched?3:12]),day,hall:day?hallName(row[6]):'',booth:day?space:'',x:handle(profile?.[1]),
+      memo:(row[unmatched?4:17] || '').slice(0,1000),catalog,...(color?{color}:{}),priority:'want',shared:false,products:[]});
+  }
+  return {circles,skipped};
+}
+export function parseCatalog(input, fallback = 2, event = defaultEdition) {
+  const text = input.replace(/^\uFEFF/, '');
+  const firstLine = text.trimStart().split(/[\r\n]/,1)[0];
+  const rows = csvRows(text, firstLine.includes('\t') ? '\t' : ',');
+  const first=rows[0]?.row || [];
+  if ((titleKey(first[0])==='header' && titleKey(first[1])==='comicmarketcd-romcatalog') ||
+      (titleKey(first[0])==='circle' && /^\d+$/.test(first[1]) && /^\d+$/.test(first[2]))) {
+    return officialChecklist(rows,event);
+  }
+  const result = [], skipped = [];
+  let header;
+  for (const {row,line:lineNumber} of rows) {
+    const keys = row.map(x => titleKey(x).replace(/[_-]/g, ''));
+    const found = Object.fromEntries(Object.entries(columns).map(([key, values]) => [key, keys.findIndex(k => values.includes(k))]));
+    if (!header && found.name >= 0 && (found.booth >= 0 || found.day >= 0 || found.hall >= 0 || found.block >= 0)) { header = found; continue; }
+    if (/^(?:cc-event|catarom)$/i.test(row[0])) {
+      const entries=/^catarom$/i.test(row[0])?row.slice(2):row.slice(1);
+      const edition=entries.map(norm).find(cell=>/^(?:C|Comic\s*Market)?\s*\d{2,4}$/i.test(cell));
+      const number=edition?.match(/\d+$/)?.[0];
+      if (number && 'C'+number!==event) throw Error(t('These favorites are for C')+number+t('. Switch editions before importing.'));
+    }
+    if (/^(?:catarom|cc-(?:folder|version|event))/i.test(row[0]) || /^(?:circle\.ms|comic\s*market)/i.test(row[0]) && row.length === 1) continue;
+    const line = row.join(' ');
+    let name = '', artist = '', booth = '', hall = '', day = fallback, x = '', memo = '', catalog = '', color = '';
+    if (header) {
+      const at = key => row[header[key]] || '';
+      const place = [at('booth'), at('block') + at('num') + at('side')].join(' ');
+      name = at('name'); artist=at('artist'); booth = boothName(place); hall = hallName(at('hall')) || hallName(at('booth'));
+      day = dayNumber(at('day') || at('booth'), fallback,event); x = handle(at('x')); memo = at('memo'); catalog = at('catalog'); color=catalogColor(at('color'));
+    } else if (row.length >= 10 && /^[東东西南]/.test(norm(row[5])) && /^[\p{L}]{1,3}$/u.test(norm(row[6])) && /^\d{1,3}(?:\s*(?:ab|a|b))?$/i.test(norm(row[7]))) {
+      const slot = norm(row[7]);
+      day = dayNumber(row[4], fallback,event);
+      hall = hallName(row[5]);
+      booth = boothName(norm(row[6]) + slot + (/[ab]$/i.test(slot) ? '' : norm(row[22]) === '1' ? 'b' : 'a'));
+      name = row[9]; artist=row[11];
+      color=catalogColor(row[1]);
+      memo = String(row[17] || '');
+      x = handle(row.find(cell=>/^https?:\/\/(?:www\.)?(?:x|twitter)\.com\//i.test(cell)));
+      catalog = row.find(cell=>/^https:\/\/[\w.-]*circle\.ms\/Circle\/\d+\/?$/i.test(cell)) || '';
+    } else {
+      const cells = row.map(norm);
+      if (/^cc-circle$/i.test(cells[0]) && cells.length>=10) color=catalogColor(cells[2]);
+      let dayIdx = cells.findIndex(v => /^(?:[火水木金土日月](?:曜日)?|[123]日目|(?:2026[\/.年-])?(?:12[\/月.-](?:29|30|31)|0?8[\/月.-](?:15|16))(?:日)?(?:\s*\(.+\))?)$/.test(v));
+      if (dayIdx < 0 && /^cc-circle$/i.test(cells[0])) dayIdx = cells.findIndex((v,i) => /^[123]$/.test(v) && hallName(cells[i+1]));
+      const adjacent = dayIdx >= 0 ? cells.slice(dayIdx + 1, dayIdx + 5) : [];
+      const areaIdx = cells.findIndex(v => /^[东西南東]\s*(?:(?:地区|[1-8])\s*)?(?:ホール)?$/.test(v));
+      if (dayIdx >= 0 || areaIdx >= 0) {
+        const a = areaIdx >= 0 ? areaIdx : dayIdx + 1;
+        day = dayNumber(cells[dayIdx], fallback,event); hall = hallName(cells[a]);
+        for (const width of [1,2,3]) {
+          const candidate = boothName(cells.slice(a+1, a+1+width).join(''));
+          if (candidate) {
+            booth = candidate;
+            const beyond = a+1+width;
+            name = row.slice(beyond).find(v => v && !/^\d+$|^https?:|^@|^[ab]$/i.test(v)) || '';
+            break;
+          }
+        }
+        if (!booth && /^[\p{L}]{1,2}$/u.test(cells[a+1] || '') && /^\d{1,3}$/.test(cells[a+2] || '') && /^[12]$/.test(cells[a+3] || '')) {
+          booth = boothName(cells[a+1] + cells[a+2] + (cells[a+3] === '1' ? 'a' : 'b'));
+          name = row.slice(a+4).find(v => v && !/^\d+$|^https?:/.test(v)) || '';
+        }
+        if (!booth) booth = boothName(adjacent.join(' '));
+      }
+      if (!booth || !name) {
+        const loc = norm(line).match(/(?:(?:第)?([123])(?:日目|天)\s*)?([東东西南])\s*([1-8])?\s*(?:地区|ホール|馆|厅)?\s*[「“"']?([\p{Script=Hiragana}\p{Script=Katakana}a-z]{1,2})[」”"']?\s*(?:ブロック)?[\s–－-]*(\d{1,3})\s*[-–－]?\s*(ab|a|b)(?![a-z])/iu);
+        if (loc) {
+          day = dayNumber(loc[1] || norm(line).match(/(?:12[月/](?:29|30|31)|0?8[月/](?:15|16))/)?.[0], fallback,event);
+          hall = hallName(loc[2] + (loc[3] || ''));
+          booth = boothName(loc[4] + loc[5] + loc[6]);
+          const cleaned = norm(line).replace(/https?:\/\/\S+|@[\w]+|(?:2026[\/.年-])?(?:12[月/](?:29|30|31)|0?8[月/](?:15|16))(?:日)?(?:\s*\([^)]*\))?/g, '');
+          name = cleanName(cleaned.replace(loc[0], '').replace(/^[\s,，:：|・-]+|[\s,，:：|・-]+$/g, '')) || name;
+        } else if (row.length === 1) {
+          const simple = norm(line).match(new RegExp('^' + boothPattern.source + '\\s+(.+)$', 'iu'));
+          if (simple) { booth = boothName(line); name = simple[4]; }
+        }
+      }
+      x = handle(line.match(/(?:https?:\/\/(?:www\.)?(?:x|twitter)\.com\/|(?:^|\s)@)([\w]{1,15})(?=\b)/i)?.[1]);
+      catalog = line.match(/https:\/\/[\w.-]*circle\.ms\/Circle\/\d+\/?/i)?.[0] || '';
+    }
+    if (!name || (!booth && !header)) { skipped.push(lineNumber); continue; }
+    if (!day) { hall=''; booth=''; catalog=''; }
+    result.push({ id:id(), name:cleanName(name), artist:cleanName(artist), hall, booth, day, x, memo:memo.slice(0,1000), catalog, ...(color?{color}:{}),priority:'want', shared:false, products:[] });
+  }
+  return { circles:result, skipped };
+}
+export function mergeCatalogCircles(current,imported,mapping,overwrite=false) {
+  const days=new Set(), processed=new Set();
+  const inputCounts=new Map();
+  for (const circle of imported) {
+    const key=circleKey(circle);
+    inputCounts.set(key,(inputCounts.get(key) || 0)+1);
+  }
+  let added=0,updated=0;
+  for (const {color,...draft} of imported) {
+    // Identity matters: different circles can occupy the same booth. A circle
+    // can also attend on multiple days, each with its own placement and orders.
+    const matches=current.filter(circle=>sameCircleIdentity(circle,draft));
+    const onDay=matches.filter(circle=>circle.day===draft.day);
+    const existing=onDay.find(circle=>sameCircle(circle,draft)) ||
+      matches.find(circle=>!circle.day) ||
+      (onDay.length===1 && inputCounts.get(circleKey(draft))===1?onDay[0]:undefined);
+    const mapped=mapping.get(color);
+    const changesPriority=circlePriorities.includes(mapped);
+    if (existing) {
+      if (processed.has(existing.id)) continue;
+      const before=JSON.stringify(existing);
+      if (!existing.artist && draft.artist) existing.artist=draft.artist;
+      if (existing.shared) {
+        if (JSON.stringify(existing)!==before) { updated++; days.add(existing.day); }
+        processed.add(existing.id);
+        continue;
+      }
+      if (draft.day && draft.booth && draft.hall) Object.assign(existing,{day:draft.day,hall:draft.hall,booth:draft.booth});
+      if (draft.catalog) existing.catalog=draft.catalog;
+      existing.x ||= draft.x;
+      existing.memo ||= draft.memo;
+      if (changesPriority && (overwrite || !existing.priorityEdited && existing.priority!=='high')) {
+        existing.priority=mapped; existing.priorityEdited=true;
+      }
+      if (JSON.stringify(existing)!==before) {
+        updated++;
+        days.add(existing.day);
+      }
+      processed.add(existing.id);
+      continue;
+    }
+    if (changesPriority) { draft.priority=mapped; draft.priorityEdited=true; }
+    current.push(draft);
+    processed.add(draft.id);
+    days.add(draft.day);
+    added++;
+  }
+  return {added,updated,unchanged:imported.length-added-updated,days:[...days].filter(Boolean)};
+}
+export function localItems(description) {
+  return description.split(/[\n；;]/).map(raw => raw.trim()).filter(Boolean).map(line => {
+    const m = line.match(/((?:[¥￥]\s*)\d[\d,]*|\d[\d,]*\s*(?:円|日元|JPY|元))/i);
+    const name = cleanName((m ? line.replace(m[0], '') : line).replace(/^\s*[-・●\d]+[.)、]?\s*/, '').replace(/[\s:：/／-]+$/g,''));
+    return {name, price:m ? price(m[0].replace(/\D/g,'')) : null, kind:/セット|set\b|套装|福袋/i.test(name) ? 'set' : 'single', stock:'unknown'};
+  }).filter(item => item.name);
+}
+export function putProducts(circle, incoming, source = '', shared = undefined) {
+  for (const suggestion of incoming) {
+    if (!suggestion.name) continue;
+    const existing = circle.products.find(p => !p.privateHistory && productKey(p) === productKey(suggestion));
+    if (existing) {
+      existing.price ??= suggestion.price;
+      existing.source ||= suggestion.source || source || '';
+      if (suggestion.art && (!existing.art || !existing.art.box && suggestion.art.box)) existing.art = suggestion.art;
+    } else {
+      circle.products.push({ id:id(), name:cleanName(suggestion.name), price:price(suggestion.price), kind:suggestion.kind === 'set' ? 'set' : 'single', stock:stockState(suggestion.stock), limit:stockLimit(suggestion.limit), source:suggestion.source || source || '', qty:0, bought:0, paid:null, ...(shared!==undefined ? {shared} : {}), ...(suggestion.art ? {art:suggestion.art} : {}), ...(suggestion.adult ? {adult:true} : {}) });
+    }
+  }
+}
+export const person = (people, key) => people.find(p => p.id === key)?.name || t('Member');
+export function sharedReceipts(members,lineId,qty) {
+  const entries=members.filter(member=>member.claims?.[lineId]?.qty>0).map(member=>({buyer:member.id,...member.claims[lineId]}));
+  const legacy=entries.filter(entry=>!entry.part).sort((a,b)=>(b.at || 0)-(a.at || 0) || a.buyer.localeCompare(b.buyer))[0];
+  const portions=entries.filter(entry=>entry.part).sort((a,b)=>(a.at || 0)-(b.at || 0) || a.buyer.localeCompare(b.buyer));
+  return [...(legacy?[legacy]:[]),...portions].map(receipt=>{
+    const count=Math.min(qty,receipt.qty);
+    qty-=count;
+    return {...receipt,qty:count,rawQty:receipt.qty,id:receipt.part?lineId+':'+receipt.buyer:lineId};
+  });
+}
+export function buildBoard(local, members, myId, day, overrides = {}, tasks = []) {
+  const people = members.length ? members.map(m => ({ id:m.id, name:m.name, starts:m.starts || {}, tickets:activeEntryTickets(m.tickets), activeDays:m.activeDays || [1,2,3], claims:m.claims || {}, completed:m.completed || [] })) : [{id:myId,name:local.name,starts:local.starts || {},tickets:activeEntryTickets(local.tickets),activeDays:local.activeDays || [1,2,3],claims:local.claims || {},completed:local.completed || []}];
+  const remote = members.filter(m => m.id !== myId);
+  const ownCircles=local.circles.flatMap(circle=>{
+    if (!circle.shared) return [circle];
+    const shared=circle.products.filter(product=>sharedProduct(circle,product));
+    const personal=circle.products.filter(product=>!sharedProduct(circle,product));
+    return [{...circle,products:shared},...(personal.length?[{...circle,shared:false,products:personal}]:[])];
+  });
+  const submissions = [{id:myId,circles:ownCircles}, ...remote].sort((a,b)=>a.id.localeCompare(b.id));
+  const groups = [];
+  for (const member of submissions) {
+    for (const c of member.circles.filter(c => c.day === day && (member.id===myId || c.shared)).sort((a,b)=>a.id.localeCompare(b.id))) {
+      let group = c.shared ? groups.find(g => g.shared && sameCircle(g,c)) : undefined;
+      if (!group) {
+        group = {...c,hall:c.hall || '',priority:circlePriority(c.priority), products:[], variants:[], key:c.shared ? (c.booth && c.hall ? day + ':' + c.hall[0] + ':' + c.booth.replace(/ab$/, 'a') : circleKey(c)) : 'local:' + c.id};
+        groups.push(group);
+      }
+      group.variants.push({circle:c, owner:member.id});
+      if (priorityRank(c.priority)<priorityRank(group.priority)) group.priority=circlePriority(c.priority);
+      if (c.hall && group.hall.length < c.hall.length) group.hall = c.hall;
+      group.booth ||= c.booth;
+      group.x ||= c.x;
+      for (const p of c.products) {
+        if (member.id!==myId && !sharedProduct(c,p)) continue;
+        let entry = group.products.find(entry => entry.key === productKey(p));
+        if (!entry) {
+          entry = {...p, key:productKey(p), lines:[], stock:'unknown',stockAt:0};
+          group.products.push(entry);
+        }
+        const stamp = Number(p.stockAt) || 0;
+        const status=stockState(p.stock);
+        if (status !== 'unknown' && (entry.stock === 'unknown' || stamp > entry.stockAt || (stamp === entry.stockAt && stockOrder.indexOf(status)>stockOrder.indexOf(entry.stock)))) {
+          entry.stock=status; entry.stockAt=stamp; entry.limit=stockLimit(p.limit); entry.stockSource=p.stockSource;
+        } else if (status===entry.stock && stamp===entry.stockAt && p.limit && (!entry.limit || p.limit<entry.limit)) {
+          entry.limit=stockLimit(p.limit);
+        }
+        entry.price ??= p.price;
+        entry.art ??= p.art;
+        if (p.qty > 0) entry.lines.push({ id:member.id + ':' + p.id, owner:member.id, circle:c, product:p, qty:p.qty });
+      }
+    }
+  }
+  const counts = Object.fromEntries(people.map(p => [p.id, 0]));
+  const pool=people.filter(p=>p.activeDays.includes(day));
+  const taskByKey=new Map(tasks.filter(task=>task.day===day).map(task=>[task.key,task]));
+  const shortages=new Map();
+  for (const member of [{id:myId,shortfalls:local.shortfalls},...remote]) {
+    for (const report of member.shortfalls || []) {
+      const current=shortages.get(report.lineId);
+      if (report.day===day && (!current || current.at<report.at)) shortages.set(report.lineId,{...report,author:member.id});
+    }
+  }
+  const stops = [...groups].sort((a,b)=>priorityRank(a.priority)-priorityRank(b.priority) || a.key.localeCompare(b.key,'ja'));
+  for (const c of stops) {
+    const demand = c.products.flatMap(p => p.lines.map(l => l.owner));
+    const assigned=c.shared?c.variants.map(v=>v.circle.assignee).find(assignee=>pool.some(p=>p.id===assignee)):'';
+    if (!c.shared) c.buyer = myId;
+    else if (pool.some(p => p.id === overrides[c.key])) c.buyer = overrides[c.key];
+    else {
+      const entryWeight={must:20,want:8,optional:2,hold:0}[c.priority];
+      const ranked = [...pool].sort((a,b) => {
+        const cost = p => counts[p.id]*4 + hallDistance(p.starts[day],c.hall)/4 +
+          ticketRank(p.tickets[day])*entryWeight - (demand.includes(p.id)?3:0);
+        return cost(a) - cost(b) || a.id.localeCompare(b.id);
+      });
+      c.buyer = assigned || ranked[0]?.id || '';
+    }
+    const assignedBuyers=new Set();
+    for (const p of c.products) {
+      const task=c.shared?taskByKey.get(purchaseTaskKey(c,p)):null;
+      const claimed=task?.buyer && pool.some(member=>member.id===task.buyer);
+      p.buyer=claimed?task.buyer:c.buyer;
+      p.explicit=!!(claimed || assigned);
+      p.task=task;
+      for (const l of p.lines) {
+        l.receipts=c.shared?sharedReceipts(people,l.id,l.qty):l.product.bought?
+          [{id:l.id,buyer:myId,qty:Math.min(l.qty,l.product.bought),paid:l.product.paid}]:[];
+        l.bought=l.receipts.reduce((sum,receipt)=>sum+receipt.qty,0);
+      }
+      if (c.shared) {
+        const report=p.lines.map(line=>shortages.get(line.id)).filter(Boolean).sort((a,b)=>b.at-a.at)[0];
+        if (report && report.reason==='sold' && report.at>=p.stockAt) {
+          p.stock='sold'; p.stockAt=report.at; p.stockSource='';
+        }
+        if (report && p.lines.some(line=>line.bought<line.qty)) {
+          p.shortfall=report;
+          if (p.stock!=='sold' && report.taskRevision===(task?.revision || 0) && p.buyer===report.author) {
+            p.buyer=''; p.explicit=false;
+            if (task) p.task={...task,buyer:'',requester:'',target:''};
+          }
+        }
+      }
+      p.suggested=!p.explicit && c.shared && priorityRank(c.priority)<2?p.buyer:'';
+      for (const l of p.lines) {
+        l.buyer=p.buyer;
+        if (c.shared && p.buyer) assignedBuyers.add(p.buyer);
+      }
+    }
+    for (const buyer of assignedBuyers) counts[buyer]++;
+  }
+  return { groups, people, myId };
+}
+export function purchaseTotals(lines) {
+  const wanted=lines.reduce((sum,line)=>sum+line.qty,0);
+  const bought=lines.reduce((sum,line)=>sum+line.bought,0);
+  return {wanted,bought,remaining:wanted-bought};
+}
+export function plannedPurchases(circles,days) {
+  return days.map(day=>{
+    const entries=circles.filter(circle=>circle.day===day).map(circle=>({
+      circle,products:circle.products.filter(product=>product.qty>0 && !product.privateHistory)
+    })).filter(entry=>entry.products.length);
+    const qty=entries.reduce((sum,entry)=>sum+entry.products.reduce((count,product)=>count+product.qty,0),0);
+    return {day,entries,qty};
+  }).filter(plan=>plan.entries.length);
+}
+function hallDistance(a, b) {
+  if (!a || !b || a === b) return 0;
+  if (a[0] === b[0]) return a.length === 1 || b.length === 1 ? 2 : 6 + Math.abs(Number(a[1]) - Number(b[1])) * 2 + (a === venueId.east7 || b === venueId.east7 ? 16 : 0);
+  return a[0] === venueId.east || b[0] === venueId.east ? 40 : 16;
+}
+function distance(a, b) {
+  if (a.hall !== b.hall) return hallDistance(a.hall, b.hall) + (!b.hall ? 50 : 0);
+  const m = norm(a.booth).match(boothPattern), n = norm(b.booth).match(boothPattern);
+  if (!m || !n) return 4;
+  if (m[1] === n[1]) return Math.abs(Number(m[2])-Number(n[2])) / 6 + 1;
+  return 3 + Math.min(14, Math.abs(m[1].codePointAt(0)-n[1].codePointAt(0))/4);
+}
+export function routeRisk(circle,buyer) {
+  const products=circle.products.filter(p=>p.lines.some(line=>line.buyer===buyer && line.bought<line.qty));
+  return ['low','limited'].find(stock=>products.some(p=>p.stock===stock)) || '';
+}
+
+export function makeRoute(board, buyer, start, visited, mapDistance, visits) {
+  const pending = board.groups.filter(c => !(c.inheritedFrom && !(c.day && c.hall && c.booth)) && !visited.has(c.key) && !visits?.get(c.key)?.blocked &&
+    (visits?.get(c.key)?.browse || visits?.get(c.key)?.extra || c.products.some(p => p.stock !== 'sold' && p.lines.some(l => l.buyer === buyer && l.bought < l.qty))));
+  const route = [];
+  const urgency={low:48,limited:16};
+  const labelWeight={must:32,want:12,optional:0,hold:-14};
+  const priority=new Map(pending.map(c=>[c.key,labelWeight[circlePriority(c.priority)]+(urgency[routeRisk(c,buyer)] || 0)+(visits?.get(c.key)?.score || 0)]));
+  const browseOnly=c=>Number(!!visits?.get(c.key)?.browse);
+  let from = start || {};
+  while (pending.length) {
+    const score = c => (mapDistance?.(from,c) ?? distance(from,c)) - priority.get(c.key);
+    const scores=new Map(pending.map(c=>[c,score(c)]));
+    pending.sort((a,b) => browseOnly(a)-browseOnly(b) || scores.get(a)-scores.get(b) || a.key.localeCompare(b.key,'ja'));
+    from = pending.shift();
+    route.push(from);
+  }
+  return route;
+}
+export function ledger(board, supportRequests = []) {
+  const totals = Object.fromEntries(board.people.map(p => [p.id,{budget:0, unknown:0, paid:0, spent:0, paidUnknown:0, spentUnknown:0}]));
+  const offsets = new Map(), transfers = [];
+  const addDebt = (debtor, creditor, amount, unknown = 0) => {
+    const [first,second] = [debtor,creditor].sort();
+    const key = first + ':' + second;
+    const pair = offsets.get(key) || {first,second,amount:0,unknown:0};
+    pair.unknown += unknown;
+    pair.amount += (debtor === first ? 1 : -1) * amount;
+    offsets.set(key,pair);
+  };
+  for (const c of board.groups) for (const p of c.products) for (const l of p.lines) {
+    const total = totals[l.owner];
+    const plannedPrice = l.product.price ?? p.price;
+    if (p.stock !== 'sold') {
+      if (plannedPrice === null) total.unknown += l.qty;
+      else total.budget += l.qty * plannedPrice;
+    }
+    for (const receipt of l.receipts) {
+      if (!receipt.qty) continue;
+      const unit=receipt.paid ?? null;
+      const buyer=totals[receipt.buyer];
+      if (unit!==null) {
+        total.spent+=receipt.qty*unit;
+        buyer.paid+=receipt.qty*unit;
+      } else {
+        total.spentUnknown+=receipt.qty;
+        buyer.paidUnknown+=receipt.qty;
+      }
+      if (l.owner===receipt.buyer) continue;
+      addDebt(l.owner,receipt.buyer,unit===null?0:receipt.qty*unit,unit===null?receipt.qty:0);
+      transfers.push({id:receipt.id,from:receipt.buyer,to:l.owner,name:p.name,circle:c.name,qty:receipt.qty,unit,shared:c.shared});
+    }
+  }
+  const cash = supportRequests.filter(r=>r.status === 'received' && r.supporter && r.requester !== r.supporter);
+  for (const r of cash) addDebt(r.requester,r.supporter,r.amount);
+  return { totals, offsets:[...offsets.values()].map(p => ({from:p.amount >= 0 ? p.first:p.second,to:p.amount >= 0?p.second:p.first,amount:Math.abs(p.amount),unknown:p.unknown})), transfers, cash };
+}
+
+export function settlement(dailyBooks, payments, memberId) {
+  const pairs = new Map();
+  function pairFor(from,to) {
+    const [first,second]=[from,to].sort();
+    const key=first+':'+second;
+    if (!pairs.has(key)) pairs.set(key,{first,second,days:[],payments:[],net:0,repaid:0,unknown:0,pending:null});
+    return pairs.get(key);
+  }
+  for (const {day,books} of dailyBooks) for (const entry of books.offsets) {
+    if (entry.from!==memberId && entry.to!==memberId) continue;
+    const pair=pairFor(entry.from,entry.to);
+    pair.days.push({day,...entry});
+    pair.net += entry.from===pair.first ? entry.amount : -entry.amount;
+    pair.unknown += entry.unknown;
+  }
+  for (const payment of payments) {
+    if (payment.from!==memberId && payment.to!==memberId || payment.status==='cancelled') continue;
+    const pair=pairFor(payment.from,payment.to);
+    pair.payments.push(payment);
+    if (payment.status==='pending') pair.pending=payment;
+    else if (payment.status==='confirmed') pair.repaid += payment.from===pair.first ? payment.amount : -payment.amount;
+  }
+  return [...pairs.values()].map(pair=>{
+    const balance=pair.net-pair.repaid;
+    const status=pair.pending?'pending':pair.unknown?'unknown':balance?'due':pair.payments.length?'settled':'offset';
+    return {...pair,from:balance>=0?pair.first:pair.second,to:balance>=0?pair.second:pair.first,amount:Math.abs(balance),status};
+  });
+}

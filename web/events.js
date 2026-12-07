@@ -1,0 +1,21 @@
+import {venueId} from './venue-ids.js';
+export const editions = {
+  C109:{year:2026,season:'冬コミ',range:'12/29–31',dates:[29,30,31],month:12,weekdays:'火水木',
+    days:['12/29 Tue','12/30 Wed','12/31 Thu'],absent:{3:[venueId.east1 + ':イ',venueId.east7 + ':N',venueId.east7 + ':O'],2:[venueId.west2 + ':き']}},
+  C108:{year:2026,season:'夏コミ',range:'8/15–16',dates:[15,16],month:8,weekdays:'土日',
+    days:['8/15 Sat','8/16 Sun'],absent:{2:[venueId.east1 + ':イ',venueId.east7 + ':N',venueId.east7 + ':O']}}
+};
+// The edition remains active until midnight in Tokyo after its final day.
+export function editionEnded(event,at=Date.now()) {
+  const {year,month,dates}=editions[event];
+  return at>=Date.UTC(year,month-1,dates.at(-1)+1,-9);
+}
+export const defaultEdition = 'C109';
+export const editionExists = value => Object.hasOwn(editions,value);
+export const editionMap = event => 'https://www.comiket.co.jp/info-c/'+event+'/'+event+'AppealEnclosure.pdf';
+export const editionInfo = event => 'https://www.comiket.co.jp/info-a/'+event+'/'+event+'Info.html';
+export const previousEdition = event => {
+  const previous='C'+(Number(event.slice(1))-1);
+  return editionExists(previous)?previous:null;
+};
+export const editionTickets=event=>event==='C109'?'https://www.comiket.co.jp/info-a/C109/C109EntryTicket2.html':editionInfo(event);

@@ -1,0 +1,90 @@
+// Exercise the personal planner and ZIP round trip using synthetic circles only.
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const {webkit,chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const site='http://127.0.0.1:'+(process.env.COMIKE_PORT || 4173)+'/?event=C109&lang=ja';
+for (const engine of [webkit,chromium]) {
+  const browser=await engine.launch();
+  try {
+    const page=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:844}});
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(site);
+    const dialog=page.locator('#dialog[open]');
+    const submit=type=>dialog.locator('[data-form='+type+'] [type=submit]').click();
+    for (const name of ['QA B','QA A']) {
+      await page.locator('.edition-circle-tools [data-action=circle-new]').click();
+      await dialog.locator('[name=name]').fill(name);
+      await dialog.locator('[name=artist]').fill('テスト作家');
+      await dialog.locator('[name=priority]').selectOption('must');
+      await submit('circle');
+    }
+    const rows=page.locator('#rows .circle-entry');
+    const sort=page.locator('[data-action=circle-sort][data-id=name]');
+    await sort.click();
+    assert.match(await rows.first().innerText(),/QA A/);
+    await sort.click();
+    assert.match(await rows.first().innerText(),/QA B/);
+    await page.locator('#query').fill('QA A');
+    assert.equal(await rows.count(),1);
+    await rows.locator('[data-action=circle-open]').click();
+    await dialog.locator('[data-action=product][data-id=new]').click();
+    await dialog.locator('[name=name]').fill('新刊見本');
+    await dialog.locator('[name=price]').fill('750');
+    await dialog.locator('[name=qty]').fill('2');
+    await dialog.locator('[name=memo]').fill('会場で確認');
+    await submit('product');
+    if (await dialog.count()) await dialog.locator('[data-action=close]').click();
+    const qty=rows.locator('[data-plan-change=qty]');
+    assert.equal(await qty.inputValue(),'2');
+    await rows.locator('[data-action=plan-step][data-delta="1"]').click();
+    assert.equal(await qty.inputValue(),'3');
+    assert.match(await page.locator('#purchase-overview').innerText(),/新刊見本/);
+    // Verify that unsupported ticket values in a saved device profile are ignored.
+    await page.evaluate(() => {
+      const key = 'comike-together-v1';
+      const state = JSON.parse(localStorage.getItem(key));
+      state.local.tickets = {1:'pm', 2:'unknown-type'};
+      localStorage.setItem(key, JSON.stringify(state));
+    });
+    await page.reload();
+    await page.locator('.date-ticket [data-action=profile]').click();
+    assert.equal(await dialog.locator('[name=ticket1]').inputValue(), 'pm');
+    assert.equal(await dialog.locator('[name=ticket2]').inputValue(), '');
+    const tickets = dialog.locator('[name=ticket2]');
+    assert.deepEqual(await tickets.locator('option').evaluateAll(options => options.map(o => o.value)),
+      ['', 'early', 'am', 'pm']);
+    await tickets.selectOption('early');
+    await submit('profile');
+    const saved=p=>p.evaluate(()=>JSON.parse(localStorage.getItem('comike-together-v1')).local);
+    assert.equal((await saved(page)).tickets[2],'early');
+    await page.locator('[data-action=backup-open]').click();
+    const exported=page.waitForEvent('download');
+    await dialog.locator('[data-action=backup-download]').click();
+    const zip=await exported;
+    assert.match(zip.suggestedFilename(),/\.zip$/);
+    const fresh=await browser.newPage({serviceWorkers:'block'});
+    fresh.on('pageerror',e=>errors.push(e.message));
+    await fresh.goto(site);
+    assert.equal(await fresh.locator('#rows .circle-entry').count(),0);
+    await fresh.locator('[data-action=backup-open]').click();
+    const modal=fresh.locator('#dialog[open]');
+    await modal.locator('[type=file]').setInputFiles({name:'qa.zip',mimeType:'application/zip',buffer:await readFile(await zip.path())});
+    await modal.locator('[data-form=backup-file] [type=submit]').click();
+    await modal.locator('[data-form=backup-restore] [type=submit]').click();
+    await fresh.locator('#rows .circle-entry').first().waitFor();
+    const restored=await saved(fresh);
+    assert.equal(restored.circles.length,2);
+    assert.equal(restored.tickets[2],'early');
+    const product=restored.circles.find(c=>c.name==='QA A').products[0];
+    assert.equal(product.qty,3);
+    assert.equal(product.memo,'会場で確認');
+    for (const [locale,tag] of [['zh','zh-CN'],['en','en'],['zh-TW','zh-TW'],['ko','ko'],['ja','ja']]) {
+      await fresh.locator('#ui-language').selectOption(locale);
+      await fresh.waitForFunction(tag=>document.documentElement.lang===tag,tag);
+      assert.match(await fresh.locator('#rows').innerText(),/新刊見本/);
+    }
+    assert.deepEqual(errors,[]);
+    console.log(engine.name()+': manual add, priority, sorting, filtering, quantities, tickets, five languages and ZIP restore passed');
+  } finally { await browser.close(); }
+}

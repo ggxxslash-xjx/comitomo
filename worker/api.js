@@ -1,0 +1,1280 @@
+import {venueId} from '../web/venue-ids.js';
+import {stockAnalysisInstructions,menuAnalysisInstructions} from './x-prompts.js';
+import {menuEditions,menuScore,menuSources,announcementDay,watchObservations} from './announcements.js';
+import {sendSiteEmail,emailAuthRoute,emailLoginConfigured,findEmailInvite,emailInviteViewer,activeEmailViewer} from './email-auth.js';
+import {c108Artwork,c108Samples} from '../web/c108-samples.js';
+import {defaultEdition,editions,editionExists,editionEnded} from '../web/events.js';
+import {buildBoard,ledger,settlement,stockState,stockLimit,observedStock,purchaseTaskKey,purchaseTotals,circlePriority,entryTicket,activeEntryTickets,announcedPlacement,xDisplayName,shortageReasons} from '../web/core.js';
+import {queueStates,queueLifetime,meetingPoints,scheduleStates,clockMinutes} from '../web/day-plans.js';
+
+const json = (data, status = 200) => Response.json(data, {status, headers:{'Cache-Control':'no-store'}});
+const bad = (message, status = 400) => Object.assign(new Error(message),{status});
+const now = () => Date.now();
+const uid = () => crypto.randomUUID();
+const hex = bytes => Array.from(bytes,byte=>byte.toString(16).padStart(2,'0')).join('');
+const secret = () => hex(crypto.getRandomValues(new Uint8Array(32)));
+const hash = async value => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))));
+const uuid = value => typeof value === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(value);
+const str = (value, max = 160) => String(value ?? '').trim().slice(0,max);
+const int = (value, max = 9999999) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= max ? value : null;
+const venueHalls = new Set(Object.values(venueId).filter(id => id !== venueId.center));
+const hall = value => venueHalls.has(value) ? value : '';
+const supportZone = value => value === venueId.center ? value : hall(value);
+const siteUserId=request=>str(request.headers.get('oai-authenticated-user-id'),160);
+async function siteViewer(request,env) {
+  if (env.COMITOMO_LOCAL_DEVELOPMENT===true) return {id:'local',local:true,managesBeta:true,paid:true};
+  const actor=siteUserId(request);
+  const email=str(request.headers.get('oai-authenticated-user-email'),320).toLowerCase();
+  const owner=str(env.COMITOMO_LEGACY_OWNER_EMAIL,320).toLowerCase();
+  if (actor && email && email===owner) {
+    return {id:await hash('comitomo-viewer:'+actor),importLegacy:true,managesBeta:true,paid:true,auth:'chatgpt'};
+  }
+  const session=await activeEmailViewer(request,env.DB);
+  if (session) return session;
+  const invite=actor && await findEmailInvite(env.DB,email);
+  return invite?{...emailInviteViewer(invite),auth:'chatgpt'}:null;
+}
+const username = value => typeof value==='string' && /^[A-Za-z0-9_]{1,15}$/.test(value) ? value.toLowerCase() : '';
+const url = value => /^https:\/\/x\.com\/i\/web\/status\/\d{5,24}$/.test(value) ? value : '';
+function xPhotoUrl(value) {
+  const match=typeof value==='string' && value.match(/^https:\/\/pbs\.twimg\.com\/media\/([\w-]+)(?:\.(jpe?g|png|webp))?(?:\?([^#]*))?$/i);
+  if (!match) return '';
+  const format=match[2] || new URLSearchParams(match[3]).get('format');
+  if (format && !/^(jpe?g|png|webp)$/i.test(format)) return '';
+  return 'https://pbs.twimg.com/media/'+match[1]+(format?'.'+format.toLowerCase():'');
+}
+function photoArt(photo,box) {
+  if (!photo || !xPhotoUrl(photo.url)) return undefined;
+  const width=int(photo.width,20000), height=int(photo.height,20000);
+  const validBox = Array.isArray(box) && box.length===4 && box.every(n=>int(n,1000)!==null)
+    && box[2]>0 && box[3]>0 && box[0]+box[2]<=1000 && box[1]+box[3]<=1000;
+  return {url:xPhotoUrl(photo.url),...(validBox ? {...(width && height?{width,height}:{}),box} : {})};
+}
+const checkKeyPattern = /^[\da-f-]{36}:[\da-f-]{36}(?::[\da-f-]{36})?$/i;
+const keyPattern = /^[\da-f-]{36}:[\da-f-]{36}$/i;
+const eventDays = (event=defaultEdition) => editions[event].days.map((_,i)=>i+1);
+const defaultDoc = (name,event) => ({name,circles:[],claims:{},checks:{},starts:{},tickets:{},activeDays:eventDays(event),completed:[]});
+function requestedEdition(value) {
+  const event=value ?? defaultEdition;
+  if (typeof event!=='string' || !editionExists(event)) throw bad('Choose a supported Comiket edition.');
+  return event;
+}
+
+function cleanDoc(raw,event) {
+  const days=eventDays(event);
+  if (!raw || !Array.isArray(raw.circles) || raw.circles.length > 100 || !str(raw.name,32)) throw bad('Shared data is invalid or exceeds 100 circles.');
+  const doc = defaultDoc(str(raw.name,32),event);
+  doc.activeDays = days.filter(d => raw.activeDays?.includes?.(d));
+  for (const day of days) {
+    const start=hall(raw.starts?.[day]), ticket=entryTicket(raw.tickets?.[day]);
+    if (start) doc.starts[day]=start;
+    if (ticket && doc.activeDays.includes(day)) doc.tickets[day]=ticket;
+  }
+  const cids = new Set(), pids = new Set();
+  for (const c of raw.circles) {
+    if (!c || c.shared !== true || !uuid(c.id) || cids.has(c.id) || !days.includes(c.day) || !str(c.name) || !Array.isArray(c.products) || c.products.length > 80) throw bad('Invalid shared circle or item.');
+    cids.add(c.id);
+    const products = c.products.filter(p=>p?.shared!==false && !p?.privateHistory).map(p => {
+      if (!p || !uuid(p.id) || pids.has(p.id) || !str(p.name)) throw bad('Invalid shared item.');
+      pids.add(p.id);
+      const art = photoArt(p.art,p.art?.box);
+      return {id:p.id,name:str(p.name),price:int(p.price),kind:p.kind === 'set' ? 'set':'single',stock:stockState(p.stock),limit:stockLimit(p.limit),stockAt:int(p.stockAt,now()+60000)||0,source:url(p.source),qty:int(p.qty,99)||0,...(art ? {art} : {})};
+    });
+    const cover=photoArt(c.cover,c.cover?.box);
+    const timing=c.schedule;
+    const schedule=timing && scheduleStates.includes(timing.status) && (!['opens','closes'].includes(timing.status) || clockMinutes(timing.time)!==null)
+      ? {status:timing.status,time:clockMinutes(timing.time)!==null?timing.time:'',source:url(timing.source),at:int(timing.at,now()+60000) || now()} : null;
+    doc.circles.push({id:c.id,shared:true,name:str(c.name),day:c.day,hall:hall(c.hall),booth:str(c.booth,16),x:username(c.x),priority:circlePriority(c.priority),assignee:uuid(c.assignee)?c.assignee:'',products,...(cover?{cover,coverSource:url(c.coverSource)}:{}),...(schedule?{schedule}:{})});
+  }
+  for (const [key,value] of Object.entries(raw.claims || {}).slice(0,1500)) {
+    if (keyPattern.test(key) && value && int(value.qty,99) != null) doc.claims[key] = {qty:value.qty,paid:int(value.paid),at:int(value.at,now()+60000) || now(),...(value.part===true?{part:true}:{})};
+  }
+  for (const [key,value] of Object.entries(raw.checks || {}).slice(0,1500)) {
+    if (checkKeyPattern.test(key) && value === true) doc.checks[key] = true;
+  }
+  if (Array.isArray(raw.completed)) {
+    const stamp = now();
+    doc.completed = raw.completed.slice(0,60).filter(v=>v?.shared===true && uuid(v.circleId) && int(v.at,stamp+60000) && v.at>stamp-3600000)
+      .map(v=>({circleId:v.circleId,at:v.at,shared:true}));
+  }
+  const reports=Array.isArray(raw.shortfalls)?raw.shortfalls:[];
+  doc.shortfalls=reports.slice(0,100).filter(report=>uuid(report?.id) && typeof report.lineId==='string' &&
+    keyPattern.test(report.lineId) && days.includes(report.day) && shortageReasons.includes(report.reason) &&
+    int(report.at,now()+60000) && int(report.taskRevision,Number.MAX_SAFE_INTEGER)!==null)
+    .map(({id,lineId,day,reason,at,taskRevision})=>({id,lineId,day,reason,at,taskRevision}));
+  return doc;
+}
+async function body(request) {
+  if (+request.headers.get('Content-Length') > 800000) throw bad('The data is too large.',413);
+  const raw = await request.text();
+  if (raw.length > 800000) throw bad('The data is too large.',413);
+  try { return JSON.parse(raw); } catch { throw bad('Invalid request data.'); }
+}
+const membershipError=()=>bad('This account is already in a group. Leave your current group first.',409);
+async function accountMembership(db,viewer,memberId='') {
+  if (!db || !viewer || viewer.local) return null;
+  return db.prepare(`SELECT members.*,teams.event,teams.name AS team_name
+    FROM team_member_viewers JOIN members ON members.id=team_member_viewers.member_id
+    JOIN teams ON teams.id=members.team_id WHERE viewer_id=? AND (?='' OR members.id=?)
+    ORDER BY teams.created_at,members.id LIMIT 1`).bind(viewer.id,memberId,memberId).first();
+}
+async function auth(request, db, viewer) {
+  const header=request.headers.get('Authorization');
+  const restored=header?.match(/^Bearer account:([a-f\d-]{36})$/)?.[1];
+  if (restored && uuid(restored)) {
+    const member=await accountMembership(db,viewer,restored);
+    if (!member) throw bad('Group access is invalid or has been revoked.',401);
+    return member;
+  }
+  const token = header?.match(/^Bearer ([a-f\d]{64})$/)?.[1];
+  if (!token) throw bad('Join a group first.',401);
+  const member = await db.prepare('SELECT members.*, teams.event FROM members JOIN teams ON teams.id=members.team_id WHERE members.token_hash = ?').bind(await hash(token)).first();
+  if (!member) throw bad('Group access is invalid or has been revoked.',401);
+  if (viewer.local) return member;
+  let access=await db.prepare('SELECT viewer_id FROM team_member_viewers WHERE member_id=?').bind(member.id).first();
+  if (!access && viewer.managesBeta) {
+    await db.prepare(`INSERT OR IGNORE INTO team_member_viewers(member_id,viewer_id)
+      SELECT ?,? WHERE NOT EXISTS (SELECT 1 FROM team_member_viewers WHERE viewer_id=?)`).bind(member.id,viewer.id,viewer.id).run();
+    access=await db.prepare('SELECT viewer_id FROM team_member_viewers WHERE member_id=?').bind(member.id).first();
+  }
+  if (access?.viewer_id!==viewer.id) throw bad('This group membership belongs to another account.',403);
+  return member;
+}
+function sharedActivityScope(docs) {
+  const circles=new Set(), stops=new Set(), lines=new Set(), lineDays=new Map();
+  for (const doc of docs) for (const circle of doc.circles) {
+    if (circle.shared!==true) continue;
+    circles.add(circle.id);
+    for (const product of circle.products) {
+      if (product.shared===false || product.privateHistory) continue;
+      const lineId=doc.id+':'+product.id;
+      lines.add(lineId);
+      lineDays.set(lineId,circle.day);
+      stops.add(circle.id);
+    }
+  }
+  return {circles,stops,lines,lineDays};
+}
+function restrictSharedActivity(doc,scope,stamp=now(),memberId=doc.id) {
+  const sharedLines = records => Object.fromEntries(Object.entries(records || {}).filter(([key])=>scope.lines.has(key)));
+  doc.claims=sharedLines(doc.claims);
+  doc.checks=Object.fromEntries(Object.entries(doc.checks || {}).filter(([key])=>{
+    const [owner,product,buyer]=key.split(':');
+    return scope.lines.has(owner+':'+product) && (!buyer || memberId===owner || memberId===buyer);
+  }));
+  doc.completed=(doc.completed || []).filter(entry=>entry.shared===true && scope.stops.has(entry.circleId) && entry.at>stamp-3600000);
+  doc.shortfalls=(doc.shortfalls || []).filter(report=>scope.lineDays.get(report.lineId)===report.day);
+}
+async function snapshot(db, member) {
+  const team = await db.prepare('SELECT id,name,event FROM teams WHERE id = ?').bind(member.team_id).first();
+  const {results:members} = await db.prepare('SELECT id,role,doc,revision FROM members WHERE team_id = ? ORDER BY id').bind(team.id).all();
+  let writeId = '';
+  const docs = members.map(item => {
+    const {_writeId,...doc}=JSON.parse(item.doc);
+    if (item.id===member.id) writeId=_writeId || '';
+    return {...doc,tickets:activeEntryTickets(doc.tickets),id:item.id,role:item.role,rev:item.revision};
+  });
+  const scope=sharedActivityScope(docs);
+  const stamp = now();
+  for (const doc of docs) {
+    doc.circles=doc.circles.filter(circle=>circle.shared===true).map(circle=>({
+      ...circle,products:circle.products.filter(product=>product.shared!==false && !product.privateHistory)
+    }));
+    restrictSharedActivity(doc,scope,stamp);
+  }
+  const {results:watch} = await db.prepare('SELECT circle_id,events FROM watch WHERE team_id = ?').bind(team.id).all();
+  const watches = Object.fromEntries(watch.filter(row => scope.circles.has(row.circle_id)).map(row => [row.circle_id,JSON.parse(row.events)]));
+  const {results:reports} = await db.prepare('SELECT r.member_id AS memberId,r.day,r.zone,r.method,r.reported_at AS at FROM cash_reports r JOIN members m ON r.member_id=m.id WHERE m.team_id=? AND r.reported_at>?')
+    .bind(team.id,stamp-20*60000).all();
+  const {results:requests} = await db.prepare("SELECT id,day,requester,requester_name AS requesterName,target,supporter,supporter_name AS supporterName,amount,zone,meeting,status,created_at AS createdAt,updated_at AS updatedAt,expires_at AS expiresAt FROM cash_requests WHERE team_id=? AND (requester=? OR supporter=? OR (status='open' AND (target IS NULL OR target=?))) AND (status IN ('accepted','handed','received') OR (status='open' AND expires_at>?) OR (status='cancelled' AND updated_at>?)) ORDER BY created_at DESC")
+    .bind(team.id,member.id,member.id,member.id,stamp,stamp-20*60000).all();
+  const {results:payments} = await db.prepare(`SELECT id,payer AS "from",payee AS "to",payer_name AS fromName,payee_name AS toName,
+      amount,status,created_at AS createdAt,updated_at AS updatedAt FROM settlement_payments
+    WHERE team_id=? AND (payer=? OR payee=?) AND status<>'cancelled' ORDER BY created_at DESC,id`)
+    .bind(team.id,member.id,member.id).all();
+  const {results:tasks}=await db.prepare('SELECT day,task_key AS key,buyer,requester,target,outcome,notify,revision,updated_at AS updatedAt FROM purchase_tasks WHERE team_id=?')
+    .bind(team.id).all();
+  const visibleTasks=tasks.length?new Set([...new Set(tasks.map(task=>task.day))].flatMap(day=>
+    buildBoard(docs.find(person=>person.id===member.id),docs,member.id,day).groups
+      .flatMap(circle=>circle.products.map(product=>purchaseTaskKey(circle,product))))):null;
+  const coordination=await coordinationSnapshot(db,member,scope,stamp);
+  return {team,myId:member.id,writeId,members:docs,watches,payments,tasks:tasks.filter(task=>visibleTasks?.has(task.key)),support:{reports,requests},coordination};
+}
+
+async function coordinationSnapshot(db,member,scope,stamp) {
+  const team=member.team_id, actor=member.id;
+  const {results:queues}=await db.prepare('SELECT member_id AS memberId,circle_id AS circleId,day,status,note,at FROM booth_queues WHERE team_id=? AND at>? ORDER BY at DESC')
+    .bind(team,stamp-queueLifetime).all();
+  const {results:meetings}=await db.prepare('SELECT id,creator,invitee,day,time,point,note,created_at AS createdAt FROM rendezvous WHERE team_id=? AND (invitee IS NULL OR creator=? OR invitee=?) ORDER BY day,time')
+    .bind(team,actor,actor).all();
+  const {results:replies}=await db.prepare(`SELECT r.meeting_id AS meetingId,r.member_id AS memberId,r.status
+    FROM rendezvous_replies r JOIN rendezvous m ON m.id=r.meeting_id
+    WHERE m.team_id=? AND (m.invitee IS NULL OR m.creator=? OR m.invitee=?)`).bind(team,actor,actor).all();
+  return {queues:queues.filter(row=>scope.circles.has(row.circleId)),meetings,replies};
+}
+async function coordinateDay(db,member,input) {
+  const team=member.team_id, actor=member.id, stamp=now();
+  const {action,day,circleId,status,id}=input || {};
+  if (action==='queue' || action==='clear-queue') {
+    if (!uuid(circleId)) throw bad('Invalid queue report.');
+    if (action==='clear-queue') {
+      await db.prepare('DELETE FROM booth_queues WHERE team_id=? AND member_id=? AND circle_id=?').bind(team,actor,circleId).run();
+      return;
+    }
+    const circle=await findCircle(db,team,circleId);
+    if (!circle?.shared || circle.day!==day || !queueStates.includes(status)) throw bad('Queue reports can only be shared for shared circles.',403);
+    await db.prepare('DELETE FROM booth_queues WHERE team_id=? AND at<=?').bind(team,stamp-queueLifetime).run();
+    await db.prepare(`INSERT INTO booth_queues(team_id,member_id,circle_id,day,status,note,at) VALUES(?,?,?,?,?,?,?)
+      ON CONFLICT(team_id,member_id,circle_id) DO UPDATE SET day=excluded.day,status=excluded.status,note=excluded.note,at=excluded.at`)
+      .bind(team,actor,circleId,day,status,str(input.note,140),stamp).run();
+    return;
+  }
+  if (!uuid(id)) throw bad('Invalid meetup details.');
+  if (action==='meet') {
+    const {time,point}=input;
+    const note=str(input.note,180);
+    const invitee=input.invitee || null;
+    if (!eventDays(member.event).includes(day) || clockMinutes(time)===null || !Object.hasOwn(meetingPoints,point) ||
+        (member.event!=='C109' && point!=='other') ||
+        (point==='other' && !note) || (invitee && (!uuid(invitee) || invitee===actor))) throw bad('Invalid meetup details.');
+    if (invitee && !await db.prepare('SELECT id FROM members WHERE id=? AND team_id=?').bind(invitee,team).first()) throw bad('Select another member of your group.');
+    await db.prepare('INSERT OR IGNORE INTO rendezvous(id,team_id,creator,invitee,day,time,point,note,created_at) VALUES(?,?,?,?,?,?,?,?,?)')
+      .bind(id,team,actor,invitee,day,time,point,note,stamp).run();
+  } else if (action==='cancel-meet') {
+    const result=await db.prepare('DELETE FROM rendezvous WHERE id=? AND team_id=? AND creator=?').bind(id,team,actor).run();
+    if (!result.meta.changes) throw bad('Only the organizer can cancel the meetup.',403);
+  } else if (action==='reply-meet' && ['going','arrived'].includes(status)) {
+    const result=await db.prepare(`INSERT INTO rendezvous_replies(meeting_id,member_id,status)
+      SELECT id,?,? FROM rendezvous WHERE id=? AND team_id=? AND (invitee IS NULL OR creator=? OR invitee=?)
+      ON CONFLICT(meeting_id,member_id) DO UPDATE SET status=excluded.status`).bind(actor,status,id,team,actor,actor).run();
+    if (!result.meta.changes) throw bad('This meetup was canceled or is unavailable to you.',403);
+  } else throw bad('Invalid meetup details.');
+}
+
+function sharedBoard(state,actor,day) {
+  const members=state.members.map(member=>({...member,circles:member.circles.map(circle=>observedStock(circle,state.watches[circle.id]))}));
+  return buildBoard(members.find(m=>m.id===actor),members,actor,day,{},state.tasks);
+}
+async function purchaseTaskMutation(db,member,input) {
+  const {action,day,key,revision,buyer:expectedBuyer}=input || {};
+  const actor=member.id, team=member.team_id;
+  if (!eventDays(member.event).includes(day) || typeof key!=='string' || key.length>800 || int(revision,Number.MAX_SAFE_INTEGER)===null ||
+      !['claim','ask','accept','decline','cancel','release'].includes(action)) throw bad('Invalid purchase assignment request.');
+  const state=await snapshot(db,member);
+  const board=sharedBoard(state,actor,day);
+  const task=state.tasks.find(task=>task.day===day && task.key===key);
+  if ((task?.revision || 0)!==revision) throw bad('The purchase assignment changed. Check the latest details.',409);
+  const product=board.groups.filter(c=>c.shared).flatMap(c=>c.products.map(p=>({c,p}))).find(({c,p})=>purchaseTaskKey(c,p)===key)?.p;
+  const effective=product?.task || task;
+  let buyer=effective?.buyer || '', requester=effective?.requester || '', target=effective?.target || '', outcome='', notify='';
+  const canShop=id=>board.people.some(p=>p.id===id && p.activeDays.includes(day));
+  const open=product && product.stock!=='sold' && purchaseTotals(product.lines).remaining>0;
+  if (action==='claim' || action==='ask') {
+    if (!open || !canShop(actor) || expectedBuyer!==product.buyer || requester) throw bad('The purchase assignment changed. Check the latest details.',409);
+    if (action==='claim') {
+      if (product.explicit && product.buyer!==actor) throw bad('This item has a buyer. Request a handover.',409);
+      buyer=actor;
+    } else {
+      if (!product.buyer || product.buyer===actor) throw bad('The purchase assignment changed. Check the latest details.',409);
+      requester=actor;
+      target=product.buyer;
+    }
+  } else if (action==='release') {
+    if (buyer!==actor || requester) throw bad('The purchase assignment changed. Check the latest details.',409);
+    buyer='';
+  } else {
+    const permitted=action==='cancel'?requester===actor:target===actor;
+    if (!permitted) throw bad('Only the requester or current buyer can act on the handover.',403);
+    if (action==='accept') {
+      if (!open || product.buyer!==actor || !canShop(requester)) throw bad('The purchase assignment changed. Check the latest details.',409);
+      buyer=requester;
+    }
+    outcome=action;
+    notify=action==='cancel'?target:requester;
+    requester=''; target='';
+  }
+  const stamp=now();
+  const result=revision?await db.prepare(`UPDATE purchase_tasks SET buyer=?,requester=?,target=?,outcome=?,notify=?,revision=revision+1,updated_at=?
+      WHERE team_id=? AND day=? AND task_key=? AND revision=?
+      AND EXISTS(SELECT 1 FROM members WHERE team_id=? AND id=?)`)
+    .bind(buyer,requester,target,outcome,notify,stamp,team,day,key,revision,team,actor).run():
+    await db.prepare(`INSERT OR IGNORE INTO purchase_tasks(team_id,day,task_key,buyer,requester,target,outcome,notify,revision,updated_at)
+      SELECT ?,?,?,?,?,?,?,?,1,? WHERE EXISTS(SELECT 1 FROM members WHERE team_id=? AND id=?)
+      AND (?='' OR EXISTS(SELECT 1 FROM members WHERE team_id=? AND id=?))`)
+      .bind(team,day,key,buyer,requester,target,outcome,notify,stamp,team,actor,target,team,target).run();
+  if (!result.meta.changes) throw bad('The purchase assignment changed. Check the latest details.',409);
+}
+async function settlementMutation(db,member,input) {
+  const {action,id:paymentId,to,amount}=input || {};
+  if (!uuid(paymentId)) throw bad('Invalid payment record.');
+  const stamp=now(), team=member.team_id, actor=member.id;
+  const lookup=()=>db.prepare('SELECT payer,payee,amount,status FROM settlement_payments WHERE team_id=? AND id=? AND (payer=? OR payee=?)')
+    .bind(team,paymentId,actor,actor).first();
+  if (action==='send') {
+    if (to===actor || !uuid(to) || !int(amount,Number.MAX_SAFE_INTEGER)) throw bad('Invalid payment record.');
+    const alreadySent=async()=>{
+      const record=await lookup();
+      return record?.payer===actor && record.payee===to && record.amount===amount;
+    };
+    if (await alreadySent()) return;
+    const state=await snapshot(db,member);
+    const payer=state.members.find(person=>person.id===actor);
+    const payee=state.members.find(person=>person.id===to);
+    if (!payer || !payee) throw bad('This member has left the group.',409);
+    const daily=eventDays(state.team.event).map(day=>({day,books:ledger(
+      sharedBoard(state,actor,day),state.support.requests.filter(request=>request.day===day)
+    )}));
+    const due=settlement(daily,state.payments,actor).find(pair=>pair.from===actor && pair.to===to);
+    if (due?.status!=='due' || due.amount!==amount) {
+      if (await alreadySent()) return;
+      throw bad('The amount due has changed. Check the balance and try again.',409);
+    }
+    const confirmed=due.payments.filter(payment=>payment.status==='confirmed').length;
+    const result=await db.prepare(`INSERT OR IGNORE INTO settlement_payments
+        (id,team_id,payer,payee,payer_name,payee_name,amount,status,created_at,updated_at)
+      SELECT ?,?,?,?,?,?,?,'pending',?,?
+      WHERE (SELECT COUNT(*) FROM members WHERE team_id=? AND id IN (?,?))=2
+        AND (SELECT COUNT(*) FROM settlement_payments WHERE team_id=? AND status='confirmed'
+          AND ((payer=? AND payee=?) OR (payer=? AND payee=?)))=?`)
+      .bind(paymentId,team,actor,to,payer.name,payee.name,amount,stamp,stamp,team,actor,to,team,actor,to,to,actor,confirmed).run();
+    if (!result.meta.changes && !await alreadySent()) throw bad('The amount due has changed. Check the balance and try again.',409);
+    return;
+  }
+  if (action!=='confirm' && action!=='cancel') throw bad('Invalid payment record.');
+  const status=action==='confirm'?'confirmed':'cancelled';
+  const record=await lookup();
+  if (!record || (action==='confirm' && record.payee!==actor)) throw bad('Only the recipient can confirm receipt.',403);
+  if (record.status===status) return;
+  const result=await db.prepare("UPDATE settlement_payments SET status=?,updated_at=? WHERE team_id=? AND id=? AND status='pending'")
+    .bind(status,stamp,team,paymentId).run();
+  if (!result.meta.changes && (await lookup())?.status!==status) throw bad('This payment’s status has changed.',409);
+}
+async function quota(db, member, type, limit, interval, message='The group reached its X analysis limit. Try again later.') {
+  const slot = Math.floor(now()/interval);
+  const out = await db.prepare('INSERT INTO ai_quota(key,slot,count) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET slot=excluded.slot,count=CASE WHEN ai_quota.slot=excluded.slot THEN ai_quota.count+1 ELSE 1 END WHERE ai_quota.slot<>excluded.slot OR ai_quota.count<?')
+    .bind(member.team_id + ':' + type,slot,limit).run();
+  if (!out.meta.changes) throw Object.assign(bad(message,429),{retryAt:(slot+1)*interval});
+}
+async function cashSupport(db, member, input) {
+  if (!input || typeof input!=='object') throw bad('Invalid help request.');
+  const stamp = now();
+  const {action,day} = input;
+  const days=eventDays(member.event);
+  if (action === 'report' || action === 'clear-report') {
+    if (!days.includes(day)) throw bad('Select an event day.');
+    if (action === 'clear-report') {
+      await db.prepare('DELETE FROM cash_reports WHERE member_id=? AND day=?').bind(member.id,day).run();
+    } else {
+      const zone = supportZone(input.zone);
+      if (!zone || !['map','gps'].includes(input.method) || (input.method === 'gps' && ![venueId.east,venueId.west,venueId.south,venueId.center].includes(zone))) throw bad('Select a venue area to share.');
+      await db.batch([
+        db.prepare('DELETE FROM cash_reports WHERE member_id=? AND reported_at<=?').bind(member.id,stamp-20*60000),
+        db.prepare('INSERT INTO cash_reports(member_id,day,zone,method,reported_at) VALUES(?,?,?,?,?) ON CONFLICT(member_id,day) DO UPDATE SET zone=excluded.zone,method=excluded.method,reported_at=excluded.reported_at')
+          .bind(member.id,day,zone,input.method,stamp)
+      ]);
+    }
+    return;
+  }
+  const requestId = input.id;
+  if (!uuid(requestId)) throw bad('Invalid help request.');
+  const team = member.team_id;
+  const name = str(JSON.parse(member.doc).name,32);
+  if (action === 'create') {
+    const zone = supportZone(input.zone);
+    const amount = int(input.amount);
+    const meeting = str(input.meeting,100);
+    if (!days.includes(day) || !zone || !amount) throw bad('Enter a whole-yen amount and a meeting point.');
+    const current = await db.prepare('SELECT id FROM cash_requests WHERE id=? AND team_id=? AND requester=?').bind(requestId,team,member.id).first();
+    if (current) return;
+    let target = null;
+    if (input.target) {
+      if (input.target === member.id || !uuid(input.target)) throw bad('Select another member of your group.');
+      target = (await db.prepare('SELECT id FROM members WHERE team_id=? AND id=?').bind(team,input.target).first())?.id;
+      if (!target) throw bad('This member has left the group.',409);
+    }
+    await quota(db,member,'cash:' + member.id,20,86400000);
+    const outcomes = await db.batch([
+      db.prepare("UPDATE cash_requests SET status='expired',updated_at=? WHERE team_id=? AND requester=? AND status='open' AND expires_at<=?")
+        .bind(stamp,team,member.id,stamp),
+      db.prepare("INSERT OR IGNORE INTO cash_requests(id,team_id,day,requester,requester_name,target,amount,zone,meeting,status,created_at,updated_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,'open',?,?,?)")
+        .bind(requestId,team,day,member.id,name,target,amount,zone,meeting,stamp,stamp,stamp+20*60000)
+    ]);
+    if (!outcomes[1].meta.changes && !await db.prepare('SELECT id FROM cash_requests WHERE id=? AND team_id=? AND requester=?').bind(requestId,team,member.id).first()) throw bad('A help request is already active for this day.',409);
+    return;
+  }
+  const lookup = [requestId,team];
+  let change;
+  if (action === 'accept') {
+    change = db.prepare("UPDATE cash_requests SET status='accepted',supporter=?,supporter_name=?,updated_at=? WHERE id=? AND team_id=? AND status='open' AND expires_at>? AND requester<>? AND (target IS NULL OR target=?) AND EXISTS(SELECT 1 FROM members WHERE id=requester)")
+      .bind(member.id,name,stamp,...lookup,stamp,member.id,member.id);
+  } else if (action === 'release') {
+    change = db.prepare("UPDATE cash_requests SET status=CASE WHEN expires_at>? THEN 'open' ELSE 'expired' END,supporter=NULL,supporter_name=NULL,updated_at=? WHERE id=? AND team_id=? AND status='accepted' AND supporter=?")
+      .bind(stamp,stamp,...lookup,member.id);
+  } else if (action === 'cancel') {
+    change = db.prepare("UPDATE cash_requests SET status='cancelled',updated_at=? WHERE id=? AND team_id=? AND status IN ('open','accepted') AND requester=?")
+      .bind(stamp,...lookup,member.id);
+  } else if (action === 'handed') {
+    change = db.prepare("UPDATE cash_requests SET status='handed',updated_at=? WHERE id=? AND team_id=? AND status='accepted' AND supporter=?")
+      .bind(stamp,...lookup,member.id);
+  } else if (action === 'receive') {
+    change = db.prepare("UPDATE cash_requests SET status='received',updated_at=?,zone='',meeting='',target=NULL WHERE id=? AND team_id=? AND status='handed' AND requester=?")
+      .bind(stamp,...lookup,member.id);
+  } else throw bad('Invalid help action.');
+  const result = await change.run();
+  if (result.meta.changes) return;
+  const expected = {accept:'accepted',cancel:'cancelled',handed:'handed',receive:'received'}[action];
+  const actor = ['accept','handed'].includes(action) ? 'supporter' : 'requester';
+  const last = expected && await db.prepare('SELECT status,requester,supporter FROM cash_requests WHERE id=? AND team_id=?').bind(...lookup).first();
+  if (last?.[actor] === member.id && last?.status === expected) return;
+  throw bad('The request changed or expired. Refresh to see the latest status.',409);
+}
+const itemSchema = {
+  type:'object',additionalProperties:false,required:['items'],properties:{items:{type:'array',maxItems:40,items:{
+    type:'object',additionalProperties:false,required:['name','price','kind','stock','evidence'],
+    properties:{name:{type:'string'},price:{type:['integer','null']},kind:{type:'string',enum:['single','set']},stock:{type:'string',enum:['available','sold','unknown']},evidence:{type:'string'}}
+  }}}
+};
+const watchItem={...itemSchema.properties.items.items,
+  required:[...itemSchema.properties.items.items.required,'limit','postId'],
+  properties:{...itemSchema.properties.items.items.properties,postId:{type:'string'},stock:{type:'string',enum:['available','limited','low','sold']},limit:{type:['integer','null']}}
+};
+const boothUpdate={type:'object',additionalProperties:false,required:['status','time','evidence','postId'],
+  properties:{postId:{type:'string'},status:{type:'string',enum:[...scheduleStates,'accept','letters','decline']},time:{type:['string','null']},evidence:{type:'string'}}
+};
+const watchSchema={...itemSchema,required:['items','booth'],properties:{
+  items:{...itemSchema.properties.items,items:watchItem},booth:{type:'array',maxItems:40,items:boothUpdate}
+}};
+const imageFields = {
+  purchasable:{type:'boolean'},adult:{type:'boolean'},
+  imageIndex:{type:['integer','null']},
+  imageBox:{type:['array','null'],items:{type:'integer'},minItems:4,maxItems:4}
+};
+const importItem = {...itemSchema.properties.items.items,
+  required:[...itemSchema.properties.items.items.required,...Object.keys(imageFields)],
+  properties:{...itemSchema.properties.items.items.properties,...imageFields}
+};
+const importSchema = {...itemSchema,required:['items','newBookCover'],properties:{
+  items:{...itemSchema.properties.items,items:importItem},
+  newBookCover:{type:['object','null'],additionalProperties:false,required:['imageIndex','imageBox'],
+    properties:{imageIndex:{type:'integer'},imageBox:{type:'array',items:{type:'integer'},minItems:4,maxItems:4}}}
+}};
+const openAIThrottleMessages = new Map([
+  ['rate_limit_exceeded','The OpenAI API rate limit was reached. Try again later.'],
+  ['credit_balance_exhausted','OpenAI API prepaid credits are exhausted. Check the organization\'s Billing page.'],
+  ['organization_usage_limit_exceeded','The OpenAI organization reached its usage limit. Check its Limits page.'],
+  ['organization_spend_limit_exceeded','The OpenAI organization reached its spending limit. Check its limits.'],
+  ['project_spend_limit_exceeded','The OpenAI project reached its spending limit. Check its limits.'],
+  ['insufficient_quota','OpenAI API quota is insufficient. Check the balance and limits of the organization that owns the API key.'],
+  ['billing_hard_limit_reached','OpenAI API reached its billing limit. Check the billing settings of the organization that owns the key.']
+]);
+function analysisUsage(usage) {
+  const inputTokens=int(usage?.input_tokens), outputTokens=int(usage?.output_tokens);
+  if (inputTokens===null || outputTokens===null) return undefined;
+  const details=usage.input_tokens_details;
+  const cachedTokens=int(details?.cached_tokens) || 0;
+  const writtenTokens=int(details?.cache_write_tokens) || 0;
+  const written12h=int(details?.cache_write_tokens_details?.ttl_12h_tokens) || 0;
+  const ordinary=inputTokens-cachedTokens-writtenTokens;
+  // GPT-6.2 Sol Standard, short context, in USD per million tokens.
+  const estimatedUsd=(ordinary*2+cachedTokens*.1+(writtenTokens-written12h)*2.5+written12h*5+outputTokens*10)/1e6;
+  return {inputTokens,outputTokens,cachedTokens,writtenTokens,estimatedUsd};
+}
+const paidRoutes=new Set(['/api/personal/artwork','/api/personal/placement','/api/team/placement','/api/public-catalog/discover','/api/public-catalog/find-cover','/api/public-catalog/cover','/api/import-x','/api/watch']);
+const dailyXLimits={manual:[300,900],watch:[600,1800]};
+async function reserveProviderCall(env,provider) {
+  if (!env.paidViewer) return; // The local runtime uses its own development credentials.
+  const {DB:db,paidViewer,liveWatch}=env;
+  const limits=provider==='ai'?(liveWatch?[18,60]:[3,30]):dailyXLimits[liveWatch?'watch':'manual'];
+  const category='provider:'+provider+(liveWatch?':watch':':manual');
+  await quota(db,{team_id:'site-viewer:'+paidViewer},category,limits[0],86400000,provider==='x'?'This account has reached the site’s daily X allowance.':'This account has reached the site’s daily GPT allowance.');
+  await quota(db,{team_id:'site-wide'},category,limits[1],86400000,provider==='x'?'The site has reached its daily X allowance.':'The site has reached its daily GPT allowance.');
+}
+async function analyze(env, posts, description, mode, knownItems) {
+  if (!env.OPENAI_API_KEY) throw bad('An OpenAI API key has not been configured.',503);
+  const records = posts.map(p => ({id:p.id,text:p.text,at:p.at}));
+  const images = posts.flatMap(post => (post.images || []).map(image=>({...image,postId:post.id}))).slice(0,8);
+  const input = [{type:'input_text',text:JSON.stringify({posts:records,description,knownItems})},
+    ...images.flatMap((image,index)=>[{type:'input_text',text:'Attached image index '+index},{type:'input_image',image_url:image.url,detail:'high'}])];
+  await reserveProviderCall(env,'ai');
+  const res = await fetch('https://api.openai.com/v1/responses',{
+    method:'POST',headers:{Authorization:'Bearer ' + env.OPENAI_API_KEY,'Content-Type':'application/json'},signal:AbortSignal.timeout(50000),
+    body:JSON.stringify({
+      model:'gpt-6.2-sol',reasoning:{effort:'low'},store:false,max_output_tokens:mode==='watch'?6500:2800,
+      instructions: mode === 'watch' ? stockAnalysisInstructions : menuAnalysisInstructions,
+      input:[{role:'user',content:input}],text:{format:{type:'json_schema',name:'comiket_x_items',strict:true,schema:mode==='watch'?watchSchema:importSchema}}
+    })
+  });
+  if (res.status === 429) {
+    const providerError = (await res.json().catch(()=>null))?.error;
+    const code = [providerError?.code,providerError?.type].find(value=>openAIThrottleMessages.has(value));
+    if (code) throw bad(openAIThrottleMessages.get(code)+' ('+code+')',code==='rate_limit_exceeded'?429:502);
+    throw bad('OpenAI API returned 429. Check API usage and billing.',429);
+  }
+  if (!res.ok) throw bad('OpenAI returned ' + res.status + '. Check the API key and model access.',502);
+  const out = await res.json();
+  const result = out.output?.flatMap(x => x.content || []).find(c => c.type === 'output_text')?.text;
+  if (!result) throw bad('X analysis did not return a usable result.',502);
+  const parsed=JSON.parse(result);
+  const items=parsed.items.filter(p => str(p.name) && (mode==='watch' || p.purchasable === true)).map(p => {
+    const photo = mode==='import' && int(p.imageIndex,images.length-1)!==null ? images[p.imageIndex] : undefined;
+    const art = photoArt(photo,p.imageBox);
+    return {name:str(p.name),kind:p.kind,price:int(p.price),stock:stockState(p.stock),...(mode==='import' && p.adult?{adult:true}:{}),...(mode==='watch'?{limit:stockLimit(p.limit),postId:str(p.postId,24)}:{}),evidence:str(p.evidence,240),...(art ? {art,postId:photo.postId} : {})};
+  });
+  const label=mode==='import' && parsed.newBookCover;
+  const cover=label && photoArt(images[int(label.imageIndex,images.length-1)],label.imageBox);
+  return {items,...(cover?.box?{newBookCover:cover}:{}),booth:mode==='watch'?parsed.booth || []:[],usage:analysisUsage(out.usage)};
+}
+const xCreditMessage='Live searches are paused because the site has run out of X API credits or usage allowance.';
+async function alertOwnerAboutXCredits(env) {
+  const {DB:db,COMITOMO_LEGACY_OWNER_EMAIL:to}=env;
+  if (!db || !to || !env.BREVO_API_KEY || !env.COMITOMO_EMAIL_FROM) return;
+  const scope={team_id:'x-credit-alert'}, day=86400000;
+  try {
+    await quota(db,scope,'attempt',1,15*60000);
+    await quota(db,scope,'mail',1,day);
+  } catch { return; }
+  const slot=Math.floor(now()/day);
+  try {
+    const sent=await sendSiteEmail(env,to,'コミとも · X API credits exhausted',
+      'X rejected a read because credits or the usage allowance ran out. Check billing and usage in the X Developer Console.\nhttps://console.x.com/');
+    if (sent.ok) return;
+    console.warn('Brevo rejected X quota alert',sent.status);
+  } catch { console.warn('X quota alert delivery unavailable'); }
+  await db.prepare('DELETE FROM ai_quota WHERE key=? AND slot=?').bind('x-credit-alert:mail',slot).run();
+}
+async function xResource(env,path,params) {
+  if (!env.X_BEARER_TOKEN) throw bad('An X API Bearer Token has not been configured.',503);
+  const endpoint = new URL('https://api.x.com/2/' + path);
+  for (const [key,value] of Object.entries(params)) endpoint.searchParams.set(key,value);
+  await reserveProviderCall(env,'x');
+  const res = await fetch(endpoint,{headers:{Authorization:'Bearer ' + env.X_BEARER_TOKEN},signal:AbortSignal.timeout(15000)});
+  if ([402,403,429].includes(res.status)) {
+    const problem=await res.json().catch(()=>null);
+    const reasons=[problem?.type,problem?.title,problem?.reason,...(Array.isArray(problem?.errors)?problem.errors.flatMap(e=>[e?.type,e?.title,e?.reason]):[])];
+    const depleted=res.status===402 || reasons.some(reason=>typeof reason==='string' && /credits[-_ ]?depleted|usage[-_ ]?cap(?:[-_ ]?exceeded|ped)|insufficient[-_ ]?credits/i.test(reason));
+    if (depleted) {
+      env.xRead.status='depleted';
+      env.xRead.at=now();
+      const mail=alertOwnerAboutXCredits(env).catch(()=>{});
+      if (env.defer) env.defer(mail); else await mail;
+      throw Object.assign(bad(xCreditMessage,402),{providerIssue:'x-credits',retryAt:now()+15*60000});
+    }
+    if (res.status===429) {
+      const reset=Number(res.headers.get('x-rate-limit-reset'))*1000;
+      throw Object.assign(bad('X is temporarily rate limiting requests.',429),{retryAt:reset>now()?reset:now()+15*60000});
+    }
+  }
+  if (res.status === 404 || res.status === 403) throw bad('The X post is unavailable or the API project lacks read access.',502);
+  if (!res.ok) throw bad('X API returned ' + res.status + '. Check the balance and rate limits.',res.status === 429 ? 429 : 502);
+  const data = await res.json();
+  if (Array.isArray(data.data) || data.data?.id || data.meta?.result_count===0 && !data.errors?.length) {
+    env.xRead.status='ok';
+    env.xRead.at=now();
+  }
+  return data;
+}
+async function remotePosts(env,path,params) {
+  const data=await xResource(env,path,{...params,'tweet.fields':'author_id,created_at,note_tweet,entities,attachments','expansions':'attachments.media_keys,author_id','media.fields':'media_key,type,url,width,height','user.fields':'username,name'});
+  return (Array.isArray(data.data) ? data.data : data.data ? [data.data] : []).map(post => {
+    const author=data.includes?.users?.find(u=>u.id===post.author_id);
+    const links=[...(post.entities?.urls || []),...(post.note_tweet?.entities?.urls || [])].map(u=>u.expanded_url).filter(Boolean);
+    const keys=new Set([...(post.attachments?.media_keys || []),...(post.note_tweet?.media?.inline_media || []).map(m=>m.media_key)]);
+    const images=[...keys].map(key=>data.includes?.media?.find(m=>m.media_key===key))
+      .filter(m=>m && (!m.type || m.type==='photo') && xPhotoUrl(m.url)).map(m=>({url:xPhotoUrl(m.url),width:m.width,height:m.height}));
+    for (const link of links) {
+      const url=xPhotoUrl(link);
+      if (url && !images.some(m=>m.url===url)) images.push({url});
+    }
+    return {
+      id:post.id,at:post.created_at || '',text:post.note_tweet?.text || post.text || '',
+      author:username(author?.username),authorName:str(author?.name),
+      catalogLink:links.find(link=>/^https:\/\/webcatalog\.circle\.ms\/(?:Perma\/)?Circle\/\d+\/?(?:[?#]|$)/i.test(link)),
+      menuLinks:links.filter(u=>/^https:\/\/(?:[a-z0-9-]+\.fanbox\.cc\/posts\/|www\.pixiv\.net\/(?:[a-z]{2}\/)?artworks\/)\d+(?:[?#]|$)/i.test(u)).slice(0,4),
+      images
+    };
+  });
+}
+async function findCircle(db, teamId, circleId) {
+  const {results} = await db.prepare('SELECT doc FROM members WHERE team_id = ?').bind(teamId).all();
+  return results.flatMap(x=>JSON.parse(x.doc).circles).find(c => c.id === circleId);
+}
+async function refreshWatch(db, env, member, input) {
+  const circle = await findCircle(db,member.team_id,input.circleId);
+  if (!circle?.shared || !circle.x) throw bad('This shared circle has no X account set.');
+  if (!env.OPENAI_API_KEY || !env.X_BEARER_TOKEN) throw bad('Configure the X and OpenAI APIs first.',503);
+  const knownItems = circle.products.map(p=>({name:p.name,kind:p.kind}));
+  const stamp = now();
+  const lock = await db.prepare("INSERT INTO watch(team_id,circle_id,run_at) VALUES(?,?,?) ON CONFLICT(team_id,circle_id) DO UPDATE SET run_at=excluded.run_at WHERE watch.run_at<=?")
+    .bind(member.team_id,circle.id,stamp,stamp-105000).run();
+  const cached = await db.prepare('SELECT cursor,events FROM watch WHERE team_id=? AND circle_id=?').bind(member.team_id,circle.id).first();
+  const oldEvents = JSON.parse(cached.events);
+  if (!lock.meta.changes) return {events:oldEvents};
+  try {
+    await quota(db,member,'watch',70,3600000);
+    // Japanese stock shorthand is not reliably tokenized by X search. Filter the
+    // author's recent posts locally and send only relevant ones for analysis.
+    const search={query:'from:'+circle.x+' -is:retweet',max_results:'25'};
+    if (cached.cursor) search.since_id = cached.cursor;
+    else search.start_time = new Date(now() - (input.initial ? 14400000 : 7200000)).toISOString().replace(/\.\d{3}Z$/,'Z');
+    const fetched=(await remotePosts(env,'tweets/search/recent',search)).filter(p=>p.author===circle.x);
+    if (!fetched.length) return {events:oldEvents};
+    const relevant=/完売|売[り]?切|品切|残[り部少っ]|僅[少か]|少なく|あと少し|限|一人|ひとり|補充|再入荷|復活|欠席|遅刻|遅れ|撤収|離席|不在|戻[りっ]|再開|頒布|販売|開店|閉店|差し入れ|手紙|sold|stock|limit|clos|open|gift|away|back|per person/i;
+    const posts=fetched.filter(post=>announcementDay(post,member.event,circle.day) && relevant.test(post.text)).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
+    const analysis=posts.length?await analyze(env,posts,member.event+' day '+circle.day,'watch',knownItems):{items:[],booth:[]};
+    const {usage}=analysis;
+    const events=watchObservations(posts,knownItems,analysis.items,analysis.booth,member.event,circle.day);
+    const cursor=fetched.map(p=>p.id).sort((a,b)=>BigInt(a)>BigInt(b)?-1:1)[0];
+    const merged = [...new Map([...events,...oldEvents].reverse().map(e=>[e.source+':'+(e.type || e.kind+':'+e.name),e])).values()].sort((a,b)=>b.at-a.at).slice(0,80);
+    await db.prepare('UPDATE watch SET cursor=?,events=? WHERE team_id=? AND circle_id=? AND run_at=?').bind(cursor,JSON.stringify(merged),member.team_id,circle.id,stamp).run();
+    return {events:merged,usage};
+  } catch (error) {
+    await db.prepare('UPDATE watch SET run_at=? WHERE team_id=? AND circle_id=? AND run_at=?').bind(stamp-75000,member.team_id,circle.id,stamp).run();
+    throw error;
+  }
+}
+const publicMenuKey = post => 'menu:v1:'+post.split('/').at(-1);
+const coverAccountKey = (event,account) => 'cover-account:v1:'+event+':'+account;
+const sourceKey = post => 'https://x.com/i/web/status/'+post.split('/').at(-1);
+const publicCacheLifetime = 7*86400000;
+async function readPublicResource(db,key) {
+  const row=await db.prepare('SELECT payload FROM public_catalog_cache WHERE cache_key=? AND expires_at>?').bind(key,now()).first();
+  if (typeof row?.payload==='string') {
+    const payload=JSON.parse(row.payload);
+    if (!key.startsWith('menu:v1:') || payload.items?.length) return payload;
+  }
+  // The existing C108 gallery already contains verified public analyses.
+  const menu=c108Samples.find(sample=>publicMenuKey(sample.source)===key);
+  if (menu) {
+    const source=sourceKey(menu.source);
+    return {source,items:menu.products.map(({name,kind,price,art})=>({name,kind,price,art,source,stock:'unknown'}))};
+  }
+  const cover=c108Samples.find(sample=>'cover:v1:'+(sample.coverSource||sample.source).split('/').at(-1)===key
+    || coverAccountKey('C108',sample.x)===key);
+  return cover ? {cover:cover.cover,source:sourceKey(cover.coverSource||cover.source),author:cover.x} : null;
+}
+async function cachedPublicResource(db,key,lifetime,load) {
+  const cached=await readPublicResource(db,key);
+  if (cached) return {...cached,cached:true};
+  const stamp=now(), lease=uid();
+  const locked=await db.prepare(`INSERT INTO public_catalog_cache(cache_key,lease,lease_until)
+    VALUES(?,?,?) ON CONFLICT(cache_key) DO UPDATE SET lease=excluded.lease,lease_until=excluded.lease_until
+    WHERE (public_catalog_cache.expires_at<=? OR
+      (excluded.cache_key LIKE 'menu:v1:%' AND json_array_length(public_catalog_cache.payload,'$.items')=0))
+      AND public_catalog_cache.lease_until<=?`)
+    .bind(key,lease,stamp+90000,stamp,stamp).run();
+  if (!locked.meta.changes) {
+    const ready=await readPublicResource(db,key);
+    if (ready) return {...ready,cached:true};
+    throw bad('This public source is being processed. Try again shortly.',425);
+  }
+  try {
+    const {usage,...payload}=await load();
+    await db.prepare('UPDATE public_catalog_cache SET payload=?,expires_at=?,lease=NULL,lease_until=0 WHERE cache_key=? AND lease=?')
+      .bind(JSON.stringify(payload),now()+lifetime,key,lease).run();
+    return {...payload,usage,cached:false};
+  } catch (error) {
+    await db.prepare('DELETE FROM public_catalog_cache WHERE cache_key=? AND lease=?').bind(key,lease).run();
+    throw error;
+  }
+}
+function publicAnalysisResult(items,posts,source,usage) {
+  const reference = post => post ? 'https://x.com/i/web/status/' + post.id : '';
+  return {
+    items:items.map(({postId,...item})=>({...item,source:reference(posts.find(post=>post.id===postId) || (item.evidence && posts.find(post=>post.text.includes(item.evidence))) || (posts.length===1?posts[0]:null))})),
+    source:source || (posts.length===1 ? reference(posts[0]) : ''),usage
+  };
+}
+const menuTerms='(お品書き OR おしながき OR 頒布物 OR 新刊 OR 新刊セット)';
+const archiveSearch={C108:{start_time:'2026-07-15T00:00:00Z',end_time:'2026-08-17T00:00:00Z'}};
+async function searchMenuPosts(env,account,event) {
+  const dates=archiveSearch[event];
+  const posts=await remotePosts(env,'tweets/search/'+(dates?'all':'recent'),{
+    query:'from:'+account+' '+menuTerms+' -is:retweet',max_results:'20',...dates
+  });
+  return posts.filter(p=>p.author===account);
+}
+const boothLookupLifetime=12*3600000;
+const boothLookupScope={team_id:'inherited-booth-lookup'};
+async function accountDisplayName(env,account) {
+  const {data}=await xResource(env,'users/by/username/'+account,{'user.fields':'name,username'});
+  return username(data?.username)===account?str(data.name):'';
+}
+function withDisplayPlacement(base,display,event,account) {
+  const {artist,placement,explicit}=xDisplayName(display,event);
+  const result=artist?{...base,artist}:base;
+  if (base.status==='ambiguous') return {status:'ambiguous',artist,retryAt:base.retryAt};
+  const {year,month,dates}=editions[event];
+  const last=Date.UTC(year,month-1,dates.at(-1)+1,-9);
+  const inSeason=now()<last && now()>=last-120*86400000;
+  if (!placement || (!explicit && !inSeason)) return result;
+  const old=base.placement;
+  if (old && (old.day!==placement.day || old.booth && placement.booth && old.booth.toLowerCase()!==placement.booth.toLowerCase() ||
+      old.hall && placement.hall && !(old.hall.startsWith(placement.hall) || placement.hall.startsWith(old.hall)))) {
+    return {artist,status:'ambiguous',retryAt:base.retryAt};
+  }
+  if (old && (!placement.booth || old.booth && old.hall?.length>=placement.hall.length)) return result;
+  return {...result,status:'found',placement,source:'https://x.com/'+account};
+}
+async function discoverBooth(db,env,input,actor) {
+  if (!actor) throw bad('Sign in to look up booths automatically.',401);
+  const account=username(input?.account), event=requestedEdition(input?.event);
+  if (!account) throw bad('Enter a valid X handle or profile URL.');
+  const edition=editions[event], day=86400000;
+  const start=Date.UTC(edition.year,edition.month-1,edition.dates[0],-9);
+  const end=Date.UTC(edition.year,edition.month-1,edition.dates.at(-1)+1,-9);
+  const startTime=start-120*day;
+  const stamp=now(), retryAt=stamp+boothLookupLifetime;
+  if (stamp<=startTime+60000) return {status:'missing',retryAt};
+  await quota(db,{team_id:'inherited-booth-user:'+await hash(actor)},'search',120,day);
+  await quota(db,boothLookupScope,'search',600,day);
+  const number=event.slice(1);
+  const terms='('+event+' OR #'+event+' OR "コミケ'+number+'" OR "コミケ '+number+'" OR "コミックマーケット'+number+'" OR "コミックマーケット '+number+'" OR "'+edition.season+number+'")';
+  const dateParam=time=>new Date(time).toISOString().replace('.000Z','Z');
+  let posts;
+  try {
+    posts=await remotePosts(env,'tweets/search/all',{
+      query:'from:'+account+' '+terms+' -is:retweet',max_results:'10',start_time:dateParam(startTime),
+      ...(end<stamp-60000?{end_time:dateParam(end)}:{})
+    });
+  } catch (error) {
+    if (error.status!==502) throw error;
+    const profile=withDisplayPlacement({status:'missing',retryAt},await accountDisplayName(env,account),event,account);
+    if (profile.status==='found') return profile;
+    throw error;
+  }
+  let placement, source;
+  const attendance=new Map();
+  for (const post of posts) {
+    if (post.author!==account || !/^[0-9]{5,24}$/.test(post.id)) continue;
+    const caption=post.text.normalize('NFKC');
+    if (/一般参加|売り子|他サークル.*委託|お手伝い|ゲスト参加/.test(caption)) continue;
+    // A withdrawal makes an earlier placement unsafe to apply automatically.
+    if (/落選|参加を見送|欠席(?:します|いたします)|今回は欠席|不参加/.test(caption)) {
+      if (placement || attendance.size) break;
+      return {status:'missing',retryAt};
+    }
+    const parsed=announcedPlacement(caption,event);
+    if (!parsed.day) continue;
+    if (input.allowDayOnly===true && (parsed.booth || /サークル参加|出展します|出展予定|出店します|配置され|スペースをいただ|新刊を頒布/.test(post.text))) {
+      attendance.set(parsed.day,sourceKey(post.id));
+    }
+    if (!parsed.hall || !parsed.booth) continue;
+    if (placement && (placement.day!==parsed.day || placement.booth.toLowerCase()!==parsed.booth.toLowerCase() ||
+        !(placement.hall.startsWith(parsed.hall) || parsed.hall.startsWith(placement.hall)))) return {status:'ambiguous',retryAt};
+    if (!placement || parsed.hall.length>placement.hall.length) {
+      placement=parsed;
+      source=sourceKey(post.id);
+    }
+  }
+  if (attendance.size>1) return {status:'ambiguous',retryAt};
+  if (!placement && attendance.size) {
+    const [[day,post]]=attendance;
+    placement={day}; source=post;
+  }
+  const own=posts.find(p=>p.author===account);
+  const display=own?.authorName || (!own?await accountDisplayName(env,account):'');
+  return withDisplayPlacement(placement?{status:'found',placement,source,retryAt}:{status:'missing',retryAt},display,event,account);
+}
+async function findCircleCover(db,env,input) {
+  const account=username(input.account), event=requestedEdition(input.event), source=url(input.source);
+  if (!account) throw bad('Enter a valid X handle or profile URL.');
+  if (input.source && !source) throw bad('Enter a valid X post URL.');
+  if (!source) {
+    const result=await editionArtwork(db,env,{account,event,cover:true});
+    if (result.cover) return {cover:result.cover,source:result.coverSource,placementImage:result.placementImage};
+    throw bad('No cover found for this event. Enter the artist’s cover post or add a local image.',404);
+  }
+  await quota(db,{team_id:'public-catalog-discovery'},'find-cover',800,86400000);
+  const posts=await remotePosts(env,'tweets/'+source.split('/').at(-1),{});
+  const post=posts.find(p=>p.author===account && p.images.length && menuScore(p,event)>0);
+  if (!post) throw bad('No cover found for this event. Enter the artist’s cover post or add a local image.',404);
+  return {cover:photoArt(post.images[0]),source:sourceKey(post.id)};
+}
+
+async function discoverMenu(db,env,input) {
+  const account=username(input.account), event=requestedEdition(input.event), source=url(input.source);
+  if (!account) throw bad('Enter a valid X handle or profile URL.');
+  if (input.source && !source) throw bad('Enter a valid X post URL.');
+  const sample=event==='C108' && c108Samples.find(s=>s.x===account && (!source || sourceKey(s.source)===source));
+  if (sample) {
+    const {name,day,hall,booth,cover,coverSource=sample.source}=sample;
+    const result=await readPublicResource(db,publicMenuKey(sample.source));
+    const items=result.items.map(item=>({...item,adult:sample.products.some(p=>p.name===item.name && p.adult)}));
+    return {...result,items,menuArt:photoArt(sample.products[0]?.art),circle:{name,day,hall,booth,cover,coverSource:sourceKey(coverSource)},cached:true};
+  }
+  // Discovery sends only a public account or post. Do not persist the lookup or its results for a personal import.
+  const scope={team_id:'public-catalog-discovery'};
+  const savedSearch=!source && !archiveSearch[event] && await readPublicResource(db,'menus:v2:'+event+':'+account);
+  let posts=savedSearch?.posts;
+  if (!posts) {
+    await quota(db,scope,'menu-search',800,86400000);
+    posts=source ? await remotePosts(env,'tweets/'+source.split('/').at(-1),{}) : await searchMenuPosts(env,account,event);
+  }
+  if (source && posts[0]?.author!==account) throw bad('This X post is from a different account.');
+  let candidates=source?posts:menuSources(posts,event);
+  const post=candidates[0];
+  if (source && post && menuScore(post,event)===0) throw bad('This X post names a different edition.');
+  const artist=xDisplayName(post?.authorName,event).artist;
+  const circle={name:artist || '@'+account,artist,...(post?announcedPlacement(post.text,event):{})};
+  if (!post) return {circle,items:[]};
+  const cached=await readPublicResource(db,publicMenuKey(post.id));
+  const menuLink=post.menuLinks?.[0];
+  const menuArt=/お品書き|おしながき|頒布物一覧/.test(post.text)?photoArt(post.images[0]):undefined;
+  if (cached?.items?.length) return {...cached,circle,menuArt,menuLink,cached:true};
+  if (source && !post.images.length && menuLink) {
+    const related=await searchMenuPosts(env,account,event);
+    candidates=menuSources([post,...related.filter(p=>p.id!==post.id)],event);
+    if (!candidates.some(p=>p.id===post.id)) candidates.unshift(post);
+  }
+  await quota(db,scope,'menu-analysis',60,86400000);
+  const {items,usage}=await analyze(env,candidates,'','import',[]);
+  return {...publicAnalysisResult(items,candidates,source || sourceKey(post.id),usage),circle,menuArt,menuLink};
+}
+const menuWords=/品書き|おしながき|おし書き|お品がき|オシナガキ|頒布(?:物|品)?(?:一覧|リスト)|お品書/;
+const cutWords=/サークル[・ ]?カット|サクカ/;
+const placementWords=/(?:あなた|貴方)のサークル.{0,180}配置され(?:ました|ています)|(?:[東西南]地区|ブロック).{0,80}配置され(?:ました|ています)/s;
+function artworkWindow(event) {
+  const e=editions[event];
+  const start=Date.UTC(e.year,e.month-1,e.dates[0],-9)-160*86400000;
+  const end=Date.UTC(e.year,e.month-1,e.dates.at(-1)+1,-9);
+  return {start,end};
+}
+const menuCaptionForPlacement=text=>text.normalize('NFKC').replace(/(?:C|コミケ)\s*\d{3}\s*(?:の)?(?:既刊|旧刊|再販)/gi,'');
+function artworkEdition(post,event) {
+  const text=post.text.normalize('NFKC'), matches=menuEditions(text);
+  if (matches.length) {
+    // A new menu can explicitly list previous editions' back catalogue.
+    const current=menuCaptionForPlacement(text);
+    const editionsInTitle=menuEditions(current);
+    return editionsInTitle.length>0 && editionsInTitle.every(e=>e===event);
+  }
+  const at=Date.parse(post.at), {start,end}=artworkWindow(event);
+  if (!(at>=start && at<end) || /前回|昨年|去年|来年|前々回|過去の|振り返/.test(text)) return false;
+  if (/コミティア|COMITIA|オンリーイベント/i.test(text)) return false;
+  if (text.includes(editions[event].season)) return true;
+  const placement=announcedPlacement(event+' '+text,event);
+  if (!placement.booth || !placement.day) return false;
+  return placementWords.test(text) || ((menuWords.test(text) || cutWords.test(text)) && /\d{1,2}[月/]\d{1,2}/.test(text));
+}
+function artworkMenu(post) {
+  const text=post.text.normalize('NFKC');
+  return menuWords.test(text) && !/今夜公開予定|後日公開|作成中|準備中|後日.{0,6}公開/.test(text);
+}
+
+async function editionArtwork(db,env,input) {
+  const event=requestedEdition(input.event);
+  let account=username(input.account);
+  const name=str(input.circleName,160).normalize('NFKC');
+  if (!account && (!name || /["\\\r\n]/.test(name))) return {unresolved:true};
+  const wantCover=input.cover===true, wantMenu=input.menu===true, refresh=input.refresh===true;
+  if (!wantCover && !wantMenu) {
+    if (!input.profile || !account) return {};
+    const profile=withDisplayPlacement({status:'missing'},await accountDisplayName(env,account),event,account);
+    return {account,artist:profile.artist,placement:profile.placement,placementSource:profile.source};
+  }
+  const scope={team_id:'public-catalog-discovery'};
+  const eventTerms=[event,event+'WebCatalog','コミケ'+event.slice(1),'コミックマーケット'+event.slice(1),editions[event].season,'"あなたのサークル"','"貴方のサークル"'];
+  const search=async query=>{
+    const {start,end}=artworkWindow(event);
+    const timestamp=ms=>new Date(ms).toISOString().replace('.000Z','Z');
+    await quota(db,scope,'artwork-search',1000,86400000,'The site has reached its daily artwork search allowance.');
+    return remotePosts(env,'tweets/search/all',{query:query+' -is:retweet',max_results:'20',start_time:timestamp(start),
+      ...(end<now()-60000?{end_time:timestamp(end)}:{})});
+  };
+  let identityPosts=[];
+  let liveDisplay='', profileAfterSearchError=false;
+  // A name alone does not identify an X account. Require an unambiguous self-announcement.
+  if (!account) {
+    const posts=await search('"'+name+'" ('+eventTerms.join(' OR ')+')');
+    identityPosts=posts;
+    const authors=new Set(posts.filter(p=>{
+      const caption=p.text.normalize('NFKC');
+      const names=[...caption.matchAll(/サークル(?:名)?\s*[:：]?\s*(?:「([^」]+)」|『([^』]+)』)/g)].map(m=>m[1] || m[2]);
+      const plain=caption.match(/サークル名\s*:\s*([^、。\n]+)/)?.[1]?.trim();
+      const key=value=>value?.normalize('NFKC').toLowerCase().replace(/\s+/g,'');
+      const ownName=xDisplayName(p.authorName,event).artist;
+      const namedCircle=[...names,plain,ownName].some(value=>value && key(value)===key(name));
+      return artworkEdition(p,event) && p.author && namedCircle &&
+        /参加します|参加いたします|出展します|配置され(?:ました|ています)|スペースを(?:いただ|頂)きました|当選しました/.test(caption) &&
+        !/お手伝い|ゲスト|委託先|売り子|ご紹介/.test(caption);
+    }).map(p=>p.author));
+    if (authors.size!==1) return {unresolved:true};
+    [account]=authors;
+    liveDisplay=posts.find(p=>p.author===account)?.authorName || '';
+  }
+  const result={account};
+  if (wantCover) {
+    const cached=await readPublicResource(db,coverAccountKey(event,account));
+    if (cached?.author===account && cached.cover) { result.cover=cached.cover; result.coverSource=cached.source; }
+  }
+  const sample=event==='C108' && c108Samples.find(s=>s.x===account);
+  if (sample && !refresh) return {...result,artist:sample.artist,...(wantMenu?{menuArt:photoArt(sample.products[0].art),items:sample.products,source:sourceKey(sample.source),menuDay:sample.day}:{})};
+  if (!wantMenu && result.cover && !input.profile) return result;
+  const needCover=wantCover && !result.cover;
+  const eligible=p=>p.author===account && artworkEdition(p,event);
+  const stored=wantMenu && !refresh && await readPublicResource(db,'menus:v2:'+event+':'+account);
+  const prior=[...identityPosts,...(stored?.posts || [])].filter(eligible);
+  const supplied=url(input.source);
+  if (supplied && wantMenu) {
+    const [post]=await remotePosts(env,'tweets/'+supplied.split('/').at(-1),{});
+    if (post?.author===account) liveDisplay ||= post.authorName;
+    result.checkedSource=supplied;
+    if (post && eligible(post)) prior.unshift(post);
+  }
+  const isCut=p=>cutWords.test(p.text.normalize('NFKC')) && !artworkMenu(p);
+  const isPlacement=p=>placementWords.test(p.text.normalize('NFKC')) && p.images?.length===1 && !artworkMenu(p);
+  const isBookCover=p=>p.images?.length===1 && /新刊.{0,12}表紙|表紙.{0,12}新刊/s.test(p.text) && !/予定|制作中|表紙ラフ/.test(p.text) && !artworkMenu(p);
+  const hasCover=posts=>posts.some(p=>p.images?.length && (isCut(p) || isPlacement(p) || isBookCover(p)));
+  const hasMenu=posts=>posts.some(p=>p.images?.length && artworkMenu(p));
+  let posts=prior;
+  if ((needCover && !hasCover(prior)) || (wantMenu && !hasMenu(prior))) {
+    try {
+      const queryTerms=[...eventTerms,...(wantMenu?['お品書き','おしながき','頒布物一覧']:[]),...(needCover?['サークルカット','サクカ','表紙']:[])];
+      const fetched=await search('from:'+account+' ('+queryTerms.join(' OR ')+')');
+      liveDisplay ||= fetched.find(p=>p.author===account)?.authorName;
+      posts=[...fetched.filter(eligible),...prior];
+    } catch (error) {
+      profileAfterSearchError=input.profile===true && error.status===502;
+      if (!profileAfterSearchError && input.account && !result.cover && !hasCover(prior) && !hasMenu(prior)) throw error;
+      result.searchError=error.message;
+      if (error.providerIssue) result.providerIssue=error.providerIssue;
+      result.retryAt=error.retryAt;
+    }
+  }
+  if (needCover) {
+    const post=posts.find(p=>p.images?.length && isCut(p)) || posts.find(isPlacement) || posts.find(isBookCover);
+    if (post) {
+      result.cover=photoArt(post.images[0]);
+      result.coverSource=sourceKey(post.id);
+      result.placementImage=isPlacement(post) && !isCut(post);
+      if (isBookCover(post)) result.bookCover=true;
+    }
+  }
+  const announcements=posts.filter(p=>placementWords.test(p.text.normalize('NFKC')) &&
+    !/落選|欠席|ゲスト|委託|お手伝い/.test(p.text));
+  const confirmed=announcements.map(p=>({post:p,place:announcedPlacement(event+' '+p.text,event)}))
+    .filter(entry=>entry.place.day && entry.place.hall && entry.place.booth);
+  if (confirmed.length && confirmed.every(({place})=>place.day===confirmed[0].place.day && place.booth===confirmed[0].place.booth && place.hall===confirmed[0].place.hall)) {
+    const {post,place}=confirmed[0];
+    result.placement=place;
+    result.placementSource=sourceKey(post.id);
+    result.circleName=post.text.match(/(?:あなた|貴方)のサークル「([^」]{1,160})」/)?.[1];
+    result.artist=xDisplayName(post.authorName,event).artist;
+  }
+  if (input.profile && !liveDisplay && (!result.searchError || profileAfterSearchError)) {
+    try { liveDisplay=await accountDisplayName(env,account); }
+    catch (error) {
+      result.searchError=error.message; result.providerIssue=error.providerIssue; result.retryAt=error.retryAt;
+    }
+  }
+  if (liveDisplay) {
+    const blocked=posts.some(p=>/今回は欠席|欠席(?:します|いたします)|参加を見送/.test(p.text)) || confirmed.length && !result.placement;
+    const profile=withDisplayPlacement({status:blocked?'ambiguous':'missing',placement:result.placement,source:result.placementSource},liveDisplay,event,account);
+    result.artist=profile.artist;
+    result.placement=profile.placement;
+    result.placementSource=profile.source;
+    if (profile.status==='ambiguous') result.placementConflict=true;
+  }
+  result.catalogLink=posts.find(p=>p.catalogLink)?.catalogLink;
+  result.matchStatus=!posts.length?'noPost':!posts.some(p=>p.images?.length)?'noPhoto':'noMatch';
+  const linked=posts.find(p=>artworkMenu(p) && p.menuLinks?.length);
+  if (linked) result.linkedMenuPost=sourceKey(linked.id);
+  const menus=wantMenu?[...new Map(posts.filter(p=>artworkMenu(p) && p.images?.length).map(p=>[p.id,p])).values()]:[];
+  // Snowflake IDs order X posts chronologically without losing integer precision.
+  menus.sort((a,b)=>b.id.length-a.id.length || b.id.localeCompare(a.id));
+  const menu=refresh?menus[0]:menuSources(menus,event)[0];
+  if (!menu) return result;
+  result.menuArt=photoArt(menu.images[0]);
+  result.menuDay=announcedPlacement(event+' '+menuCaptionForPlacement(menu.text),event).day;
+  result.otherMenus=menus.filter(p=>p.id!==menu.id).map(p=>({
+    day:announcedPlacement(event+' '+menuCaptionForPlacement(p.text),event).day,source:sourceKey(p.id),menuArt:photoArt(p.images[0])
+  })).filter(p=>p.day && p.day!==result.menuDay);
+  result.source=sourceKey(menu.id);
+  result.artist ||= xDisplayName(menu.authorName,event).artist;
+  const named=menu.text.normalize('NFKC').match(/サークル(?:名)?\s*[:：]\s*([^\n、。]{1,80})(?:\n|$)/);
+  if (!result.circleName && named) result.circleName=named[1].trim();
+  if (refresh && url(input.knownSource)===result.source) return {...result,unchanged:true};
+  const cached=await readPublicResource(db,publicMenuKey(menu.id));
+  if (cached?.items?.length && (!input.retryCrops || cached.items.every(p=>p.adult || p.art?.box))) return {...result,items:cached.items};
+  try {
+    await quota(db,scope,'menu-analysis',60,86400000);
+    const {items,usage,newBookCover}=await analyze(env,[menu],'','import',[]);
+    if (wantCover && !result.cover && newBookCover) {
+      result.cover=newBookCover;
+      result.coverSource=result.source;
+      result.bookCover=true;
+    }
+    return {...result,...publicAnalysisResult(items,[menu],result.source,usage)};
+  } catch (error) {
+    // Keep the original poster usable even if analysis has exhausted its allowance.
+    return {...result,analysisPending:true};
+  }
+}
+
+async function servePublicPhoto(remote,cacheControl) {
+  for (const size of ['orig','large']) {
+    try {
+      const photo=await fetch(remote+'?name='+size,{redirect:'error',signal:AbortSignal.timeout(10000)});
+      const type=photo.headers.get('Content-Type')?.split(';')[0];
+      if (photo.ok && ['image/jpeg','image/png','image/webp'].includes(type) && Number(photo.headers.get('Content-Length'))<=20000000) {
+        return new Response(photo.body,{headers:{'Content-Type':type,'Cache-Control':cacheControl,'X-Content-Type-Options':'nosniff'}});
+      }
+      await photo.body?.cancel();
+    } catch { /* A smaller rendition may still be available. */ }
+  }
+  return json({error:'The original image is temporarily unavailable.'},502);
+}
+export async function api(request, env, pathname, context) {
+  if (!paidRoutes.has(pathname)) return handleApi(request,env,pathname,context);
+  const xRead={};
+  const response=await handleApi(request,{...env,xRead},pathname,context);
+  if (xRead.status) {
+    response.headers.set('X-Comitomo-X-Read',xRead.status);
+    response.headers.set('X-Comitomo-X-Read-At',String(xRead.at));
+  }
+  return response;
+}
+
+async function handleApi(request, env, pathname, context) {
+  try {
+    const viewer=await siteViewer(request,env);
+    if (pathname === '/api/capabilities' && request.method === 'GET') {
+      const membership=await accountMembership(env.DB,viewer);
+      // The existing email cooldown identifies a confirmed rejection within a 15-minute window.
+      let creditAlertWindow;
+      if (viewer?.managesBeta && env.DB) {
+        try {
+          const row=await env.DB.prepare('SELECT slot FROM ai_quota WHERE key=?').bind('x-credit-alert:attempt').first();
+          const start=row?.slot*15*60000;
+          if (start>now()-86400000 && start<=now()) creditAlertWindow=start;
+        } catch { /* Notification history is optional when loading the workspace. */ }
+      }
+      return json({
+        sync:!!viewer && !!env.DB,x:!!viewer?.paid && !!env.X_BEARER_TOKEN,ai:!!viewer?.paid && !!env.OPENAI_API_KEY,
+        ...(creditAlertWindow?{creditAlertWindow}:{}),
+        ...(viewer?.paid?{xManualDailyLimit:dailyXLimits.manual[0]}:{}),
+        inheritedBooths:!!viewer?.paid && !viewer.local,viewer,emailLogin:emailLoginConfigured(env),
+        membership:membership?{id:membership.id,event:membership.event,name:membership.team_name}:null
+      });
+    }
+    if (!env.DB) throw bad('The group database is temporarily unavailable.',503);
+    const db = env.DB;
+    if (request.method === 'POST' || request.method === 'PUT') {
+      const origin = request.headers.get('Origin');
+      if (origin && origin !== new URL(request.url).origin) throw bad('Invalid request origin.',403);
+      if (!request.headers.get('Content-Type')?.startsWith('application/json')) throw bad('Invalid request type.',415);
+    }
+    if (pathname.startsWith('/api/email/')) return await emailAuthRoute(request,env,pathname,viewer,{
+      json,bad,body,quota,defer:context?.waitUntil?.bind(context)
+    });
+    if (!viewer) throw bad('Sign in to コミとも.',401);
+    if (request.method==='GET' && Object.hasOwn(c108Artwork,pathname)) return servePublicPhoto(c108Artwork[pathname],'private, max-age=86400');
+    if (request.method==='POST' && pathname==='/api/personal/photo') {
+      const remote=xPhotoUrl((await body(request)).url);
+      if (!remote) throw bad('Invalid image URL.');
+      if (!viewer.local) await quota(db,{team_id:'artwork-download:'+await hash(viewer.id)},'photo',300,3600000);
+      return servePublicPhoto(remote,'private, no-store');
+    }
+    if (paidRoutes.has(pathname) && !viewer.local) {
+      if (!viewer.paid) throw bad('Live X and AI access is not enabled for this beta account.',403);
+      env={...env,paidViewer:viewer.id,defer:context?.waitUntil?.bind(context),liveWatch:pathname==='/api/watch'};
+    }
+    // Old clients polled this endpoint for private circles. Do not process their requests.
+    if (pathname==='/api/public-catalog/placement') return json({error:'Reload the page.'},410);
+    if (pathname==='/api/personal/artwork' && request.method==='POST') return json(await editionArtwork(db,env,await body(request)));
+    if (pathname==='/api/personal/placement' && request.method==='POST') return json(await discoverBooth(db,env,await body(request),viewer.id));
+    if (pathname==='/api/public-catalog/find-cover' && request.method==='POST') return json(await findCircleCover(db,env,await body(request)));
+    if (pathname==='/api/public-catalog/discover' && request.method==='POST') return json(await discoverMenu(db,env,await body(request)));
+    if (pathname === '/api/team' && request.method === 'POST') {
+      const input = await body(request);
+      const event=requestedEdition(input.event);
+      const name = str(input.team,48), member = str(input.name,32);
+      if (!name || !member) throw bad('Enter the group name and your nickname.');
+      const token=secret(), invite=secret(), teamId=uid(), memberId=uid(), stamp=now();
+      const account=viewer.local?'':viewer.id;
+      const result=await db.batch([
+        db.prepare(`INSERT INTO teams(id,name,created_at,event) SELECT ?,?,?,?
+          WHERE ?='' OR NOT EXISTS (SELECT 1 FROM team_member_viewers WHERE viewer_id=?)`).bind(teamId,name,stamp,event,account,account),
+        db.prepare(`INSERT INTO members(id,team_id,token_hash,role,doc) SELECT ?,id,?,'owner',?
+          FROM teams WHERE id=?`).bind(memberId,await hash(token),JSON.stringify(defaultDoc(member,event)),teamId),
+        ...(!viewer.local?[db.prepare('INSERT INTO team_member_viewers(member_id,viewer_id) SELECT id,? FROM members WHERE id=?').bind(account,memberId)]:[]),
+        db.prepare('INSERT INTO invites(token_hash,team_id,expires) SELECT ?,id,? FROM teams WHERE id=?')
+          .bind(await hash(invite),stamp+7*86400000,teamId)
+      ]);
+      if (!result[0].meta.changes) throw membershipError();
+      return json({token,myId:memberId,invite},201);
+    }
+    if (pathname === '/api/join' && request.method === 'POST') {
+      const input = await body(request);
+      if (!/^[a-f0-9]{64}$/.test(input.invite) || !str(input.name,32)) throw bad('Invalid invitation or nickname.');
+      const event=requestedEdition(input.event);
+      const digest = await hash(input.invite);
+      const token = secret(), memberId = uid(), stamp = now();
+      const account=viewer.local?'':viewer.id;
+      const result = await db.batch([
+        db.prepare(`INSERT INTO members(id,team_id,token_hash,role,doc)
+          SELECT ?,team_id,?,'member',? FROM invites JOIN teams ON teams.id=invites.team_id
+          WHERE token_hash=? AND expires>? AND teams.event=? AND (SELECT COUNT(*) FROM members WHERE team_id=invites.team_id)<20
+          AND (?='' OR NOT EXISTS (SELECT 1 FROM team_member_viewers WHERE viewer_id=?))`)
+          .bind(memberId,await hash(token),JSON.stringify(defaultDoc(str(input.name,32),event)),digest,stamp,event,account,account),
+        db.prepare('DELETE FROM invites WHERE token_hash=? AND EXISTS(SELECT 1 FROM members WHERE id=?)').bind(digest,memberId),
+        ...(!viewer.local?[db.prepare('INSERT INTO team_member_viewers(member_id,viewer_id) SELECT id,? FROM members WHERE id=?').bind(viewer.id,memberId)]:[])
+      ]);
+      if (!result[0].meta.changes) {
+        if (await accountMembership(db,viewer)) throw membershipError();
+        const target=await db.prepare(`SELECT teams.event FROM invites JOIN teams ON teams.id=invites.team_id
+          WHERE token_hash=? AND expires>? AND (SELECT COUNT(*) FROM members WHERE team_id=invites.team_id)<20`).bind(digest,stamp).first();
+        if (target && target.event!==event) return json({error:'This join code is for another edition.',event:target.event},409);
+        throw bad('The invite was used or expired, or the group is full.',410);
+      }
+      return json({token,myId:memberId},201);
+    }
+    const member = await auth(request,db,viewer);
+    if (pathname==='/api/team/placement' && request.method==='POST') {
+      const {circleId}=await body(request);
+      const circle=JSON.parse(member.doc).circles.find(c=>c.shared===true && c.id===circleId);
+      if (!circle?.x) throw bad('This shared circle has no X account set.',403);
+      const event=member.event || defaultEdition;
+      return json(await cachedPublicResource(db,'shared-placement:v1:'+event+':'+circle.x,boothLookupLifetime,
+        ()=>discoverBooth(db,env,{account:circle.x,event},viewer.id)));
+    }
+    if (pathname === '/api/team' && request.method === 'GET') return json(await snapshot(db,member));
+    if (pathname === '/api/day-coordination' && request.method === 'POST') {
+      await coordinateDay(db,member,await body(request));
+      return json(await snapshot(db,member));
+    }
+    if (pathname === '/api/support' && request.method === 'POST') {
+      await cashSupport(db,member,await body(request));
+      return json(await snapshot(db,member));
+    }
+    if (pathname === '/api/purchase-task' && request.method === 'POST') {
+      await purchaseTaskMutation(db,member,await body(request));
+      return json(await snapshot(db,member));
+    }
+    if (pathname === '/api/settlement' && request.method === 'POST') {
+      await settlementMutation(db,member,await body(request));
+      return json(await snapshot(db,member));
+    }
+    if (pathname === '/api/invite' && request.method === 'POST') {
+      if (member.role !== 'owner') throw bad('Only the group owner can create invitations.',403);
+      await quota(db,member,'invite',40,86400000);
+      const invite = secret();
+      await db.prepare('INSERT INTO invites(token_hash,team_id,expires) VALUES(?,?,?)').bind(await hash(invite),member.team_id,now()+7*86400000).run();
+      return json({invite});
+    }
+    if (pathname === '/api/leave' && request.method === 'POST') {
+      const outstanding = member.role === 'owner'
+        ? await db.prepare("SELECT id FROM cash_requests WHERE team_id=? AND status IN ('accepted','handed') LIMIT 1").bind(member.team_id).first()
+        : await db.prepare("SELECT id FROM cash_requests WHERE team_id=? AND (requester=? OR supporter=?) AND status IN ('accepted','handed') LIMIT 1").bind(member.team_id,member.id,member.id).first();
+      if (outstanding) throw bad('Complete any active cash handoffs or withdraw any that have not been handed over.',409);
+      if (member.role === 'owner') {
+        await db.batch([
+          db.prepare('DELETE FROM invites WHERE team_id=?').bind(member.team_id),
+          db.prepare('DELETE FROM watch WHERE team_id=?').bind(member.team_id),
+          db.prepare('DELETE FROM members WHERE team_id=?').bind(member.team_id),
+          db.prepare('DELETE FROM teams WHERE id=?').bind(member.team_id)
+        ]);
+      } else await db.batch([
+        db.prepare("UPDATE cash_requests SET status='cancelled',updated_at=? WHERE team_id=? AND status='open' AND (requester=? OR target=?)").bind(now(),member.team_id,member.id,member.id),
+        db.prepare("UPDATE settlement_payments SET status='cancelled',updated_at=? WHERE team_id=? AND status='pending' AND (payer=? OR payee=?)")
+          .bind(now(),member.team_id,member.id,member.id),
+        db.prepare(`UPDATE purchase_tasks SET buyer=CASE WHEN buyer=? THEN '' ELSE buyer END,
+          requester=CASE WHEN requester=? OR target=? THEN '' ELSE requester END,
+          target=CASE WHEN requester=? OR target=? THEN '' ELSE target END,revision=revision+1
+          WHERE team_id=? AND (buyer=? OR requester=? OR target=?)`)
+          .bind(member.id,member.id,member.id,member.id,member.id,member.team_id,member.id,member.id,member.id),
+        db.prepare('DELETE FROM members WHERE id=?').bind(member.id)
+      ]);
+      return json({ok:true});
+    }
+    if (pathname === '/api/member' && request.method === 'PUT') {
+      const input = await body(request);
+      const doc = cleanDoc(input.doc,member.event);
+      const {results:peers}=await db.prepare('SELECT id,doc FROM members WHERE team_id=? AND id<>?').bind(member.team_id,member.id).all();
+      const scope=sharedActivityScope([{...doc,id:member.id},...peers.map(row=>({...JSON.parse(row.doc),id:row.id}))]);
+      restrictSharedActivity(doc,scope,now(),member.id);
+      const priorReports=new Map((JSON.parse(member.doc).shortfalls || []).map(report=>[report.id,report.publishedAt || report.at]));
+      for (const report of doc.shortfalls) report.publishedAt=priorReports.get(report.id) || now();
+      if (uuid(input.writeId)) doc._writeId=input.writeId;
+      const out = await db.prepare('UPDATE members SET doc=?,revision=revision+1 WHERE id=? AND revision=?')
+        .bind(JSON.stringify(doc),member.id,int(input.revision,Number.MAX_SAFE_INTEGER) ?? -1).run();
+      if (!out.meta.changes) {
+        const current=await snapshot(db,member);
+        if (uuid(input.writeId) && current.writeId===input.writeId) return json(current);
+        return json({error:'This member\'s shared list has already been updated.',current},409);
+      }
+      return json(await snapshot(db,member));
+    }
+    if (pathname === '/api/public-catalog/lookup' && request.method==='POST') {
+      const source=url((await body(request)).source);
+      if (!source) throw bad('Provide a valid X post URL.');
+      const cached=await readPublicResource(db,publicMenuKey(source));
+      return json({items:cached?.items || []});
+    }
+    if (pathname === '/api/public-catalog/cover' && request.method==='POST') {
+      const input=await body(request);
+      const circle=JSON.parse(member.doc).circles.find(c=>c.id===input.circleId && c.shared===true);
+      if (!circle) throw bad('Share this circle with the group first.',403);
+      const source=url(input.source);
+      if (input.source && !source) throw bad('Provide a valid X post URL.');
+      const accountKey=circle.x && coverAccountKey(member.event || defaultEdition,circle.x);
+      if (!source) {
+        const previous=accountKey && await readPublicResource(db,accountKey);
+        if (!previous) throw bad('No public cover was cached for this account and edition. Enter a public X post URL.',404);
+        return json({...previous,cached:true});
+      }
+      const key='cover:v1:'+source.split('/').at(-1);
+      const result=await cachedPublicResource(db,key,publicCacheLifetime,async()=>{
+        await quota(db,member,'cover',800,86400000);
+        const [post]=await remotePosts(env,'tweets/'+source.split('/').at(-1),{});
+        const cover=photoArt(post?.images[0]);
+        if (!cover) throw bad('The public post has no usable cover image.',404);
+        return {cover,source,author:post.author};
+      });
+      if (accountKey && result.author===circle.x) {
+        const stamp=now();
+        const {cover,author}=result;
+        await db.prepare(`INSERT INTO public_catalog_cache(cache_key,payload,expires_at)
+          VALUES(?,?,?) ON CONFLICT(cache_key) DO UPDATE SET payload=excluded.payload,expires_at=excluded.expires_at
+          WHERE public_catalog_cache.expires_at<=?`)
+          .bind(accountKey,JSON.stringify({cover,source,author}),stamp+publicCacheLifetime,stamp).run();
+      }
+      return json(result);
+    }
+    if (pathname === '/api/import-x' && request.method === 'POST') {
+      const input = await body(request);
+      const circle = JSON.parse(member.doc).circles.find(c => c.id === input.circleId && c.shared===true);
+      if (!circle) throw bad('Share this circle with the group first.',403);
+      const source=url(input.source), description=str(input.description,5000);
+      if (input.source && !source) throw bad('Provide a valid X post URL.');
+      const analyzeMenu=async(posts)=>{
+        if (!posts.length && !description) throw bad('No matching announcement in the last seven days. Paste a post URL or its text.',404);
+        await quota(db,member,'import',80,86400000);
+        const {items,usage}=await analyze(env,posts,description,'import',[]);
+        return publicAnalysisResult(items,posts,source || (posts[0] && sourceKey(posts[0].id)),usage);
+      };
+      if (source && !description) {
+        return json(await cachedPublicResource(db,publicMenuKey(source),publicCacheLifetime,async()=>
+          analyzeMenu(await remotePosts(env,'tweets/'+source.split('/').at(-1),{}))));
+      }
+      if (source) return json(await analyzeMenu(await remotePosts(env,'tweets/'+source.split('/').at(-1),{})));
+      if (!input.account) return json(await analyzeMenu([]));
+      if (!circle.x) throw bad('Enter the circle\'s X account.');
+      const {posts}=await cachedPublicResource(db,'menus:v2:'+member.event+':'+circle.x,5*60000,async()=>{
+        await quota(db,member,'menu-search',800,86400000);
+        return {posts:menuSources(await searchMenuPosts(env,circle.x,member.event),member.event)};
+      });
+      if (description || !posts.length) return json(await analyzeMenu(posts));
+      if (posts.length===1) return json(await cachedPublicResource(db,publicMenuKey(posts[0].id),publicCacheLifetime,()=>analyzeMenu(posts)));
+      const key='menu-batch:v1:'+posts.map(post=>post.id).join(',');
+      return json(await cachedPublicResource(db,key,publicCacheLifetime,()=>analyzeMenu(posts)));
+    }
+    if (pathname === '/api/watch' && request.method === 'POST') {
+      if (editionEnded(member.event)) throw bad('This event has ended. You can still import an お品書き from its original post.');
+      return json(await refreshWatch(db,env,member,await body(request)));
+    }
+    return json({error:'API endpoint not found.'},404);
+  } catch (error) {
+    return json({error:error.status ? error.message : 'The service is temporarily unavailable. Try again later.',...(error.retryAt?{retryAt:error.retryAt}:{}),...(error.providerIssue?{providerIssue:error.providerIssue}:{})},error.status || 500);
+  }
+}
