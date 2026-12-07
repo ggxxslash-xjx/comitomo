@@ -41,11 +41,18 @@ for (const engine of [webkit,chromium]) {
   try {
     const circle={id:crypto.randomUUID(),day:2,hall:'东2',booth:'ア-49a',name:'QA booth',shared:true,
       assignee:owner.myId,products:[{id:crypto.randomUUID(),kind:'single',name:'QA book',qty:2,price:500,stock:'available'}]};
+    const coverUrl='https://pbs.twimg.com/media/qa-cover.png';
+    const itemUrl='https://pbs.twimg.com/media/qa-menu.png';
+    circle.cover={url:coverUrl};
+    circle.products[0].art={url:itemUrl,width:64,height:64,box:[250,250,500,500]};
+    circle.products[0].adult=true;
     const secret={...circle,id:crypto.randomUUID(),name:'device-only-qa',shared:false,products:[]};
     const peerDoc={name:'Peer',activeDays:[2],circles:[circle]};
     await api('member',peer,{revision:0,doc:peerDoc},'PUT');
     const snapshot=await api('team',owner);
     const context=await browser.newContext({viewport:{width:390,height:844}});
+    const picture=await readFile(new URL('../web/hinata-64.png',import.meta.url));
+    for (const url of [coverUrl,itemUrl]) await context.route(url,r=>r.fulfill({contentType:'image/png',body:picture}));
     const page=await context.newPage();
     page.setDefaultTimeout(12000);
     const errors=[],writes=[];
@@ -65,6 +72,19 @@ for (const engine of [webkit,chromium]) {
     await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
     await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
     const details=page.locator('#dialog[open]');
+    await nav('team');
+    const stop=page.locator('.team-stop').filter({hasText:circle.name});
+    const lightbox=page.locator('#cover-preview[open]');
+    await stop.locator('.cover-tile').click();
+    assert.equal(await lightbox.locator('img').getAttribute('src'),coverUrl);
+    await lightbox.locator('[type=submit]').click();
+    const thumb=stop.locator('.team-product-thumb');
+    assert.equal(await thumb.innerText(),'18+');
+    await thumb.click();
+    assert.equal(await lightbox.locator('image').getAttribute('href'),itemUrl);
+    assert.equal(await lightbox.locator('.cover-canvas > svg').getAttribute('viewBox'),'0 0 32 32');
+    await lightbox.locator('[type=submit]').click();
+    await nav('circles');
     for (const [kind,item] of [['gift','local letter'],['reservation','local reservation']]) {
       await page.locator('#rows [data-action=circle-open]').click();
       await details.locator('[data-action=outing-circle]').click();

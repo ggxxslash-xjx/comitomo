@@ -65,6 +65,16 @@ for(const engine of [webkit,chromium]){
     await nav(page,'circles');
     const qty=page.locator('#rows .gallery-product').filter({hasText:item}).locator('[data-plan-change=qty]');
     await qty.fill('1');await qty.press('Tab');
+    await nav(page,'team');
+    const teamStop=page.locator('.team-stop').filter({hasText:artist.name});
+    for (const thumb of [teamStop.locator('.cover-tile'),teamStop.locator('.team-product').filter({hasText:item}).locator('.team-product-thumb')]) {
+      const src=await thumb.locator('img').getAttribute('src');
+      assert.match(src,/^blob:/);
+      await thumb.click();
+      assert.equal(await zoom.locator('img').getAttribute('src'),src);
+      await zoom.locator('img').evaluate(img=>img.decode());
+      await zoom.locator('button').click();
+    }
     await nav(page,'route');await act(page,'outing-export').click();
     for (const selector of ['.sheet-cover','.sheet-thumb']) {
       const thumbnail=dlg(page).locator('.sheet-card').filter({hasText:item}).first().locator(selector).first();

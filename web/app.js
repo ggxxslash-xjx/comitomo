@@ -156,19 +156,24 @@ function productArtwork(p,localId='',allowRemote=false,linked=true,large=false) 
   }
   return linked?'<a class="'+cls+'" href="'+esc(art.url)+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(tr('View original X image for {name}',{name:p.name}))+'">'+img+'</a>':'<span class="'+cls+'">'+img+'</span>';
 }
-function cover(circle,large=false) {
+function cover(circle,large=false,useLocal=true) {
   if (!circle) return '';
-  const src=localArtwork('circle',circle.id);
-  const poster=!src && !circle.products.some(p=>p.adult) && localArtwork('menu',circle.id);
+  const src=useLocal && localArtwork('circle',circle.id);
+  const poster=useLocal && !src && !circle.products.some(p=>p.adult) && localArtwork('menu',circle.id);
   const title=circle.name+' · '+tr(poster?fullMenuLabel:'Circle cover');
   const art=src || poster?localImage(src || poster,title):
     productArtwork({id:circle.id,name:title,art:circle.cover},'',circle.shared===true,false);
+  return zoomButton(art,title,large?'detail-cover':'tile cover-tile');
+}
+function zoomButton(art,title,classes,adult=false) {
   if (!art) return '';
-  const label=tr('Zoom in')+' · '+title;
-  return '<button class="cover-button '+(large?'detail-cover':'tile cover-tile')+'" type="button" data-action="cover-preview" aria-haspopup="dialog" aria-controls="cover-preview" aria-label="'+esc(label)+'" title="'+esc(label)+'" data-title="'+esc(title)+'">'+art+'</button>';
+  const label=tr(adult?'Show the image marked 18+ in the original post:':'Zoom in')+' · '+title;
+  const content=adult?'18+<template>'+art+'</template>':art;
+  return '<button class="cover-button '+classes+'" type="button" data-action="cover-preview" aria-haspopup="dialog" aria-controls="cover-preview" aria-label="'+esc(label)+'" title="'+esc(label)+'" data-title="'+esc(title)+'">'+content+'</button>';
 }
 function showCoverPreview(trigger) {
-  const artwork=trigger.querySelector('img,svg')?.cloneNode(true);
+  const source=trigger.querySelector('template')?.content || trigger;
+  const artwork=source.querySelector('img,svg')?.cloneNode(true);
   if (!viewer || !artwork) return;
   if (artwork instanceof HTMLImageElement) artwork.loading='eager';
   coverPreview.innerHTML='<form method="dialog" class="dialog-head"><h2 id="cover-preview-title">'+esc(trigger.dataset.title)+'</h2>'+
@@ -286,7 +291,7 @@ function sanitizeForTeam() {
     id:c.id,shared:true,name:c.name,day:c.day,hall:c.hall,booth:c.booth,x:c.x,priority:circlePriority(c.priority),assignee:c.assignee || '',
     ...(c.cover?{cover:c.cover,coverSource:c.coverSource}:{}),
     ...(c.schedule?{schedule:c.schedule}:{}),
-    products:c.products.filter(p=>sharedProduct(c,p)).map(p=>({id:p.id,name:p.name,price:p.price,kind:p.kind,stock:p.stock,limit:stockLimit(p.limit),stockAt:p.stockAt||0,source:p.source,qty:p.qty,...(p.art?{art:p.art}:{})}))
+    products:c.products.filter(p=>sharedProduct(c,p)).map(p=>({id:p.id,name:p.name,price:p.price,kind:p.kind,stock:p.stock,limit:stockLimit(p.limit),stockAt:p.stockAt||0,source:p.source,qty:p.qty,...(p.adult?{adult:true}:{}),...(p.art?{art:p.art}:{})}))
   }));
   const sharedDocs = [{id:me(),circles},...(snapshot?.members || []).filter(m=>m.id!==me())];
   const valid = new Set(sharedDocs.flatMap(m=>m.circles.filter(c=>c.shared).flatMap(c=>c.products.filter(p=>sharedProduct(c,p)).map(p=>m.id+':'+p.id))));
@@ -1065,11 +1070,34 @@ function teamManagementView() {
     (token?'<div class="toolbar">'+button(tr('My attendance'),'profile')+button(own?.role==='owner'?tr('Disband group'):tr('Leave group'),'leave',{class:'danger'})+'</div>':'')+
     '</div></section>';
 }
+function teamCover(group) {
+  const own=group.variants.find(v=>v.owner===me());
+  if (own) {
+    const art=cover(local.circles.find(c=>c.id===own.circle.id));
+    if (art) return art;
+  }
+  for (const variant of group.variants) {
+    const art=cover(variant.circle,false,false);
+    if (art) return art;
+  }
+  return '';
+}
+function teamProductThumb(group,product) {
+  let localId='', adult=false;
+  for (const {circle,owner} of group.variants) {
+    for (const item of circle.products) {
+      if (productKey(item)!==product.key) continue;
+      if (item.adult) adult=true;
+      if (owner===me() && localArtwork('product',item.id)) localId=item.id;
+    }
+  }
+  return zoomButton(productArtwork(product,localId,true,false),product.name,'team-product-thumb',adult);
+}
 function teamView(board) {
   if (localDemo && !local.demoGroup) return '<section class="card panel"><h2>'+esc(tr('Manage group'))+'</h2><p>'+esc(tr(demoGroupHelp))+'</p></section>';
   const shared=board.groups.filter(c=>c.shared).sort((a,b)=>priorityRank(a.priority)-priorityRank(b.priority));
   const catalog=hasPlanningGroup() && shared.length?'<section class="card"><div class="card-head"><div><h2>'+tr('Circles shared with the group')+'</h2><p>'+esc(dateLabel())+'</p></div></div><div class="panel">'+
-    shared.map(c=>'<div class="payment"><div class="grow"><strong>'+esc(c.name)+'</strong><p>'+esc([c.hall?zoneLabel(c.hall):'',c.booth].filter(Boolean).join(' · '))+'</p></div>'+
+    shared.map(c=>'<div class="payment team-circle-row">'+teamCover(c)+'<div class="grow"><strong>'+esc(c.name)+'</strong><p>'+esc([c.hall?zoneLabel(c.hall):'',c.booth].filter(Boolean).join(' · '))+'</p></div>'+
       mini(tr('View circle'),'circle-open',c.variants[0].circle.id,c.day)+'</div>').join('')+'</div></section>':'';
   const ownRoute=routeForDate(ui.day,board,me()).open;
   const nearby=new Set(ownRoute.map(c=>locateBooth(c,EVENT)?.hall || c.hall).filter(Boolean));
@@ -1078,12 +1106,12 @@ function teamView(board) {
   const publicVisits=outings.visits(ui.day,board,'');
   const rows=shared.filter(c=>c.products.some(p=>p.lines.length || p.task?.requester)).map(c=>{
     const place=locateBooth(c,EVENT)?.hall || c.hall;
-    return '<article class="stop team-stop"><div class="stop-content"><span class="bubble">'+icon('team')+'</span><div class="grow"><strong>'+esc(c.name)+'</strong><p>'+esc([place?zoneLabel(place):'',c.booth].filter(Boolean).join(' · '))+'</p></div>'+priorityBadge(c.priority)+'</div>'+outings.queueInTeam(c,board,ui.day,publicVisits.get(c.key))+
+    return '<article class="stop team-stop"><div class="stop-content">'+(teamCover(c) || '<span class="bubble">'+icon('team')+'</span>')+'<div class="grow"><strong>'+esc(c.name)+'</strong><p>'+esc([place?zoneLabel(place):'',c.booth].filter(Boolean).join(' · '))+'</p></div>'+priorityBadge(c.priority)+'</div>'+outings.queueInTeam(c,board,ui.day,publicVisits.get(c.key))+
       c.products.filter(p=>p.lines.length || p.task?.requester).map(p=>{
         const {wanted,bought,remaining}=purchaseTotals(p.lines);
         const close=ui.mode==='day' && p.buyer!==me() && p.stock!=='sold' && remaining && nearby.has(place);
         const buyer=p.buyer?person(board.people,p.buyer):tr('No buyer assigned');
-        return '<div class="purchase team-product" data-team-product="'+esc(purchaseTaskKey(c,p))+'"><div class="grow"><strong>'+esc(p.name)+' × '+wanted+'</strong>'+
+        return '<div class="purchase team-product" data-team-product="'+esc(purchaseTaskKey(c,p))+'">'+teamProductThumb(c,p)+'<div class="grow"><strong>'+esc(p.name)+' × '+wanted+'</strong>'+
           '<p>'+esc(buyer)+' · '+esc(tr('To buy')+' × '+remaining)+(bought?' · '+esc(tr('Bought')+' × '+bought):'')+'</p>'+
           '<p>'+p.lines.map(l=>esc(person(board.people,l.owner))+' '+esc(tr('Bought {bought} / {wanted}',{bought:l.bought,wanted:l.qty}))).join(' · ')+'</p>'+
           stockInfo(p,remaining)+shortfallInfo(p,remaining)+(close?pill(tr('Same hall, on your way'),'green'):'')+

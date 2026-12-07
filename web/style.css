@@ -456,7 +456,10 @@ html:not([lang=zh-CN]) .mode-btn{padding-inline:7px;font-size:.76rem}
 .venue-stock{margin-left:5px;color:var(--orange);font-weight:700}
 .venue-marker.stock-low circle{fill:#ad3e57}
 .venue-marker.stock-limited circle{fill:#a75017}
-.team-stop .team-product{padding-left:46px}
+.team-stop .cover-tile,.team-circle-row .cover-tile{width:56px;height:64px;flex:none;overflow:hidden}
+.team-stop .team-product{align-items:flex-start;margin-inline-start:0;padding-left:0}
+.team-product-thumb{width:44px;height:50px;flex:none;overflow:hidden}
+.team-product-thumb:focus-visible,.team-stop .cover-tile:focus-visible,.team-circle-row .cover-tile:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .team-product .mini-btn{white-space:normal;text-align:center}
 .route-task-link{margin-bottom:9px}
 @media(max-width:500px){.team-stop .team-product{padding-left:0}.route-task-link .btn{white-space:normal;text-align:left}}

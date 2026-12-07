@@ -107,6 +107,20 @@ try {
       assert.match(await page.locator('.team-stop').filter({hasText:'紙ひこうき観測所'}).locator('.team-product p').first().innerText(), /レン/);
       assert.match(await page.locator('#team-tasks').innerText(), /ミオ|レン|ソラ/);
       assert.ok(await page.locator('.team-product').count()>0);
+      for (const [selector,files] of [
+        ['.team-stop .stop-content .cover-tile',['demo-covers.webp']],
+        ['.team-circle-row .cover-tile',['demo-covers.webp']],
+        ['.team-product-thumb',['demo-prints.webp','demo-postcards.webp']],
+      ]) {
+        for (const file of files) {
+          const thumb=page.locator(selector).filter({has:page.locator('image[href="./'+file+'"]')}).first();
+          const tile=await thumb.locator('svg').getAttribute('viewBox');
+          await thumb.click();
+          assert.equal(await zoom.locator('image').getAttribute('href'),'./'+file);
+          assert.equal(await zoom.locator('.cover-canvas > svg').getAttribute('viewBox'),tile);
+          await zoom.locator('[type=submit]').click();
+        }
+      }
       await nav('route');
       assert.equal(await page.locator('#buyer option').count(),4);
       await page.locator('#buyer').selectOption('sora');

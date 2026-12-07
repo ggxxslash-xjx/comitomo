@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:82, date:'2026-12-07', notes:['Group assignments now show circle covers and item thumbnails. Tap an image to enlarge it.']},
   {version:81, date:'2026-12-07', notes:['The hosted app and the public demo now share the same release.']},
   {version:80, date:'2026-12-07', notes:['Saving a circle from X also clears the demo data.']},
   {version:79, date:'2026-12-07', notes:['Importing your own circles automatically removes the demo data.']},

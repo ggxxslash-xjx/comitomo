@@ -78,7 +78,7 @@ function cleanDoc(raw,event) {
       if (!p || !uuid(p.id) || pids.has(p.id) || !str(p.name)) throw bad('Invalid shared item.');
       pids.add(p.id);
       const art = photoArt(p.art,p.art?.box);
-      return {id:p.id,name:str(p.name),price:int(p.price),kind:p.kind === 'set' ? 'set':'single',stock:stockState(p.stock),limit:stockLimit(p.limit),stockAt:int(p.stockAt,now()+60000)||0,source:url(p.source),qty:int(p.qty,99)||0,...(art ? {art} : {})};
+      return {id:p.id,name:str(p.name),price:int(p.price),kind:p.kind === 'set' ? 'set':'single',stock:stockState(p.stock),limit:stockLimit(p.limit),stockAt:int(p.stockAt,now()+60000)||0,source:url(p.source),qty:int(p.qty,99)||0,...(p.adult===true?{adult:true}:{}),...(art ? {art} : {})};
     });
     const cover=photoArt(c.cover,c.cover?.box);
     const timing=c.schedule;
