@@ -56,6 +56,11 @@ try {
       assert.equal(await action('x-discover').isDisabled(), true);
       assert.equal(await action('batch-open').isDisabled(), true);
       assert.equal(await modal.count(), 0);
+      await action('provider-settings').click();
+      assert.equal(await modal.locator('input').count(),0);
+      assert.match(await modal.innerText(), /node scripts.dev.mjs/);
+      assert.equal(await modal.getByRole('link',{name:/GitHub/}).getAttribute('href'),'https://github.com/ggxxslash-xjx/comitomo');
+      await modal.locator('[data-action=close]').click();
       await page.waitForFunction(() => !!navigator.serviceWorker.controller);
       const saved = () => page.evaluate(() => {
         const key=Object.keys(localStorage).find(key=>key.startsWith('comike-together-v1:viewer:pages-demo:'));

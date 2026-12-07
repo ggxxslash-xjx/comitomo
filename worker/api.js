@@ -497,7 +497,7 @@ async function analyze(env, posts, description, mode, knownItems) {
     ...images.flatMap((image,index)=>[{type:'input_text',text:'Attached image index '+index},{type:'input_image',image_url:image.url,detail:'high'}])];
   await reserveProviderCall(env,'ai');
   const res = await fetch('https://api.openai.com/v1/responses',{
-    method:'POST',headers:{Authorization:'Bearer ' + env.OPENAI_API_KEY,'Content-Type':'application/json'},signal:AbortSignal.timeout(50000),
+    method:'POST',redirect:'error',headers:{Authorization:'Bearer ' + env.OPENAI_API_KEY,'Content-Type':'application/json'},signal:AbortSignal.timeout(50000),
     body:JSON.stringify({
       model:'gpt-6.2-sol',reasoning:{effort:'low'},store:false,max_output_tokens:mode==='watch'?6500:2800,
       instructions: mode === 'watch' ? stockAnalysisInstructions : menuAnalysisInstructions,
@@ -547,7 +547,7 @@ async function xResource(env,path,params) {
   const endpoint = new URL('https://api.x.com/2/' + path);
   for (const [key,value] of Object.entries(params)) endpoint.searchParams.set(key,value);
   await reserveProviderCall(env,'x');
-  const res = await fetch(endpoint,{headers:{Authorization:'Bearer ' + env.X_BEARER_TOKEN},signal:AbortSignal.timeout(15000)});
+  const res = await fetch(endpoint,{redirect:'error',headers:{Authorization:'Bearer ' + env.X_BEARER_TOKEN},signal:AbortSignal.timeout(15000)});
   if ([402,403,429].includes(res.status)) {
     const problem=await res.json().catch(()=>null);
     const reasons=[problem?.type,problem?.title,problem?.reason,...(Array.isArray(problem?.errors)?problem.errors.flatMap(e=>[e?.type,e?.title,e?.reason]):[])];
@@ -1050,6 +1050,7 @@ async function handleApi(request, env, pathname, context) {
         } catch { /* Notification history is optional when loading the workspace. */ }
       }
       return json({
+        localProviderSetup:viewer?.local===true && env.localProviderSetup===true,
         sync:!!viewer && !!env.DB,x:!!viewer?.paid && !!env.X_BEARER_TOKEN,ai:!!viewer?.paid && !!env.OPENAI_API_KEY,
         ...(creditAlertWindow?{creditAlertWindow}:{}),
         ...(viewer?.paid?{xManualDailyLimit:dailyXLimits.manual[0]}:{}),

@@ -1,3 +1,4 @@
+import {vaultName,hasSavedKeys,keyHeaders,keyStatus,lockKeys,forgetKeys,saveKeys,unlockKeys} from './provider-keys.js';
 import {demoGroup} from './demo-group.js';
 import {venueId} from './venue-ids.js';
 import {installScreenFit,scheduleMeasurement,selectedFit,setFit} from './screen-fit.js';
@@ -17,6 +18,10 @@ import {shortageReasons,proportionalPurchase} from './core.js';
 import {SUPPORT_ZONES,zoneLabel,gpsZone,nearbyMembers} from './support.js';
 
 const localDemo = document.documentElement.hasAttribute('data-local-demo');
+const loopbackPage = !localDemo && window.isSecureContext && window.top===window &&
+  ['localhost','127.0.0.1','[::1]'].includes(location.hostname);
+const keySetupEnabled = () => loopbackPage && can.localProviderSetup && viewer?.local;
+const providerAvailable = key => can[key] || (keySetupEnabled() && keyStatus()[key]);
 const appBase = new URL('./', import.meta.url).pathname;
 const demoTitle = 'Local demo';
 const demoHelp = 'Try circle lists, manual purchases, routes and ZIP backups on this device.';
@@ -272,7 +277,7 @@ function sanitizeForTeam() {
 async function request(path, data, {using=token,method=data===undefined?'GET':'POST'}={}) {
   if (localDemo) throw Error(tr(demoApiHelp));
   const profile=viewer?.id;
-  const res = await fetch('/api/'+path,{method,headers:{...(using?{Authorization:'Bearer '+using}:{}),...(data!==undefined?{'Content-Type':'application/json'}:{})},...(data===undefined?{}:{body:JSON.stringify(data)}),cache:'no-store',signal:AbortSignal.timeout(path==='capabilities'?6500:path==='team' || path==='member'?10000:85000)});
+  const res = await fetch('/api/'+path,{method,redirect:'error',headers:{...(keySetupEnabled()?keyHeaders(path,data):{}),...(using?{Authorization:'Bearer '+using}:{}),...(data!==undefined?{'Content-Type':'application/json'}:{})},...(data===undefined?{}:{body:JSON.stringify(data)}),cache:'no-store',signal:AbortSignal.timeout(path==='capabilities'?6500:path==='team' || path==='member'?10000:85000)});
   const payload = await res.json().catch(()=>({error:tr('The site is temporarily unavailable.')}));
   if (profile && viewer?.id===profile) {
     const dailyError=dailyXMessages.find(reason=>matchesTranslation(payload.error,reason) || matchesTranslation(payload.searchError,reason));
@@ -599,7 +604,7 @@ function updateList(limit,linkToRoute=false) {
 }
 function sides(board) {
   const names = board.people.filter(p=>p.activeDays.includes(ui.day));
-  return ('<aside class="stack"><section class="card side"><div class="side-head"><div><h2>'+tr('Booth and stock updates')+'</h2><p>'+tr('X posts and manual stock updates')+'</p></div>')+pill(localDemo?tr('Manual updates only'):ui.monitor && can.x && can.ai && token?tr('Monitoring'):tr('Waiting to sync'),ui.monitor && can.x && can.ai && token?'green':'gray')+'</div>'+updateList(2)+'<div class="rule"></div>'+button(tr('Manage X sync'),'monitor',{class:'wide',icon:'x'})+('</section><section class="card side"><div class="side-head"><div><h2>'+tr('Members attending this day')+'</h2><p>')+esc(snapshot?.team?.name || tr('On this device'))+'</p></div>'+pill(names.length+(' '+tr('members')),'blue')+'</div>'+names.map((p,i)=>'<div class="member-line">'+avatar(p.name,i)+'<div class="grow"><strong>'+esc(p.name)+'</strong><p>'+esc([p.starts[ui.day]?zoneLabel(p.starts[ui.day]):tr('No starting hall set'),p.tickets?.[ui.day]?tr(ticketLabels[p.tickets[ui.day]]):''].filter(Boolean).join(' · '))+'</p></div>'+(p.id===me()?pill(tr('You'),'gray'):'')+'</div>').join('')+'<div class="rule"></div>'+button(tr('Manage group'),'nav',{id:'team',class:'wide',icon:'team'})+'</section></aside>';
+  return ('<aside class="stack"><section class="card side"><div class="side-head"><div><h2>'+tr('Booth and stock updates')+'</h2><p>'+tr('X posts and manual stock updates')+'</p></div>')+pill(localDemo?tr('Manual updates only'):ui.monitor && providerAvailable('x') && providerAvailable('ai') && token?tr('Monitoring'):tr('Waiting to sync'),ui.monitor && providerAvailable('x') && providerAvailable('ai') && token?'green':'gray')+'</div>'+updateList(2)+'<div class="rule"></div>'+button(tr('Manage X sync'),'monitor',{class:'wide',icon:'x'})+('</section><section class="card side"><div class="side-head"><div><h2>'+tr('Members attending this day')+'</h2><p>')+esc(snapshot?.team?.name || tr('On this device'))+'</p></div>'+pill(names.length+(' '+tr('members')),'blue')+'</div>'+names.map((p,i)=>'<div class="member-line">'+avatar(p.name,i)+'<div class="grow"><strong>'+esc(p.name)+'</strong><p>'+esc([p.starts[ui.day]?zoneLabel(p.starts[ui.day]):tr('No starting hall set'),p.tickets?.[ui.day]?tr(ticketLabels[p.tickets[ui.day]]):''].filter(Boolean).join(' · '))+'</p></div>'+(p.id===me()?pill(tr('You'),'gray'):'')+'</div>').join('')+'<div class="rule"></div>'+button(tr('Manage group'),'nav',{id:'team',class:'wide',icon:'team'})+'</section></aside>';
 }
 const archiveSample = circle => EVENT==='C108' && c108Samples.find(sample=>sameCircle(circle,sample));
 const circleArtist=circle=>circle?.artist || ((EVENT==='C108' || inheritedEdition(circle)==='C108') && c108Samples.find(sample=>sameCircleIdentity(sample,circle))?.artist) || '';
@@ -716,7 +721,7 @@ const boothLookupLabels={
 };
 async function refreshInheritedBooths() {
   const stamp=Date.now();
-  if (backupRestoring || !can.x || !can.inheritedBooths || boothSearchBusy || dialog.open ||
+  if (backupRestoring || !providerAvailable('x') || !can.inheritedBooths || boothSearchBusy || dialog.open ||
       !navigator.onLine || document.visibilityState!=='visible' || local.xCreditRetryAt>stamp || local.boothSearchPausedUntil>stamp) return;
   const candidates=local.circles.filter(sharedBoothCandidate).sort((a,b)=>priorityRank(a.priority)-priorityRank(b.priority));
   const accounts=[...new Set(candidates.map(c=>handle(c.x)))].filter(account=>!(local.boothSearch?.[account]?.retryAt>stamp));
@@ -1201,7 +1206,44 @@ function editionBar() {
     languages.map(([code,name])=>option(code,name,locale)).join('')+'</select></label></div>'+
     (viewer?'<div class="actions">'+(c108Samples.length?'<a class="btn" href="'+editionPath('C108')+(showArchive?'':'&amp;archive=1')+'">'+
       tr(showArchive?'Back to circle list':'View C108 covers and crops')+' '+icon('chevron')+'</a>':'')+
-      button(tr('ZIP backup'),'backup-open',{icon:'clip'})+(viewer.managesBeta?button(tr('Beta invitations'),'email-invites',{icon:'team'}):'')+(viewer.local || localDemo?'':button(tr('Sign out'),'gallery-sign-out',{class:'link'}))+'</div>':'')+'</div>';
+      (keySetupEnabled() || localDemo?button(tr('API settings'),'provider-settings'):'')+button(tr('ZIP backup'),'backup-open',{icon:'clip'})+(viewer.managesBeta?button(tr('Beta invitations'),'email-invites',{icon:'team'}):'')+(viewer.local || localDemo?'':button(tr('Sign out'),'gallery-sign-out',{class:'link'}))+'</div>':'')+'</div>';
+}
+function providerSettings() {
+  const title=tr('API settings');
+  const guide='<ol><li><a href="https://console.x.com/" target="_blank" rel="noreferrer">X Developer Console ↗</a><p>'+esc(tr('Select or create an app, open Keys and tokens, and generate its app-only Bearer Token. Paste it in the X field. Searches require endpoint access and available credits.'))+'</p></li>'+
+    '<li><a href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer">OpenAI API keys ↗</a><p>'+esc(tr('Select your project and choose Create new secret key. Copy the key into the OpenAI field. Your project needs API billing and access to gpt-6.2-sol through the Responses API.'))+'</p></li></ol>';
+  if (localDemo) {
+    modal(title,'<p>'+esc(tr('Run the app on your computer with Node.js 24 or newer. Open the local address and choose API settings.'))+'</p><p><a href="https://github.com/ggxxslash-xjx/comitomo" target="_blank" rel="noreferrer">コミとも · GitHub ↗</a></p><pre>node scripts/dev.mjs</pre><code>http://127.0.0.1:4173</code>'+guide);
+    return;
+  }
+  if (!keySetupEnabled()) return;
+  const hasVault=hasSavedKeys();
+  const status=keyStatus();
+  const secret='type="password" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="2048"';
+  const pass=()=>input(tr('Local passphrase'),'passphrase','','type="password" autocomplete="off" maxlength="256"');
+  const message=key=>'<p class="form-note">'+esc(tr(key))+'</p>';
+  const state=(name,key)=>{
+    const label=status[key]?'Configured':can[key]?'Configured on the server':'Not configured';
+    return '<p>'+name+' · '+esc(tr(label))+'</p>';
+  };
+
+  modal(title,state('X API','x')+state('OpenAI API','ai')+
+    message('For server-only keys, set X_BEARER_TOKEN and OPENAI_API_KEY in .env.local and start Node with --env-file=.env.local.')+
+    (hasVault?form('provider-unlock',pass(),tr('Unlock saved keys')):'')+
+    message('Use your own X app bearer token and OpenAI project key. Provider usage may incur charges.')+guide+
+    message('Enter all keys for this page. Encrypted saving replaces the saved copy. Temporary use keeps any previous copy.')+
+    form('provider-save',input('X API Bearer Token','x','',secret)+input('OpenAI API Key · gpt-6.2-sol (Responses API)','ai','',secret)+
+      check(tr('Remember on this browser with encryption'),'remember')+
+      '<div data-passphrase hidden>'+message('Use a passphrase of at least 12 characters.')+pass()+'</div>',tr('Use entered keys'))+
+    message('By default keys last until this page is reloaded or closed. Remembering saves an encrypted copy only in this browser. Your local server uses keys in memory to contact X and OpenAI.')+
+    message('Clearing site data removes saved keys and local lists. Clearing cached files alone usually keeps them. ZIP backups exclude keys. An extension or compromised page can read unlocked keys.')+
+    '<div class="actions">'+(status.ai || status.x?button(tr('Lock keys'),'provider-lock'):'')+(hasVault?button(tr('Delete saved keys'),'provider-forget'):'')+'</div>',{providerSettings:true});
+}
+function finishKeySetup() {
+  dialog.querySelectorAll('input[type=password]').forEach(input=>input.value='');
+  dialog.close();
+  render();
+  scheduleArtwork();
 }
 function showChangelog() {
   const dates=new Intl.DateTimeFormat(languageTag,{year:'numeric',month:'short',day:'numeric',timeZone:'UTC'});
@@ -1286,7 +1328,7 @@ function modal(title,body,context={}) {
   dialog.scrollTop=0;
 }
 const submitButton = label=>'<button type="submit" class="btn primary">'+esc(label)+'</button>';
-const form = (type,body,submit) => '<form class="form" data-form="'+type+'">'+body+'<p class="form-error" role="alert" hidden></p><div class="dialog-actions">'+submitButton(submit)+'</div></form>';
+const form = (type,body,submit) => '<form class="form" '+(type.startsWith('provider-')?'method="dialog" ':'')+'data-form="'+type+'">'+body+'<p class="form-error" role="alert" hidden></p><div class="dialog-actions">'+submitButton(submit)+'</div></form>';
 const input = (label,name,value='',extra='')=>'<label>'+label+'<input name="'+name+'" value="'+esc(value)+'" '+extra+'></label>';
 const select = (label,name,options)=>'<label>'+label+'<select name="'+name+'">'+options+'</select></label>';
 const check = (label,name,checked)=>'<label class="check"><input type="checkbox" name="'+name+'" '+(checked?'checked':'')+'>'+label+'</label>';
@@ -1565,7 +1607,7 @@ async function automaticArtwork(force=false) {
   const candidates=local.circles.filter(c=>{
     const download=(pendingPhoto(c) || pendingCrops(c)) && (force || !(c.mediaDownloadRetryAt>Date.now()));
     const lookup=(mediaWork(c) || force) && (force || !(c.mediaNextAt>Date.now())) &&
-      (knownArtwork(c) || (!paused && viewer.paid!==false && can.x));
+      (knownArtwork(c) || (!paused && viewer.paid!==false && providerAvailable('x')));
     return download || lookup;
   });
   if (candidates.length) {
@@ -1642,7 +1684,7 @@ async function runArtworkBatch(candidates,byName,refresh,recoverOnly=false,backg
   const searchPaused=()=>local.mediaRetryAt>Date.now() && !(retryCredits && hasCreditPause(local));
   async function queryOnce(path,query) {
     const key=path+JSON.stringify(query);
-    if (background && (searchPaused() || viewer.paid===false || !can.x)) return;
+    if (background && (searchPaused() || viewer.paid===false || !providerAvailable('x'))) return;
     if (!replies.has(key)) {
       const result=await request(path,query,{using:''});
       const cost=Number(result.usage?.estimatedUsd) || 0;
@@ -2083,7 +2125,7 @@ function circleForm(c) {
   const group=board.groups.find(g=>g.shared && g.variants.some(v=>v.circle.id===c?.id));
   const products = c ? ('<div class="product-list"><h3 class="subheading">'+tr('Items and my requests')+'</h3>')+(c.products.length?planProducts(c,c.products,group,{edit:true}):('<p class="panel-text">'+tr('No items imported yet.')+'</p>'))+'<div class="actions">'+button(tr('Add item'),'product',{id:'new',icon:'plus'})+button(tr(localDemo?'Paste an item list':'Import from X or add an item'),'x-import',{icon:'x'})+'</div></div>':'';
   const detailsActions=c?'<div class="actions">'+button(tr(mediaLabel),'circle-media',{id:c.id})+outings.circleButton(c.id,c.day)+
-    (can.x && viewer.paid!==false && !c.shared && needsPersonalPlacement(c)?button(tr('Look up this booth'),'personal-booth',{id:c.id,icon:'x'}):'')+'</div>'+boothLookupNote(c):'';
+    (providerAvailable('x') && viewer.paid!==false && !c.shared && needsPersonalPlacement(c)?button(tr('Look up this booth'),'personal-booth',{id:c.id,icon:'x'}):'')+'</div>'+boothLookupNote(c):'';
   modal(c?.name || tr('Add circle'),form('circle',
     detailsActions+'<div class="artwork-editor">'+cover(c,true)+'<div class="grow">'+officialCatalogLink(c)+(c?.shared && token && viewer.paid!==false?button(tr('Import a public X cover'),'public-cover',{icon:'x'}):'')+(placementSource(c?.boothSource,c?.x)?'<a class="artwork-source" href="'+esc(placementSource(c.boothSource,c.x))+'" target="_blank" rel="noopener noreferrer">'+tr(postUrl(c.boothSource)?'View the X booth announcement':'View X profile')+' ↗</a>':'')+(c?.coverSource?'<a class="artwork-source" href="'+esc(c.coverSource)+'" target="_blank" rel="noopener noreferrer">'+tr('Original post ↗')+'</a>':'')+imageFile(tr('Circle cover · On this device'),'cover')+(localArtwork('circle',c?.id)?check(tr('Remove cover'),'remove-cover'):'')+'</div></div>'+
     input(tr('Circle name'),'name',c?.name,'required maxlength="160"')+
@@ -2179,7 +2221,9 @@ async function storeProduct(circle,draft,candidate={}) {
 }
 function importForm() {
   modal(tr('Import Web Catalog favorites'),form('catalog',
-    ('<p class="form-note">'+tr('Export a CSV from お気に入りデータ in Web Catalog. Official CSV exports require a Gold membership. You can paste a table or enter lines like 2日目 東2 ア-14a Circle name. Your browser reads the file locally.')+'</p>')+
+    '<p class="form-note">'+tr('Download your favorites CSV from Web Catalog with a Gold account. Follow the Japanese menu below for your event, then choose the downloaded file here to preview it. You can also paste a table or enter one circle per line. The browser reads the file locally.')+'</p>'+
+    '<p lang="ja">お気に入り → お気に入りデータ → Webカタログで作成したお気に入りを書き出す</p>'+
+    '<p><a href="https://docs.circle.ms/webcatalog/ctn/reader/012_02.html" target="_blank" rel="noreferrer">Circle.ms · CSV ↗</a></p>'+
     input(tr('Choose a CSV / TSV file'),'file','','type="file" accept=".csv,.tsv,.txt,text/csv"')+
     textArea(tr('Or paste your favorites'),'text','','placeholder="2日目 東2 ア-14a Example Circle" maxlength="300000"'), tr('Preview import')));
 }
@@ -2189,8 +2233,8 @@ function xForm(c) {
     '<p class="form-note">'+(online?tr('Analyze the post, images, or selected items. Review the result before adding.'):tr('For an on-device import, enter one item per line. You can include prices in yen.'))+'</p>'+
     (localDemo?'':input(tr('X post URL'),'source','','placeholder="https://x.com/…/status/…" maxlength="240"'))+
     textArea(tr('Post text or item description'),'description','','placeholder="新刊セット 3,500円" maxlength="5000"')+
-    (online?select(tr('Import method'),'method',option('ai',tr('Reuse a public result or analyze with GPT'),'ai')+(c.x&&can.x&&EVENT!=='C108'?option('account',tr('Find @')+c.x+(' '+tr('\'s recent お品書き'))): '')+option('local',tr('Import one item per line on this device'))):'')+
-    '<p class="form-note">'+(!c.shared?tr('The name, link, and description of a private circle stay on this device.'):!token?tr('Join a group and share the circle to use X and AI imports.'):!can.ai?tr('Ask the administrator to set up the OpenAI API for online analysis.'):!can.x?tr('Reading a post and its images from a link requires the X API. You can also paste the text.'):'')+'</p>', tr('Preview items'))+
+    (online?select(tr('Import method'),'method',option('ai',tr('Reuse a public result or analyze with GPT'),'ai')+(c.x&&providerAvailable('x')&&EVENT!=='C108'?option('account',tr('Find @')+c.x+(' '+tr('\'s recent お品書き'))): '')+option('local',tr('Import one item per line on this device'))):'')+
+    '<p class="form-note">'+(!c.shared?tr('The name, link, and description of a private circle stay on this device.'):!token?tr('Join a group and share the circle to use X and AI imports.'):viewer.paid===false?tr('Live X and AI access is not enabled for this beta account.'):!providerAvailable('ai')?tr('Ask the administrator to set up the OpenAI API for online analysis.'):!providerAvailable('x')?tr('Reading a post and its images from a link requires the X API. You can also paste the text.'):'')+'</p>', tr('Preview items'))+
     '<div class="dialog-actions">'+button(tr('Back to circle'),'circle-open',{id:c.id})+'</div>',{cid:c.id});
 }
 function monitorForm() {
@@ -2199,9 +2243,9 @@ function monitorForm() {
     return;
   }
   modal(tr('X sync and notifications'),('<p class="panel-text">'+tr('Event mode checks shared circles with X accounts periodically. Limits, low stock, sellouts and restocks update the shopping list and route.')+'</p>')+
-    '<div class="payment"><span>X API</span>'+pill(can.x?tr('Connected'):tr('Not configured'),can.x?'green':'gray')+'</div><div class="payment"><span>GPT‑6.2 Sol Low</span>'+pill(can.ai?tr('Connected'):tr('Not configured'),can.ai?'green':'gray')+'</div>'+
+    (viewer.paid===false?'<p>'+esc(tr('Live X and AI access is not enabled for this beta account.'))+'</p>':'<div class="payment"><span>X API</span>'+pill(providerAvailable('x')?tr('Connected'):tr('Not configured'),providerAvailable('x')?'green':'gray')+'</div><div class="payment"><span>GPT‑6.2 Sol Low</span>'+pill(providerAvailable('ai')?tr('Connected'):tr('Not configured'),providerAvailable('ai')?'green':'gray')+'</div>') +
     ('<div class="payment"><span>'+tr('Monitoring on this device')+'</span>')+pill(ui.monitor?tr('On'):tr('Off'),ui.monitor?'green':'gray')+'</div>'+
-    ('<p class="form-note">'+tr('Configure APIs through the site\'s environment variables. In-app alerts are always available. Device alerts require browser permission. On iOS they depend on Home Screen installation and browser support.')+'</p>')+
+    ('<p class="form-note">'+tr('In-app alerts are always available. Device alerts require browser permission. On iOS they depend on Home Screen installation and browser support.')+'</p>')+
     '<div class="dialog-actions">'+button(tr('Allow device notifications'),'allow-notification')+button(ui.monitor?tr('Stop automatic checks'):tr('Start automatic checks'),'toggle-monitor',{class:'primary'})+button(tr('Check now'),'poll-now')+'</div>');
 }
 function myReceipt(line) { return line.receipts.find(receipt=>receipt.buyer===me()); }
@@ -2345,7 +2389,7 @@ let watchIndex=0;
 async function runWatch(force=false) {
   if (editionEnded(EVENT)) return;
   if (!force && local.xCreditRetryAt>Date.now()) return;
-  if (backupRestoring || watchBusy || !token || !can.x || !can.ai || !navigator.onLine) return;
+  if (backupRestoring || watchBusy || !token || !providerAvailable('x') || !providerAvailable('ai') || !navigator.onLine) return;
   if (!force && (!ui.monitor || ui.mode!=='day' || document.visibilityState!=='visible')) return;
   const stillShared = new Set(local.circles.filter(c=>c.shared).map(c=>c.id));
   const selected = (snapshot?.members || []).flatMap(m=>m.circles.filter(c=>m.id!==me() || stillShared.has(c.id))).filter(c=>c.day===ui.day && c.x);
@@ -2395,6 +2439,11 @@ async function act(action,target,day=ui.day) {
   if (action==='changelog') return showChangelog();
   if (action==='close') return dialog.close();
   if (!viewer) return;
+  if (action==='provider-settings') return providerSettings();
+  if (keySetupEnabled() && ['provider-lock','provider-forget'].includes(action)) {
+    if (action==='provider-forget') forgetKeys(); else lockKeys();
+    return finishKeySetup();
+  }
   if (localDemo && demoOnlineActions.has(action)) return flash(tr(demoApiHelp));
   if (action==='demo-circles' && localDemo) {
     if (local.demoGroup) return;
@@ -2638,10 +2687,10 @@ async function act(action,target,day=ui.day) {
     if (result && maxRecorded(result.line)>0) transferForm(result.line,result.p,result.c,result.board);
   } else if (action==='monitor') monitorForm();
   else if (action==='toggle-monitor') {
-    if (!ui.monitor && (!can.x || !can.ai || !token)) { flash(tr('Join a group and configure the X and OpenAI APIs first.')); return; }
+    if (!ui.monitor && (!providerAvailable('x') || !providerAvailable('ai') || !token)) { flash(tr(!token?'Join a group first.':viewer.paid===false?'Live X and AI access is not enabled for this beta account.':'Join a group and configure the X and OpenAI APIs first.')); return; }
     ui.monitor=!ui.monitor; persist(); render(); monitorForm(); runWatch();
   } else if (action==='poll-now') {
-    if (!token || !can.ai || !can.x) { flash(tr('Join a group and configure the X and OpenAI APIs first.')); return; }
+    if (!token || !providerAvailable('ai') || !providerAvailable('x')) { flash(tr(!token?'Join a group first.':viewer.paid===false?'Live X and AI access is not enabled for this beta account.':'Join a group and configure the X and OpenAI APIs first.')); return; }
     flash(tr('Checking X…')); await runWatch(true);
   } else if (action==='allow-notification') {
     if (!('Notification' in window) || !navigator.serviceWorker) { flash(tr('Device notifications are unavailable in this browser.')); return; }
@@ -2685,6 +2734,11 @@ coverPreview.addEventListener('click',event=>{ if (event.target===coverPreview) 
 coverPreview.addEventListener('close',()=>{ if (!coverPreview.open) coverPreview.replaceChildren(); });
 dialog.addEventListener('click',event=>{ if (event.target===dialog) dialog.close(); });
 dialog.addEventListener('change',event=>{
+  if (currentModal.providerSettings && event.target.name==='remember') {
+    const field=event.target.form.querySelector('[data-passphrase]');
+    field.hidden=!event.target.checked;
+    field.querySelector('input').required=event.target.checked;
+  }
   const target=event.target;
   if (standalone && target.name==='screen-fit') setFit(target.value==='auto'?'auto':'cover');
   if (target.dataset.planChange) planChange(target,qty=>target.type==='checkbox'?(target.checked?Math.max(1,qty):0):target.value);
@@ -2772,7 +2826,15 @@ dialog.addEventListener('submit',async event=>{
   const context=currentModal;
   busy(formNode,true);
   try {
-    if (type==='backup-file') {
+    if (type==='provider-save' || type==='provider-unlock') {
+      if (!keySetupEnabled()) return;
+      const passphrase=String(fields.get('passphrase') || '');
+      const active=()=>dialog.open && currentModal===context && keySetupEnabled();
+      const applied=type==='provider-save'
+        ? await saveKeys(field('x'),field('ai'),passphrase,fields.has('remember'),active)
+        : await unlockKeys(passphrase,active);
+      if (applied) { finishKeySetup(); flash(tr('Keys ready for this page.')); }
+    } else if (type==='backup-file') {
       const backup=await importBackup(fields.get('archive'));
       if (currentModal===context && viewer) previewBackup(backup);
     } else if (type==='backup-restore') await restorePersonalBackup(context.backup);
@@ -3124,11 +3186,12 @@ function redrawSavedArtwork() {
   if (artworkRedrawPending && !dialog.open && !coverPreview.open && !typing()) render();
 }
 dialog.addEventListener('close',()=>{
-  if (!dialog.open) { currentModal={}; redrawSavedArtwork(); void refreshInheritedBooths(); }
+  if (!dialog.open) { if (currentModal.providerSettings) dialog.replaceChildren(); currentModal={}; redrawSavedArtwork(); void refreshInheritedBooths(); }
 });
 coverPreview.addEventListener('close',redrawSavedArtwork);
 root.addEventListener('focusout',()=>{ if (artworkRedrawPending) setTimeout(redrawSavedArtwork,0); });
 function clearViewer() {
+  lockKeys();
   if (artworkBatch) artworkBatch.stopped=true;
   viewer=null;
   token=''; memberId=''; snapshot=null;
@@ -3309,7 +3372,14 @@ window.addEventListener('online',()=>{
   networkDown=false; void loadCapabilities()?.then(()=>{ scheduleArtwork(); return reconnect(); });
 });
 window.addEventListener('offline',()=>render());
+window.addEventListener('pagehide',()=>{
+  lockKeys();
+  if (currentModal.providerSettings && dialog.open) { dialog.replaceChildren(); dialog.close(); }
+});
 window.addEventListener('storage',event=>{
+  if (keySetupEnabled() && (event.key===vaultName || event.key===null)) {
+    lockKeys(); void loadCapabilities(); return;
+  }
   if (!localDemo && event.key===gallerySessionChange) {
     const active=read(gallerySessionChange);
     if (!viewer || active?.account===viewer.id) return;

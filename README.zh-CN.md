@@ -86,7 +86,22 @@ node scripts/build.mjs
 
 本地预览默认使用 `http://127.0.0.1:4173`，可用 `COMIKE_PORT` 修改端口。SQLite 数据保存在 Git 忽略的 `.data/`。构建产物是 `dist/server/index.js`。部署需要 HTTPS、名为 `DB` 的 D1 绑定和 `drizzle/` 下的迁移。构建会自动生成 Sites 所需的 `dist/.openai/hosting.json`。如需绑定自己的项目，可在本机另建 `.openai/hosting.json`，填写 `d1`（`DB`）、`r2`（`null`）和 `project_id`。
 
-要启用 X 功能，将 `.env.example` 复制到 `.env.local`，填写自己的值，然后运行 `node --env-file=.env.local scripts/dev.mjs`。线上使用同名服务端秘密变量。
+### 本机 API 设置
+
+在源码目录运行 `node scripts/dev.mjs`，在同一台电脑打开 `http://127.0.0.1:4173`，选择 **API 设置**。
+
+1. 在 X Developer Console 选择自己的 App，在密钥与令牌设置中生成应用级 Bearer Token。应用需要相应公开帖文读取权限，历史公告搜索还需要全量历史搜索权限。
+2. 在 OpenAI 项目中创建密钥，允许调用 Responses API 和 `gpt-6.2-sol`。在向导输入所需密钥，点「使用输入的密钥」。「已配置」只表示凭据已提供。用「从 X 添加」查参展日期，确认并保存社团后可查品书。自动查询也可能产生费用。
+
+**密钥保存在哪里？** 默认只在当前页面内存中使用，锁定、刷新或关闭页面即释放。若勾选加密保存，浏览器会用独立口令生成加密密钥，把加密副本写入本来源的 localStorage。下次访问同一地址和端口时输入口令解锁。忘记口令可删除副本后重新录入。删除副本也会锁定本页。如怀疑密钥泄露，请到提供商控制台撤销。
+
+**谁能接触密钥？** 本机 Node 代理在处理相应请求时收到明文密钥，通过 HTTPS 分别用 X 令牌查询账号或帖文、用 OpenAI 密钥提交待分析的帖文、图片引用及该操作所需的说明或商品名。解锁口令留在浏览器。加密保护的是落盘副本，能读取页面的扩展或被篡改的脚本仍可获取输入或已解锁的密钥。
+
+**清理浏览器会怎样？** 仅清 HTTP 缓存通常保留密钥副本和购物资料。清除该来源的站点存储会删除 localStorage 中的加密副本和私人清单，以及 IndexedDB 中的本机图片。清理前可导出购物 ZIP，备份排除 API 密钥。浏览器清理不会删除服务端文件或撤销提供商密钥。
+
+长期使用建议把密钥留在服务端。复制 `.env.example` 为 `.env.local`，填入自己的值并运行 `node --env-file=.env.local scripts/dev.mjs`。该文件在磁盘上是明文，已被 Git 忽略，请限制读取权限。线上部署使用服务端秘密变量。本机向导仅供本人在可信设备上使用，请勿转发本机开发端口。
+
+[OpenAI](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety) · [X](https://docs.x.com/fundamentals/security) · [MDN](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Clear-Site-Data) · [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html)
 
 | 环境变量 | 用途 |
 | --- | --- |
@@ -102,6 +117,10 @@ node scripts/build.mjs
 ## 作者与许可
 
 XJX。原创代码采用 [MIT 许可证](LICENSE)。官方会场资料、社团封面和 X 上的商品图片仍归各权利人所有。
+
+### 使用与免责说明
+
+コミとも是独立的非官方工具，与 Comic Market 主办方及参展社团无隶属关系，按 MIT 许可证的担保和责任条款提供。AI 可能误识别商品或价格，库存公告也可能延迟。购买和现场通行请以社团当日说明及会场工作人员指引为准。使用者负责保管自己的密钥、管理 API 用量和费用，并备份希望保留的资料。加密保存仍有风险：具有相应权限的浏览器扩展或被篡改的页面可能取得已解锁的密钥。
 
 ## 现场回归测试
 

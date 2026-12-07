@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:74, date:'2026-12-07', notes:['Local API settings support temporary or encrypted browser keys.']},
   {version:73, date:'2026-12-07', notes:['The demo opens with a four-member sample group and 36 fictional circles.']},
   {version:72, date:'2026-12-07', notes:['GitHub Pages demo supports personal lists, event routes, and ZIP backups.']},
   {version:71, date:'2026-12-07', notes:['Entry ticket options are Early, Morning and Afternoon.']},

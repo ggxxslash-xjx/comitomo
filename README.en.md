@@ -86,7 +86,22 @@ Run `node scripts/build-demo.mjs` to build the static demo in `dist/demo/`. Publ
 
 The development server defaults to `http://127.0.0.1:4173`. Set `COMIKE_PORT` to use a different port. Local SQLite data is stored in the ignored `.data/` directory. The build produces `dist/server/index.js`. Production requires HTTPS, a D1 binding named `DB`, and the migrations in `drizzle/`. For Sites, the build generates `dist/.openai/hosting.json`. To supply a project ID, optionally create a local `.openai/hosting.json` with `d1` set to `DB`, `r2` set to `null`, and your `project_id`.
 
-For optional X integration, copy `.env.example` to `.env.local`, fill in your own values, then run `node --env-file=.env.local scripts/dev.mjs`. Use server-side secrets with the same names when deploying.
+### Local API settings
+
+Run `node scripts/dev.mjs` from the source directory. On the same computer, open `http://127.0.0.1:4173` and select **API settings**.
+
+1. Select your app in the X Developer Console and generate its app-only Bearer Token under keys and tokens. Enable access to public post reads and, for historical searches, full-archive search.
+2. Create an OpenAI project key with access to the Responses API and `gpt-6.2-sol`. Enter the credentials you need and select **Use entered keys**. “Configured” means a credential is present. Use **Add from X** to look up the attendance day, then confirm and save the circle for menu lookup. Automatic lookups can incur charges.
+
+**Where are the keys saved?** By default the page holds keys in memory until you lock, reload or close it. Optional encrypted storage uses a separate passphrase to encrypt a copy in localStorage for this origin. Reopen the same address and port to unlock it. If you forget the passphrase, delete the copy and enter fresh keys. Deletion also locks this page. Revoke a suspected exposed key in its provider console.
+
+**Who can read them?** The local Node proxy receives plaintext credentials for the relevant request. Over HTTPS it uses the X token for account or post lookups and the OpenAI key for analysis of post text, image references and any descriptions or item names needed for the operation. The passphrase stays in the browser. Encryption protects the saved copy. A privileged extension or compromised page can read keys during entry or use.
+
+**What gets cleared?** Clearing only the HTTP cache normally preserves saved keys and shopping data. Clearing this origin’s site storage removes the encrypted copy and private lists from localStorage and device images from IndexedDB. Export a shopping ZIP first. ZIP backups exclude API keys. Clearing browser data leaves server files and provider credentials intact.
+
+For regular use, keep keys on the server. Copy `.env.example` to `.env.local`, set your values and run `node --env-file=.env.local scripts/dev.mjs`. Restrict access to this plaintext, Git-ignored file. Use server-side secrets for hosted deployments. Use the wizard on a trusted personal computer and keep the development port on loopback.
+
+[OpenAI](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety) · [X](https://docs.x.com/fundamentals/security) · [MDN](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Clear-Site-Data) · [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html)
 
 | Variable | Purpose |
 | --- | --- |
@@ -102,6 +117,10 @@ Routing, budgets, settlements, and list merging use deterministic code. To regen
 ## Author and license
 
 XJX. The original code is available under the [MIT License](LICENSE). Official venue material, circle cuts, and X product images remain the property of their respective rights holders.
+
+### Disclaimer
+
+ComiTomo is an unofficial tool independent of the Comic Market organizers and participating circles. It is provided under the warranty and liability terms of the MIT License. AI may misread an item or its price, and stock announcements may arrive late. Confirm purchases with the circle and follow event staff instructions. Users are responsible for their provider credentials, API usage and charges, and backups of data they wish to keep. A browser extension with sufficient permissions or compromised page code can access unlocked keys even when the saved copy is encrypted.
 
 ## Event-day regression tests
 

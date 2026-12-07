@@ -1,3 +1,4 @@
+import {providerPaths,acceptsAI} from '../web/provider-keys.js';
 import {createServer} from 'node:http';
 import {mkdir,readdir,readFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
@@ -44,16 +45,38 @@ const env = {...process.env,DB:db,COMITOMO_LOCAL_DEVELOPMENT:true};
 const types = {html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',webmanifest:'application/manifest+json',svg:'image/svg+xml',png:'image/png'};
 const host = process.env.COMIKE_HOST || '127.0.0.1';
 const port = Number(process.env.COMIKE_PORT ?? 4173);
+const loopbackBind=['127.0.0.1','localhost','::1'].includes(host);
 const server=createServer(async (incoming,outgoing)=>{
   try {
     const address = 'http://' + incoming.headers.host;
+    const portInUse=server.address().port;
+    const loopback=loopbackBind &&
+      ['127.0.0.1','::1'].includes(incoming.socket.localAddress) &&
+      ['127.0.0.1','::1'].includes(incoming.socket.remoteAddress) &&
+      ['127.0.0.1','localhost','[::1]'].some(name=>incoming.headers.host===name+':'+portInUse || (portInUse===80 && incoming.headers.host===name)) &&
+      !Object.keys(incoming.headers).some(name=>name==='forwarded' || name.startsWith('x-forwarded-'));
+    const headers=new Headers();
+    for (const [name,value] of Object.entries(incoming.headers)) {
+      if (!['x-comitomo-x-key','x-comitomo-ai-key'].includes(name)) headers.set(name,value);
+    }
+    const x=incoming.headers['x-comitomo-x-key'], ai=incoming.headers['x-comitomo-ai-key'];
+    const path=new URL(incoming.url,address).pathname;
+    if ((x!==undefined || ai!==undefined) && !(loopback && incoming.method==='POST' && incoming.headers.origin===address &&
+        path.startsWith('/api/') && providerPaths.has(path.slice(5)) && (!ai || acceptsAI(path.slice(5))) &&
+        [x,ai].every(value=>value===undefined || /^[!-~]{1,2048}$/.test(value)))) {
+      outgoing.writeHead(403).end(); return;
+    }
+    if (loopback) {
+      outgoing.setHeader('X-Frame-Options','DENY');
+      outgoing.setHeader('Content-Security-Policy',"default-src 'self'; connect-src 'self' https://pbs.twimg.com; img-src 'self' data: blob: https://pbs.twimg.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'");
+    }
     const request = new Request(new URL(incoming.url,address),{
-      headers:incoming.headers,method:incoming.method,
+      headers,method:incoming.method,
       ...(incoming.method === 'GET' || incoming.method === 'HEAD' ? {} : {body:Readable.toWeb(incoming),duplex:'half'})
     });
     const pathname = new URL(request.url).pathname;
     if (pathname.startsWith('/api/')) {
-      const response = await api(request,env,pathname);
+      const response = await api(request,{...env,localProviderSetup:loopback,...(x?{X_BEARER_TOKEN:x}:{}),...(ai?{OPENAI_API_KEY:ai}:{})},pathname);
       outgoing.writeHead(response.status,Object.fromEntries(response.headers));
       outgoing.end(Buffer.from(await response.arrayBuffer()));
       return;

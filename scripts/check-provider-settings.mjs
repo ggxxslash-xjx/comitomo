@@ -1,0 +1,90 @@
+// All credentials are fictional. Intercept the paid action before it reaches a provider.
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const {chromium,webkit}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const site='http://127.0.0.1:'+(process.env.COMIKE_PORT || 4173)+'/?event=C109&lang=en';
+for (const engine of [chromium,webkit]) {
+  const browser=await engine.launch();
+  try {
+    const page=await browser.newPage({serviceWorkers:'block'});
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    const modal=page.locator('#dialog[open]');
+    const settings=()=>page.locator('[data-action=provider-settings]').click();
+    const form=type=>modal.locator('[data-form='+type+']');
+    const submit=type=>form(type).locator('[type=submit]').click();
+    const close=()=>modal.waitFor({state:'hidden'});
+    const saved=()=>page.evaluate(()=>localStorage.getItem('comitomo-provider-vault-v1'));
+    await page.goto(site);
+    await settings();
+    assert.match(await modal.innerText(), /Keys and tokens/);
+    assert.match(await modal.innerText(), /Create new secret key/);
+    assert.equal(await modal.getByRole('link',{name:/X Developer/}).getAttribute('href'),'https://console.x.com/');
+    assert.equal(await modal.getByRole('link',{name:/OpenAI/}).getAttribute('href'),'https://platform.openai.com/api-keys');
+    await form('provider-save').locator('[name=x]').fill('sample-x-only');
+    await submit('provider-save');
+    await close();
+    assert.equal(await saved(),null);
+    await settings();
+    assert.match(await modal.innerText(),/X API · Configured/);
+    await page.reload();
+    await settings();
+    assert.equal(await modal.locator('[data-action=provider-lock]').count(),0);
+    await form('provider-save').locator('[name=x]').fill('fixture-x-browser');
+    await form('provider-save').locator('[name=ai]').fill('fixture-ai-browser');
+    await form('provider-save').locator('[name=remember]').check();
+    await form('provider-save').locator('[name=passphrase]').fill('short');
+    await submit('provider-save');
+    await form('provider-save').locator('.form-error:not([hidden])').waitFor();
+    assert.equal(await saved(),null);
+    await form('provider-save').locator('[name=passphrase]').fill('fixture long passphrase');
+    await submit('provider-save');
+    await close();
+    const vault=await saved();
+    assert.ok(JSON.parse(vault).data);
+    assert.ok(!/fixture/.test(vault));
+    await page.reload();
+    await settings();
+    assert.equal(await modal.locator('[data-action=provider-lock]').count(),0);
+    await form('provider-unlock').locator('input').fill('wrong passphrase');
+    await submit('provider-unlock');
+    await form('provider-unlock').locator('.form-error:not([hidden])').waitFor();
+    await form('provider-unlock').locator('input').fill('fixture long passphrase');
+    await submit('provider-unlock');
+    await close();
+    const outgoing=page.waitForRequest('**/api/personal/artwork');
+    await page.route('**/api/personal/placement',async route=>{
+      assert.equal(await route.request().headerValue('x-comitomo-x-key'),'fixture-x-browser');
+      assert.equal(await route.request().headerValue('x-comitomo-ai-key'),null);
+      await route.fulfill({json:{status:'missing'}});
+    });
+    await page.route('**/api/personal/artwork',route=>route.fulfill({json:{items:[]}}));
+    await page.locator('[data-action=x-discover]').first().click();
+    await modal.locator('[name=account]').fill('sample_circle');
+    await submit('x-discover');
+    await submit('x-discover-confirm');
+    const headers=await (await outgoing).allHeaders();
+    assert.equal(headers['x-comitomo-x-key'],'fixture-x-browser');
+    assert.equal(headers['x-comitomo-ai-key'],'fixture-ai-browser');
+    await close();
+    await page.locator('[data-action=backup-open]').click();
+    const download=page.waitForEvent('download');
+    await modal.locator('[data-action=backup-download]').click();
+    const zip=await readFile(await (await download).path());
+    assert.ok(zip.includes('sample_circle'));
+    for (const secret of ['fixture-x-browser','fixture-ai-browser','fixture long passphrase',JSON.parse(vault).data]) {
+      assert.equal(zip.includes(secret),false);
+    }
+    await modal.locator('[data-action=close]').click();
+    await settings();
+    await modal.locator('[data-action=provider-lock]').click();
+    await close();
+    assert.equal(await saved(),vault);
+    await settings();
+    await modal.locator('[data-action=provider-forget]').click();
+    await close();
+    assert.equal(await saved(),null);
+    assert.deepEqual(errors,[]);
+    console.log(engine.name()+': memory-only setup, encrypted storage, reload, unlock, provider headers and deletion passed');
+  } finally { await browser.close(); }
+}
