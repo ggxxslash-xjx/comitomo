@@ -156,10 +156,11 @@ export async function backupArtwork(viewer,keys) {
     transaction.onerror=transaction.onabort=()=>reject(Error(t('Could not read the images on this device.')));
   });
 }
-export async function restoreBackupArtwork(viewer,files,commit) {
-  if (!files.size) { commit(); return; }
+export async function restoreBackupArtwork(viewer,files,commit,deletions=new Set()) {
+  if (!files.size && !deletions.size) { commit(); return; }
   const entries=[];
   for (const [key,blob] of files) {
+    if (deletions.has(key)) continue;
     entries.push({key,blob,value:{bytes:await blob.arrayBuffer(),type:blob.type}});
   }
   const prefix=prefixFor(viewer);
@@ -168,12 +169,13 @@ export async function restoreBackupArtwork(viewer,files,commit) {
   const store=transaction.objectStore('art');
   return new Promise((resolve,reject)=>{
     const added=new Map();
-    let remaining=files.size, rollback, error;
+    let remaining=entries.length+deletions.size, rollback, error;
     const settled=()=>{
       if (--remaining) return;
       try { rollback=commit(); }
       catch (failed) { error=failed; transaction.abort(); }
     };
+    for (const key of deletions) store.delete(prefix+key).onsuccess=settled;
     for (const {key,blob,value} of entries) {
       const request=store.get(prefix+key);
       request.onsuccess=()=>{
@@ -183,7 +185,10 @@ export async function restoreBackupArtwork(viewer,files,commit) {
       };
     }
     transaction.oncomplete=()=>{
-      if (profilePrefix===prefix) for (const [key,blob] of added) updateUrl(key,blob);
+      if (profilePrefix===prefix) {
+        for (const key of deletions) updateUrl(key,null);
+        for (const [key,blob] of added) updateUrl(key,blob);
+      }
       resolve();
     };
     transaction.onabort=()=>{

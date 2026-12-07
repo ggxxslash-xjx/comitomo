@@ -64,7 +64,8 @@ export function demoGroup(event) {
 }
 
 const circlePattern=/^demo-c10[89]-(?:[1-9]|[12]\d|3[0-6])$/;
-export const hasDemoData=local=>local.demoGroup || local.circles.some(c=>circlePattern.test(c.id) && c.products.some(p=>p.id===c.id+'-item' || p.id===c.id+'-print'));
+export const isDemoCircle=circle=>circlePattern.test(circle.id);
+export const hasDemoData=local=>local.demoGroup || local.circles.some(c=>isDemoCircle(c) && (!c.products.length || c.products.some(p=>p.id===c.id+'-item' || p.id===c.id+'-print')));
 
 // The travel postcards are painted by season on their sheet. Match each item
 // with its scene, e.g. the lighthouse, the night train and the harbor cat.

@@ -82,6 +82,17 @@ try {
         await modal.locator('[data-action=close]').click();
       }
       assert.equal(await action('demo-circles').count(), 0);
+      async function exportZIP() {
+        await action('backup-open').click();
+        const downloading = page.waitForEvent('download');
+        await modal.locator('[data-action=backup-download]').click();
+        const download = await downloading;
+        const bytes = await readFile(await download.path());
+        assert.match(download.suggestedFilename(), /\.zip$/);
+        await modal.locator('[data-action=close]').click();
+        return bytes;
+      }
+      const sampleOnlyZIP=await exportZIP();
       await action('circle-new').click();
       await modal.locator('[name=name]').fill('Blue Lantern QA');
       await submit('circle');
@@ -186,13 +197,14 @@ try {
       await modal.waitFor({state:'hidden'});
       assert.match(await page.locator('.route-checklist').innerText(), /Recorded purchases/);
 
-      await action('backup-open').click();
-      const downloading = page.waitForEvent('download');
-      await modal.locator('[data-action=backup-download]').click();
-      const download = await downloading;
-      const buffer = await readFile(await download.path());
-      assert.match(download.suggestedFilename(), /\.zip$/);
-      await modal.locator('[data-action=close]').click();
+      const customId=(await saved()).circles.find(c=>c.name==='Blue Lantern QA').id;
+      await page.evaluate(async id=>{
+        const {saveArtwork}=await import('./artwork.js');
+        const image=await (await fetch('./hinata-64.png')).blob();
+        await saveArtwork('circle',id,image);
+        await saveArtwork('product','demo-c109-1-item',image);
+      },customId);
+      const buffer=await exportZIP();
       disconnected = false;
       // Opening the same URL in a different browser may encounter a legacy
       // empty record, even though a first-time preview has no record at all.
@@ -217,17 +229,36 @@ try {
       await fresh.goto(site+'?lang=en');
       assert.equal(await fresh.locator('#rows .circle-entry').count(), 1);
       assert.match(await fresh.locator('#rows').innerText(),/Personal circle/);
-      await fresh.locator('[data-action=backup-open]').click();
-      const restore = fresh.locator('#dialog[open]');
-      await restore.locator('[type=file]').setInputFiles({name:'demo.zip',mimeType:'application/zip',buffer});
-      await restore.locator('[data-form=backup-file] [type=submit]').click();
-      await restore.locator('[data-form=backup-restore] [type=submit]').click();
-      await fresh.locator('#rows .circle-entry').first().waitFor();
-      const bought = await fresh.evaluate(() => {
-        const key = Object.keys(localStorage).find(key => key.startsWith('comike-together-v1:viewer:pages-demo:'));
-        return JSON.parse(localStorage.getItem(key)).local.circles.find(circle => circle.id === 'demo-c109-1').products[0].bought;
-      });
-      assert.equal(bought, 1);
+      const restore=fresh.locator('#dialog[open]');
+      async function previewZIP(bytes) {
+        await fresh.locator('#app [data-action=backup-open]').click();
+        await restore.locator('[type=file]').setInputFiles({name:'demo.zip',mimeType:'application/zip',buffer:bytes});
+        await restore.locator('[data-form=backup-file] [type=submit]').click();
+        await restore.locator('[data-form=backup-restore]').waitFor();
+      }
+      async function confirmZIP() {
+        await restore.locator('[data-form=backup-restore] [type=submit]').click();
+        await restore.waitFor({state:'hidden'});
+      }
+      await previewZIP(sampleOnlyZIP);
+      assert.doesNotMatch(await restore.innerText(),/will remove/);
+      await confirmZIP();
+      assert.equal(await fresh.locator('[data-action=demo-clear]').count(),1);
+      await previewZIP(buffer);
+      assert.match(await restore.innerText(),/will remove the C108 and C109 demo data/);
+      await confirmZIP();
+      assert.match(await fresh.locator('#toast').innerText(),/Demo data removed/);
+      assert.equal(await fresh.locator('[data-action=demo-clear]').count(),0);
+      assert.deepEqual(await fresh.evaluate(()=>{
+        const key=Object.keys(localStorage).find(key=>key.startsWith('comike-together-v1:viewer:pages-demo:'));
+        return JSON.parse(localStorage.getItem(key)).local.circles.map(circle=>circle.name).sort();
+      }),['Blue Lantern QA','Personal circle']);
+      assert.deepEqual(await fresh.evaluate(async id=>{
+        const {backupArtwork}=await import('./artwork.js');
+        const keys=['circle:'+id,'product:demo-c109-1-item'];
+        const pictures=await backupArtwork({id:'pages-demo:'+location.pathname},keys);
+        return [...pictures.keys()];
+      },customId),['circle:'+customId]);
       await fresh.locator('[data-action=demo-circles]').click();
       await fresh.reload();
       assert.equal(await fresh.locator('[data-action=demo-circles]').count(),0);
@@ -244,11 +275,62 @@ try {
       assert.equal(await rows.count(),0);
       await action('demo-circles').click();
       assert.equal(await action('demo-clear').count(),1);
+      // A real import may share a name and booth with a seeded circle.
+      await page.locator('#event-selection').selectOption('C109');
+      await page.waitForURL(site+'?event=C109&lang=en');
+      await action('demo-circles').click();
+      const csv='2日目 東2 ア-49a 灯台ラムネ制作室';
+      async function previewCSV() {
+        await action('import').click();
+        await modal.locator('[name=text]').fill(csv);
+        await submit('catalog');
+      }
+      await action('import').click();
+      await submit('catalog');
+      assert.match(await modal.locator('.form-error').innerText(),/Choose a file/);
+      await modal.locator('[data-action=close]').click();
+      await previewCSV();
+      assert.match(await modal.innerText(),/will remove the C108 and C109 demo data/);
+      await modal.locator('[data-action=close]').click();
+      assert.equal((await saved()).circles.length,37);
+      await previewCSV();
+      // A failed write for the other edition rolls back the active list.
+      await page.evaluate(()=>{
+        const set=Storage.prototype.setItem;
+        Storage.prototype.setItem=function(key,data) {
+          if (key.startsWith('comike-together-v1:C108:viewer:pages-demo:')) {
+            Storage.prototype.setItem=set;
+            throw new DOMException('Storage full','QuotaExceededError');
+          }
+          return set.call(this,key,data);
+        };
+      });
+      await submit('catalog-confirm');
+      await modal.locator('.form-error:visible').waitFor();
+      assert.equal((await saved()).circles.length,37);
+      await submit('catalog-confirm');
+      await modal.waitFor({state:'hidden'});
+      assert.match(await page.locator('#toast').innerText(),/Demo data removed/);
+      const personal=(await saved()).circles;
+      assert.deepEqual(personal.map(c=>c.name).sort(),['Blue Lantern QA','灯台ラムネ制作室']);
+      assert.ok(personal.every(c=>!c.id.startsWith('demo-')));
+      await page.reload();
+      assert.equal(await action('demo-clear').count(),0);
+      await previewCSV();
+      assert.doesNotMatch(await modal.innerText(),/will remove/);
+      await submit('catalog-confirm');
+      await modal.waitFor({state:'hidden'});
+      assert.doesNotMatch(await page.locator('#toast').innerText(),/Demo data removed/);
+      assert.equal((await saved()).circles.length,2);
+      await page.locator('#event-selection').selectOption('C108');
+      await page.waitForURL(site+'?event=C108&lang=en');
+      assert.equal(await action('demo-clear').count(),0);
+      assert.equal(await rows.count(),0);
       assert.deepEqual(errors, []);
       assert.deepEqual(outsideDemo, []);
       const requestedAssets = unexpected.filter(path => path !== '/favicon.ico');
       assert.deepEqual(requestedAssets, []);
-      console.log(engine.name()+': project path, maps, offline purchase, ZIP restore and disabled online features passed');
+      console.log(engine.name()+': project path, maps, offline purchase, ZIP restore, automatic demo cleanup on import and disabled online features passed');
     } finally {
       disconnected = false;
       await browser.close();

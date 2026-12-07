@@ -1,5 +1,5 @@
 import {vaultName,hasSavedKeys,keyHeaders,keyStatus,lockKeys,forgetKeys,saveKeys,unlockKeys} from './provider-keys.js';
-import {demoGroup,demoArtwork,hasDemoData,removeDemoData} from './demo-group.js';
+import {demoGroup,demoArtwork,isDemoCircle,hasDemoData,removeDemoData} from './demo-group.js';
 import {venueId} from './venue-ids.js';
 import {installScreenFit,scheduleMeasurement,selectedFit,setFit} from './screen-fit.js';
 import {releases} from './releases.js';
@@ -39,25 +39,18 @@ function enterDemoGroup() {
   memberId=snapshot.myId;
 }
 const demoOptOutKey='comitomo:demo-opt-out:'+appBase;
+const importCleanupNotice='Importing your circles will remove the C108 and C109 demo data from this browser. Your personal data will be kept.';
+const importCleanupDone='Demo data removed. Your personal data was kept.';
+function cleanupPreview(incoming={}) {
+  const hasSamples=Object.keys(editions).some(event=>{
+    const planner=event===EVENT?local:read(profileEditionKey(event,viewer))?.local;
+    return (planner && hasDemoData(planner)) || incoming[event]?.local.circles.some(isDemoCircle);
+  });
+  return hasSamples?'<p class="form-note">'+esc(tr(importCleanupNotice))+'</p>':'';
+}
 async function clearDemo() {
-  const assets=[];
-  localStorage.setItem(demoOptOutKey,'1');
-  for (const event of Object.keys(editions)) {
-    const key=profileEditionKey(event,viewer);
-    const doc=event===EVENT?saved:read(key);
-    if (!doc?.local || !hasDemoData(doc.local)) continue;
-    assets.push(...removeDemoData(doc.local,event));
-    if (event!==EVENT) localStorage.setItem(key,JSON.stringify(doc));
-  }
-  snapshot=null;
-  memberId='';
-  ui.buyer='';
-  ui.partner='';
-  mapReturn=null;
-  stopSharingCircles();
-  modify();
-  await artworkReady;
-  await Promise.all(assets.filter(([type,id])=>localArtwork(type,id)).map(([type,id])=>saveArtwork(type,id,null)));
+  await savePlannerChanges(viewer,{clearSamples:true});
+  render();
 }
 function hasPlanningGroup() {
   return Boolean(token || (localDemo && local.demoGroup));
@@ -271,20 +264,20 @@ function shareableCompletions() {
   return (local.completed || []).filter(entry=>entry.teamId===teamId)
     .map(({circleId,at})=>({circleId,at,shared:true}));
 }
-function stopSharingCircle(circle) {
+function stopSharingCircle(circle,planner=local) {
   for (const product of circle.products) {
     const key=me()+':'+product.id;
-    const receipt=local.claims[key];
+    const receipt=planner.claims[key];
     if (receipt?.qty) { product.bought=receipt.qty; product.paid=receipt.paid; }
-    delete local.claims[key];
+    delete planner.claims[key];
     product.shared=false;
   }
   circle.shared=false;
   delete circle.assignee;
 }
-function stopSharingCircles() {
-  const shared=local.circles.filter(circle=>circle.shared);
-  for (const circle of shared) stopSharingCircle(circle);
+function stopSharingCircles(planner=local) {
+  const shared=planner.circles.filter(circle=>circle.shared);
+  for (const circle of shared) stopSharingCircle(circle,planner);
   return shared.length>0;
 }
 function sanitizeForTeam() {
@@ -844,7 +837,7 @@ function catalogPreview(parsed) {
   const skipped=parsed.skipped.length?'<details class="book-details"><summary>'+esc(tr('{count} unrecognized rows',{count:parsed.skipped.length}))+'</summary><p>'+esc(parsed.skipped.join('、'))+'</p></details>':'';
   const row=c=>'<div class="payment"><strong>'+esc(c.name)+'</strong><span>'+esc([dateLabel(c.day) || tr('Date unconfirmed'),c.hall?zoneLabel(c.hall):'',c.booth].filter(Boolean).join(' · '))+'</span></div>';
   const rest=parsed.circles.slice(12);
-  modal(tr('Confirm favorites import'),form('catalog-confirm','<p class="form-note">'+tr('Found')+' '+parsed.circles.length+' '+tr('Circle count suffix with period')+'</p><p class="form-note">'+tr(csvMediaNote)+'</p>'+skipped+
+  modal(tr('Confirm favorites import'),form('catalog-confirm','<p class="form-note">'+tr('Found')+' '+parsed.circles.length+' '+tr('Circle count suffix with period')+'</p><p class="form-note">'+tr(csvMediaNote)+'</p>'+(localDemo?cleanupPreview():'')+skipped+
     (choose?'<fieldset class="catalog-colors"><legend>'+tr('Map favorite colors to priorities')+'</legend><p class="form-note">'+
       tr('Choose a priority for each favorite color.')+'</p>'+choose+
       check(tr('Override local priorities'),'overwrite-labels')+'<p class="form-note">'+tr('By default, priorities you set manually for this event are kept. Select this to update them using the colors you assigned above.')+'</p></fieldset>':'')+
@@ -1388,11 +1381,14 @@ async function downloadPersonalBackup() {
     downloadFile(archive,'comitomo-backup-'+new Date().toISOString().slice(0,10)+'.zip');
   } finally { backupExporting=false; }
 }
+function importsPersonalCircles(backup) {
+  return localDemo && Object.values(backup.editions).some(entry=>entry.local.circles.some(circle=>!isDemoCircle(circle)));
+}
 function previewBackup(backup) {
   const details=Object.entries(backup.editions).map(([event,{local:entry}])=>'<div class="payment"><strong>'+esc(event)+'</strong>'+
     '<span>'+esc(tr('{circles} circles · {products} items',{circles:entry.circles.length,
       products:entry.circles.reduce((n,circle)=>n+circle.products.length,0)}))+'</span></div>').join('');
-  modal(tr('Preview import'),form('backup-restore',details+'<p class="form-note">'+esc(tr('{count} local images',{count:backup.artwork.size}))+'</p>'+
+  modal(tr('Preview import'),form('backup-restore',details+(importsPersonalCircles(backup)?cleanupPreview(backup.editions):'')+'<p class="form-note">'+esc(tr('{count} local images',{count:backup.artwork.size}))+'</p>'+
     '<p class="form-note">'+tr('Import merges into your local data and keeps existing entries when there is a conflict. New entries stay on this device.')+'</p>'+
     '<p class="form-note">'+tr('The ZIP contains your local data. View cloud settlement in the group.')+'</p>',tr('Confirm import'))+
     '<div class="dialog-actions">'+button(tr('Back'),'backup-open')+'</div>',{backup});
@@ -1407,44 +1403,77 @@ async function restorePersonalBackup(backup) {
 async function applyPersonalBackup(backup,profile) {
   if (backupExporting) throw Error(tr('Wait for the ZIP export to finish before importing.'));
   await Promise.allSettled([syncPromise,refreshPromise]);
-  const changes=[];
-  await restoreBackupArtwork(profile,backup.artwork,()=>{
+  const {active,removed}=await savePlannerChanges(profile,{
+    incoming:backup.editions,files:backup.artwork,clearSamples:importsPersonalCircles(backup)
+  });
+  if (viewer?.id!==profile.id) return;
+  if (active) { ui.tab='circles'; ui.mode='prep'; }
+  dialog.close();
+  render();
+  flash([tr('ZIP backup restored.'),removed && tr(importCleanupDone)].filter(Boolean).join(' '));
+}
+
+// Stage every affected edition before committing the import and the demo opt-out together.
+async function savePlannerChanges(profile,{incoming={},files=new Map(),clearSamples=false,editActive}={}) {
+  const changes=[],deletions=new Set();
+  let active,removed=false;
+  function stage(key,previous,data) {
+    if (data!==previous) changes.push({key,previous,data});
+  }
+  if (clearSamples) stage(demoOptOutKey,localStorage.getItem(demoOptOutKey),'1');
+  for (const event of Object.keys(editions)) {
+    if (!clearSamples && !incoming[event] && !(editActive && event===EVENT)) continue;
+    const key=profileEditionKey(event,profile), previous=localStorage.getItem(key);
+    let next=previous===null?null:JSON.parse(previous);
+    if (event===EVENT && localDemo && !next) next=structuredClone(saved);
+    if (incoming[event]) next=mergeBackup(next,structuredClone(incoming[event]));
+    if (!next?.local) continue;
+    if (clearSamples && hasDemoData(next.local)) {
+      for (const [type,id] of removeDemoData(next.local,event)) deletions.add(type+':'+id);
+      stopSharingCircles(next.local);
+      next.memberId='';
+      removed=true;
+    }
+    if (event===EVENT) {
+      editActive?.(next);
+      active=next;
+    }
+    stage(key,previous,JSON.stringify(next));
+  }
+  const written=[];
+  const rollback=()=>{
+    for (const {key,previous,data} of written.slice().reverse()) {
+      if (localStorage.getItem(key)!==data) continue;
+      if (previous===null) localStorage.removeItem(key); else localStorage.setItem(key,previous);
+    }
+  };
+  await restoreBackupArtwork(profile,files,()=>{
     if (viewer?.id!==profile.id) throw Error(tr('Import the backup again from your current account.'));
-    const rollback=()=>{
-      for (const {key,previous,data} of changes.slice().reverse()) {
-        try {
-          if (localStorage.getItem(key)!==data) continue;
-          if (previous===null) localStorage.removeItem(key); else localStorage.setItem(key,previous);
-        } catch {}
-      }
-    };
+    if (changes.some(({key,previous})=>localStorage.getItem(key)!==previous)) throw Error(tr('Your list changed. Please try again.'));
     try {
-      for (const [event,incoming] of Object.entries(backup.editions)) {
-        const key=profileEditionKey(event,profile), previous=localStorage.getItem(key);
-        const current=previous===null?null:JSON.parse(previous);
-        const next=mergeBackup(current,incoming), data=JSON.stringify(next);
-        if (data===previous) continue;
-        localStorage.setItem(key,data);
-        changes.push({key,previous,data,event,next});
+      for (const change of changes) {
+        localStorage.setItem(change.key,change.data);
+        written.push(change);
       }
     } catch {
       rollback();
-      throw Error(tr('There is not enough browser storage to restore the backup.'));
+      throw Error(tr('Device storage is unavailable. Recent changes may be lost if you reload.'));
     }
     return rollback;
-  });
-  if (viewer?.id!==profile.id) return;
-  const active=changes.find(change=>change.event===EVENT);
-  if (active) {
-    saved=active.next;
+  },deletions);
+  if (viewer?.id===profile.id && active) {
+    saved=active;
     local=saved.local;
     ui.day=eventDays.includes(saved.day)?saved.day:ui.day;
-    ui.tab='circles';
-    ui.mode='prep';
+    if (clearSamples) {
+      snapshot=null;
+      memberId='';
+      ui.buyer='';
+      ui.partner='';
+      mapReturn=null;
+    }
   }
-  dialog.close();
-  render();
-  flash(tr('ZIP backup restored.'));
+  return {active,removed};
 }
 async function emailInviteForm() {
   const {invites,sending}=await request('email/invites',undefined,{using:''});
@@ -2984,12 +3013,27 @@ dialog.addEventListener('submit',async event=>{
       catalogPreview(parsed);
     } else if (type==='catalog-confirm') {
       const mapping=new Map(context.colors.map((color,i)=>[color,field('color'+i)]));
-      local.catalogColors={...local.catalogColors,...Object.fromEntries(mapping)};
       for (const c of context.circles) tidyCircleNames(c);
-      const changes=mergeCatalogCircles(local.circles,context.circles,mapping,fields.has('overwrite-labels'));
-      if (changes.days.length && !changes.days.includes(ui.day)) ui.day=changes.days[0];
+      const apply=planner=>{
+        planner.catalogColors={...planner.catalogColors,...Object.fromEntries(mapping)};
+        return mergeCatalogCircles(planner.circles,context.circles,mapping,fields.has('overwrite-labels'));
+      };
+      let changes,removed=false;
+      const nextDay=days=>days.length && !days.includes(ui.day)?days[0]:ui.day;
+      if (localDemo) {
+        const cleanup=await savePlannerChanges(viewer,{clearSamples:true,editActive:doc=>{
+          changes=apply(doc.local);
+          doc.day=nextDay(changes.days);
+        }});
+        removed=cleanup.removed;
+      } else {
+        changes=apply(local);
+        ui.day=nextDay(changes.days);
+      }
       ui.tab='circles';
-      finish(tr('Added {added}, updated {updated}, already registered {unchanged}.',changes));
+      const message=tr('Added {added}, updated {updated}, already registered {unchanged}.',changes);
+      if (localDemo) { dialog.close(); render(); flash(removed?message+' '+tr(importCleanupDone):message); }
+      else finish(message);
     } else if (type==='personal-booth') {
       const circle=local.circles.find(c=>c.id===context.cid && !c.shared);
       if (!circle || !needsPersonalPlacement(circle)) return;
