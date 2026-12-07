@@ -40,15 +40,16 @@ for (const filename of (await readdir(new URL('web/', root))).sort()) {
 }
 
 const [
-  gallery, venueIds, events, dayPlans, core, email, announcements, prompts, api, entry,
+  deployment, gallery, venueIds, events, dayPlans, core, email, announcements, prompts, api, entry,
 ] = await Promise.all([
-  'web/c108-samples.js', 'web/venue-ids.js', 'web/events.js', 'web/day-plans.js',
+  'web/deployment.js', 'web/c108-samples.js', 'web/venue-ids.js', 'web/events.js', 'web/day-plans.js',
   'web/core.js', 'worker/email-auth.js', 'worker/announcements.js',
   'worker/x-prompts.js', 'worker/api.js', 'worker/index.js',
 ].map(readSource));
 
 const imports = new Map(Array.from(api.matchAll(namedImport), ([, bindings, path]) => [path, bindings]));
 const bundle = [
+  withoutModuleSyntax(deployment),
   withoutModuleSyntax(gallery),
   withoutModuleSyntax(venueIds),
   withoutModuleSyntax(events),

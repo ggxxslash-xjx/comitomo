@@ -1,5 +1,6 @@
 // Exercise the personal planner and ZIP round trip using synthetic circles only.
 import assert from 'node:assert/strict';
+import {extraEntryTickets} from '../web/deployment.js';
 import {readFile} from 'node:fs/promises';
 const {webkit,chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const site='http://127.0.0.1:'+(process.env.COMIKE_PORT || 4173)+'/?event=C109&lang=ja';
@@ -53,7 +54,7 @@ for (const engine of [webkit,chromium]) {
     assert.equal(await dialog.locator('[name=ticket2]').inputValue(), '');
     const tickets = dialog.locator('[name=ticket2]');
     assert.deepEqual(await tickets.locator('option').evaluateAll(options => options.map(o => o.value)),
-      ['', 'early', 'am', 'pm']);
+      ['', ...Object.keys(extraEntryTickets), 'early', 'am', 'pm']);
     await tickets.selectOption('early');
     await submit('profile');
     const saved=p=>p.evaluate(()=>JSON.parse(localStorage.getItem('comike-together-v1')).local);

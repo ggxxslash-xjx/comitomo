@@ -1,3 +1,4 @@
+import {extraEntryTickets} from '../web/deployment.js';
 import {editionEnded} from '../web/events.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -89,7 +90,7 @@ test('prioritizes must-buy routes and suggests earlier tickets without replacing
 });
 
 test('unsupported tickets are undecided in group planning', () => {
-  assert.deepEqual(entryTickets, ['early', 'am', 'pm']);
+  assert.deepEqual(entryTickets, [...Object.keys(extraEntryTickets), 'early', 'am', 'pm']);
   assert.equal(entryTicket('unknown-type'), '');
   assert.deepEqual(activeEntryTickets({1:'unknown-type', 2:'am', 3:'pm'}), {2:'am', 3:'pm'});
   const shared = circle('priority', {priority:'must', shared:true, products:[product('book')]});

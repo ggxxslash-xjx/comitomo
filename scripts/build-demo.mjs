@@ -9,7 +9,7 @@ const assets = [
   'day-plans.js', 'events.js', 'locale.js', 'outings.js', 'profile-storage.js',
   'releases.js', 'screen-fit.js', 'style.css', 'support.js',
   'translations.js', 'venue-ids.js', 'venue-view.js', 'venue.js', 'zip.js',
-  'c108-samples.js', 'demo-group.js', 'provider-keys.js',
+  'demo-group.js', 'provider-keys.js',
   ...['c108', 'c109'].flatMap(event => [
     event + '-data.js', ...['east', 'east7', 'south', 'west'].map(region => event + '-' + region + '.svg'),
   ]),
@@ -28,6 +28,9 @@ await mkdir(output, { recursive: true });
 await Promise.all([
   ...assets.map(name => copyFile(new URL(name, source), new URL(name, output))),
   ...artwork.map(name=>copyFile(new URL('docs/images/'+name,root),new URL(name,output))),
+  // The public demo ships only fictional data, even from a customized checkout.
+  writeFile(new URL('c108-samples.js',output),'export const c108Samples = [];\nexport const c108Artwork = {};\n'),
+  writeFile(new URL('deployment.js',output),'export const extraEntryTickets = {};\n'),
   writeFile(new URL('sw.js',output),demoWorker),
   copyFile(new URL('LICENSE', root), new URL('LICENSE', output)),
   writeFile(new URL('index.html', output), demoIndex),

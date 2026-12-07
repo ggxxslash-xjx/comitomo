@@ -9,7 +9,7 @@ import {c108Samples,c108Artwork} from './c108-samples.js';
 import {dailyXMessages,clearXCreditAlert,hasCreditPause,xCreditNotice,updateArtworkAllowance,loadArtwork,clearArtwork,localArtwork,prepareArtwork,saveArtwork,backupArtwork,restoreBackupArtwork,catalogPage} from './artwork.js';
 import {floorDistance,floorView,locateBooth} from './venue.js';
 import {venuePanel} from './venue-view.js';
-import {HALLS,id,yen,integer,price,norm,titleKey,cleanName,xDisplayName,placementSource,handle,postUrl,hallName,boothName,parseCatalog,decodeCatalog,localItems,putProducts,buildBoard,makeRoute,ledger,settlement,person,plannedPurchases,productKey,purchaseTotals,sameCircle,sharedProduct,observedStock,stockLimit,routeRisk,purchaseTaskKey,sharedReceipts,circlePriorities,circlePriority,priorityRank,entryTickets,entryTicket,activeEntryTickets,sameCircleIdentity,inheritedEdition,inheritCircles,mergeCatalogCircles} from './core.js';
+import {HALLS,id,yen,integer,price,norm,titleKey,cleanName,xDisplayName,placementSource,handle,postUrl,hallName,boothName,parseCatalog,decodeCatalog,localItems,putProducts,buildBoard,makeRoute,ledger,settlement,person,plannedPurchases,productKey,purchaseTotals,sameCircle,sharedProduct,observedStock,stockLimit,routeRisk,purchaseTaskKey,sharedReceipts,circlePriorities,circlePriority,priorityRank,ticketTypes,entryTickets,entryTicket,activeEntryTickets,sameCircleIdentity,inheritedEdition,inheritCircles,mergeCatalogCircles} from './core.js';
 import {createOutings,outingNoticeText} from './outings.js';
 import {backupArtworkKeys,exportBackup,importBackup,mergeBackup} from './backup.js';
 import {downloadFile} from './day-export.js';
@@ -215,17 +215,16 @@ const limitNote=product=>product.limit?tr('Limit per person')+' '+product.limit+
 const stockLink=product=>product.stockSource?'<a class="stock-source" href="'+esc(product.stockSource)+'" target="_blank" rel="noopener noreferrer">'+tr('Original X post')+'</a>':'';
 const priorityLabels={must:'Must buy',want:'Requested',optional:'Optional purchase',hold:'On hold'};
 const priorityColors={must:'red',want:'blue',optional:'orange',hold:'gray'};
-const ticketLabels = {
-  early: 'Early entry',
-  am: 'Morning entry',
-  pm: 'Afternoon entry'
-};
+function ticketLabel(value) {
+  const ticket=ticketTypes[entryTicket(value)];
+  return ticket?.labels?.[locale] || tr(ticket?.label || 'Ticket undecided');
+}
 const priorityBadge=value=>{
   const priority=circlePriority(value);
   return pill(tr(priorityLabels[priority]),priorityColors[priority]);
 };
 const priorityOptions=value=>circlePriorities.map(label=>option(label,tr(priorityLabels[label]),value)).join('');
-const ticketOptions=value=>option('',tr('Ticket undecided'),value)+entryTickets.map(ticket=>option(ticket,tr(ticketLabels[ticket]),value)).join('');
+const ticketOptions=value=>option('',tr('Ticket undecided'),value)+entryTickets.map(ticket=>option(ticket,ticketLabel(ticket),value)).join('');
 const placementPending=circle=>!circle.day || !!circle.inheritedFrom && !(circle.hall && circle.booth);
 const taskInbox=()=>teamTasks().filter(task=>task.target===me());
 function flash(message) {
@@ -627,7 +626,7 @@ function updateList(limit,linkToRoute=false) {
 }
 function sides(board) {
   const names = board.people.filter(p=>p.activeDays.includes(ui.day));
-  return ('<aside class="stack"><section class="card side"><div class="side-head"><div><h2>'+tr('Booth and stock updates')+'</h2><p>'+tr('X posts and manual stock updates')+'</p></div>')+pill(localDemo?tr('Manual updates only'):ui.monitor && providerAvailable('x') && providerAvailable('ai') && token?tr('Monitoring'):tr('Waiting to sync'),ui.monitor && providerAvailable('x') && providerAvailable('ai') && token?'green':'gray')+'</div>'+updateList(2)+'<div class="rule"></div>'+button(tr('Manage X sync'),'monitor',{class:'wide',icon:'x'})+('</section><section class="card side"><div class="side-head"><div><h2>'+tr('Members attending this day')+'</h2><p>')+esc(snapshot?.team?.name || tr('On this device'))+'</p></div>'+pill(names.length+(' '+tr('members')),'blue')+'</div>'+names.map((p,i)=>'<div class="member-line">'+avatar(p.name,i)+'<div class="grow"><strong>'+esc(p.name)+'</strong><p>'+esc([p.starts[ui.day]?zoneLabel(p.starts[ui.day]):tr('No starting hall set'),p.tickets?.[ui.day]?tr(ticketLabels[p.tickets[ui.day]]):''].filter(Boolean).join(' · '))+'</p></div>'+(p.id===me()?pill(tr('You'),'gray'):'')+'</div>').join('')+'<div class="rule"></div>'+button(tr('Manage group'),'nav',{id:'team',class:'wide',icon:'team'})+'</section></aside>';
+  return ('<aside class="stack"><section class="card side"><div class="side-head"><div><h2>'+tr('Booth and stock updates')+'</h2><p>'+tr('X posts and manual stock updates')+'</p></div>')+pill(localDemo?tr('Manual updates only'):ui.monitor && providerAvailable('x') && providerAvailable('ai') && token?tr('Monitoring'):tr('Waiting to sync'),ui.monitor && providerAvailable('x') && providerAvailable('ai') && token?'green':'gray')+'</div>'+updateList(2)+'<div class="rule"></div>'+button(tr('Manage X sync'),'monitor',{class:'wide',icon:'x'})+('</section><section class="card side"><div class="side-head"><div><h2>'+tr('Members attending this day')+'</h2><p>')+esc(snapshot?.team?.name || tr('On this device'))+'</p></div>'+pill(names.length+(' '+tr('members')),'blue')+'</div>'+names.map((p,i)=>'<div class="member-line">'+avatar(p.name,i)+'<div class="grow"><strong>'+esc(p.name)+'</strong><p>'+esc([p.starts[ui.day]?zoneLabel(p.starts[ui.day]):tr('No starting hall set'),p.tickets?.[ui.day]?ticketLabel(p.tickets[ui.day]):''].filter(Boolean).join(' · '))+'</p></div>'+(p.id===me()?pill(tr('You'),'gray'):'')+'</div>').join('')+'<div class="rule"></div>'+button(tr('Manage group'),'nav',{id:'team',class:'wide',icon:'team'})+'</section></aside>';
 }
 const archiveSample = circle => EVENT==='C108' && c108Samples.find(sample=>sameCircle(circle,sample));
 const circleArtist=circle=>circle?.artist || ((EVENT==='C108' || inheritedEdition(circle)==='C108') && c108Samples.find(sample=>sameCircleIdentity(sample,circle))?.artist) || '';
@@ -1186,7 +1185,7 @@ function dayWorkspace(content) {
   }).join('');
   return '<fieldset class="day-workspace" data-band="'+ui.day+'"><legend><span class="days" role="group" aria-label="'+tr('Choose a date')+'">'+dates+'</span></legend>'+
     '<div id="active-day-content" role="region" aria-labelledby="day-tag-'+ui.day+'"><div class="day-context"><p>'+tr(ui.tab==='circles' && ui.allCircles?'The circle list covers every day of this event. Other sections show the selected day.':'This frame shows the selected day’s plans.')+'</p>'+
-    '<div class="date-ticket">'+mini(tr('Entry ticket')+' · '+tr(ticketLabels[entryTicket(local.tickets?.[ui.day])] || 'Ticket undecided'),'profile','tickets')+'</div></div>'+content+'</div></fieldset>';
+    '<div class="date-ticket">'+mini(tr('Entry ticket')+' · '+ticketLabel(local.tickets?.[ui.day]),'profile','tickets')+'</div></div>'+content+'</div></fieldset>';
 }
 const authReturn=()=>editionPath(EVENT)+(showArchive?'&archive=1':'')+(location.hash.match(/^#(?:invite=[a-f0-9]{64}|team|(?:support|task|stock|meeting)=[123])$/)?.[0] || '');
 const signInPath=(returnTo=authReturn())=>'/signin-with-chatgpt?return_to='+encodeURIComponent(returnTo);

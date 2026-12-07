@@ -1,3 +1,4 @@
+import {extraEntryTickets} from './deployment.js';
 import {venueId} from './venue-ids.js';
 import {t} from './locale.js';
 import {defaultEdition,editions} from './events.js';
@@ -52,14 +53,15 @@ export function sameCircle(a,b) {
 export const circlePriorities=['must','want','optional','hold'];
 export const circlePriority=value=>circlePriorities.includes(value)?value:value==='high'?'must':'want';
 export const priorityRank=value=>circlePriorities.indexOf(circlePriority(value));
-const ticketRanks = {
-  early: 1,
-  am: 2,
-  pm: 4
+export const ticketTypes = {
+  ...extraEntryTickets,
+  early: {rank:1, label:'Early entry'},
+  am: {rank:2, label:'Morning entry'},
+  pm: {rank:4, label:'Afternoon entry'}
 };
-export const entryTickets = Object.keys(ticketRanks);
+export const entryTickets = Object.keys(ticketTypes);
 export const entryTicket = value => entryTickets.includes(value) ? value : '';
-const ticketRank = value => ticketRanks[entryTicket(value)] ?? 3;
+const ticketRank = value => ticketTypes[entryTicket(value)]?.rank ?? 3;
 
 export function activeEntryTickets(tickets) {
   return Object.fromEntries(Object.entries(tickets || {}).filter(
