@@ -53,7 +53,7 @@ try {
 
       await page.goto(site+'?lang=en#invite='+'a'.repeat(64));
       assert.match(await page.locator('.demo-notice').innerText(), /X_BEARER_TOKEN.*OPENAI_API_KEY.*self-hosted server/s);
-      assert.equal(await action('x-discover').isDisabled(), true);
+      assert.equal(await action('x-discover').isEnabled(), true);
       assert.equal(await action('batch-open').isDisabled(), true);
       assert.equal(await modal.count(), 0);
       await action('provider-settings').click();
@@ -326,6 +326,28 @@ try {
       await page.waitForURL(site+'?event=C108&lang=en');
       assert.equal(await action('demo-clear').count(),0);
       assert.equal(await rows.count(),0);
+      await action('demo-circles').click();
+      const xImport=page.locator('#app [data-action=x-discover]');
+      await xImport.click();
+      await modal.locator('[name=account]').fill('https://example.org/invalid');
+      await submit('x-discover');
+      assert.match(await modal.locator('.form-error').innerText(),/valid X handle/);
+      await modal.locator('[name=account]').fill('https://x.com/fixture_x_demo/status/12345678901');
+      await submit('x-discover');
+      assert.match(await modal.innerText(),/will remove the C108 and C109 demo data/);
+      await modal.locator('[data-action=close]').click();
+      assert.equal(await action('demo-clear').count(),1);
+      await xImport.click();
+      await modal.locator('[name=source]').fill('https://x.com/fixture_x_demo/status/12345678901');
+      await submit('x-discover');
+      await submit('x-discover-confirm');
+      await modal.waitFor({state:'hidden'});
+      assert.match(await page.locator('#toast').innerText(),/Demo data removed/);
+      await page.reload();
+      assert.equal(await action('demo-clear').count(),0);
+      assert.equal(await rows.count(),1);
+      assert.match(await rows.innerText(),/@fixture_x_demo/);
+      assert.equal((await saved()).circles.length,2);
       assert.deepEqual(errors, []);
       assert.deepEqual(outsideDemo, []);
       const requestedAssets = unexpected.filter(path => path !== '/favicon.ico');

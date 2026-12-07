@@ -19,6 +19,17 @@ for (const engine of [webkit,chromium]) {
       await r.fulfill({status,json:response});
     });
     await page.goto(origin+'/?event=C109&lang=en');
+    // Self-hosted planners can contain samples restored from a public-demo backup.
+    await page.evaluate(async()=>{
+      const {demoGroup}=await import('./demo-group.js');
+      for (const edition of ['C108','C109']) {
+        const {circles,claims}=demoGroup(edition);
+        const local={name:'QA',circles,claims,checks:{},starts:{},tickets:{},activeDays:[1,2],
+          visited:{},currentSpot:{},notices:[],completed:[],shortfalls:[]};
+        localStorage.setItem('comike-together-v1'+(edition==='C108'?':C108':''),JSON.stringify({local,token:''}));
+      }
+    });
+    await page.reload();
     const preview=page.locator('form[data-form=x-discover-confirm]');
     const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('comike-together-v1')).local.circles);
     async function search(account) {
@@ -32,10 +43,19 @@ for (const engine of [webkit,chromium]) {
       await preview.locator('[type=submit]').click();
       await preview.waitFor({state:'hidden'});
     }
+    status=429; response={error:'X is temporarily rate limiting requests.'};
+    await search('@qa_cancelled');
+    assert.match(await preview.innerText(),/could not be completed/);
+    assert.match(await preview.innerText(),/will remove the C108 and C109 demo data/);
+    await page.locator('dialog[open] [data-action=close]').click();
+    assert.equal((await saved()).length,36);
+    status=200; response={status:'missing'};
     await search('@fixture_profile');
     assert.match(await preview.locator('.placement-result').innerText(),/No X announcement/);
     assert.equal(await preview.locator('[name=day]').inputValue(),'0');
     await confirm();
+    assert.match(await page.locator('#toast').innerText(),/Demo data removed/);
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('comike-together-v1:C108')).local.circles.length),0);
     const frame=page.locator('.day-workspace');
     const rows=frame.locator('#active-day-content #rows');
     async function checkListPosition(allDays) {
@@ -103,7 +123,7 @@ for (const engine of [webkit,chromium]) {
     assert.match(await preview.locator('.placement-result').innerText(),/Offline/);
     await confirm();
     assert.equal((await saved()).filter(c=>!c.day).length,3);
-    assert.deepEqual(requests.map(r=>r.account),['fixture_profile','fixture_profile','fixture_profile','qa_ambiguous','qa_rate_limit']);
+    assert.deepEqual(requests.map(r=>r.account),['qa_cancelled','fixture_profile','fixture_profile','fixture_profile','qa_ambiguous','qa_rate_limit']);
     assert.ok(requests.every(r=>JSON.stringify(r)===JSON.stringify({event:'C109',account:r.account,allowDayOnly:true})));
     assert.deepEqual(teamWrites,[]);
     await page.context().setOffline(false);

@@ -27,7 +27,7 @@ const demoTitle = 'Local demo';
 const demoHelp = 'Try circle lists, manual purchases, routes and ZIP backups on this device.';
 const demoApiHelp = 'X search, GPT menu analysis and item crops, and live stock updates are unavailable here. To use them, deploy your own server and configure X_BEARER_TOKEN and OPENAI_API_KEY.';
 const demoGroupHelp = 'Group sharing and sync require a self-hosted server.';
-const demoOnlineActions = new Set(['x-discover','batch-open','batch-recover','refresh-menu','media-retry','media-online','monitor','personal-booth','public-cover','create','join','resume-team','sync','support-create','support-report']);
+const demoOnlineActions = new Set(['batch-open','batch-recover','refresh-menu','media-retry','media-online','monitor','personal-booth','public-cover','create','join','resume-team','sync','support-create','support-report']);
 const sampleGroupLabel = 'Explore a four-member sample group with 36 fictional circles, selected items and purchases. Changes stay on this device.';
 function enterDemoGroup() {
   const sample=demoGroup(EVENT);
@@ -41,12 +41,14 @@ function enterDemoGroup() {
 const demoOptOutKey='comitomo:demo-opt-out:'+appBase;
 const importCleanupNotice='Importing your circles will remove the C108 and C109 demo data from this browser. Your personal data will be kept.';
 const importCleanupDone='Demo data removed. Your personal data was kept.';
-function cleanupPreview(incoming={}) {
-  const hasSamples=Object.keys(editions).some(event=>{
+function containsDemoData(incoming={}) {
+  return Object.keys(editions).some(event=>{
     const planner=event===EVENT?local:read(profileEditionKey(event,viewer))?.local;
     return (planner && hasDemoData(planner)) || incoming[event]?.local.circles.some(isDemoCircle);
   });
-  return hasSamples?'<p class="form-note">'+esc(tr(importCleanupNotice))+'</p>':'';
+}
+function cleanupPreview(incoming={}) {
+  return containsDemoData(incoming)?'<p class="form-note">'+esc(tr(importCleanupNotice))+'</p>':'';
 }
 async function clearDemo() {
   await savePlannerChanges(viewer,{clearSamples:true});
@@ -96,7 +98,7 @@ function carryFromPrevious(destination) {
   const prior=read(priorKey)?.local;
   if (!prior?.circles?.length) return {changed:false,shared:false};
   const shared=new Map(destination.circles.filter(c=>c.shared).map(c=>[c.id,circlePriority(c.priority)]));
-  const changed=inheritCircles(destination,prior,priorEdition);
+  const changed=inheritCircles(destination,{circles:prior.circles.filter(circle=>!isDemoCircle(circle))},priorEdition);
   return {changed,shared:changed && destination.circles.some(c=>shared.has(c.id) && shared.get(c.id)!==circlePriority(c.priority))};
 }
 let localKey='', priorKey='', snapshotKey='';
@@ -837,7 +839,7 @@ function catalogPreview(parsed) {
   const skipped=parsed.skipped.length?'<details class="book-details"><summary>'+esc(tr('{count} unrecognized rows',{count:parsed.skipped.length}))+'</summary><p>'+esc(parsed.skipped.join('、'))+'</p></details>':'';
   const row=c=>'<div class="payment"><strong>'+esc(c.name)+'</strong><span>'+esc([dateLabel(c.day) || tr('Date unconfirmed'),c.hall?zoneLabel(c.hall):'',c.booth].filter(Boolean).join(' · '))+'</span></div>';
   const rest=parsed.circles.slice(12);
-  modal(tr('Confirm favorites import'),form('catalog-confirm','<p class="form-note">'+tr('Found')+' '+parsed.circles.length+' '+tr('Circle count suffix with period')+'</p><p class="form-note">'+tr(csvMediaNote)+'</p>'+(localDemo?cleanupPreview():'')+skipped+
+  modal(tr('Confirm favorites import'),form('catalog-confirm','<p class="form-note">'+tr('Found')+' '+parsed.circles.length+' '+tr('Circle count suffix with period')+'</p><p class="form-note">'+tr(csvMediaNote)+'</p>'+cleanupPreview()+skipped+
     (choose?'<fieldset class="catalog-colors"><legend>'+tr('Map favorite colors to priorities')+'</legend><p class="form-note">'+
       tr('Choose a priority for each favorite color.')+'</p>'+choose+
       check(tr('Override local priorities'),'overwrite-labels')+'<p class="form-note">'+tr('By default, priorities you set manually for this event are kept. Select this to update them using the colors you assigned above.')+'</p></fieldset>':'')+
@@ -1382,7 +1384,7 @@ async function downloadPersonalBackup() {
   } finally { backupExporting=false; }
 }
 function importsPersonalCircles(backup) {
-  return localDemo && Object.values(backup.editions).some(entry=>entry.local.circles.some(circle=>!isDemoCircle(circle)));
+  return (localDemo || containsDemoData(backup.editions)) && Object.values(backup.editions).some(entry=>entry.local.circles.some(circle=>!isDemoCircle(circle)));
 }
 function previewBackup(backup) {
   const details=Object.entries(backup.editions).map(([event,{local:entry}])=>'<div class="payment"><strong>'+esc(event)+'</strong>'+
@@ -1420,18 +1422,17 @@ async function savePlannerChanges(profile,{incoming={},files=new Map(),clearSamp
   function stage(key,previous,data) {
     if (data!==previous) changes.push({key,previous,data});
   }
-  if (clearSamples) stage(demoOptOutKey,localStorage.getItem(demoOptOutKey),'1');
+  if (localDemo && clearSamples) stage(demoOptOutKey,localStorage.getItem(demoOptOutKey),'1');
   for (const event of Object.keys(editions)) {
     if (!clearSamples && !incoming[event] && !(editActive && event===EVENT)) continue;
     const key=profileEditionKey(event,profile), previous=localStorage.getItem(key);
     let next=previous===null?null:JSON.parse(previous);
-    if (event===EVENT && localDemo && !next) next=structuredClone(saved);
+    if (event===EVENT && (localDemo || editActive) && !next) next=structuredClone(saved);
     if (incoming[event]) next=mergeBackup(next,structuredClone(incoming[event]));
     if (!next?.local) continue;
     if (clearSamples && hasDemoData(next.local)) {
       for (const [type,id] of removeDemoData(next.local,event)) deletions.add(type+':'+id);
-      stopSharingCircles(next.local);
-      next.memberId='';
+      if (localDemo) { stopSharingCircles(next.local); next.memberId=''; }
       removed=true;
     }
     if (event===EVENT) {
@@ -1465,7 +1466,7 @@ async function savePlannerChanges(profile,{incoming={},files=new Map(),clearSamp
     saved=active;
     local=saved.local;
     ui.day=eventDays.includes(saved.day)?saved.day:ui.day;
-    if (clearSamples) {
+    if (localDemo && clearSamples) {
       snapshot=null;
       memberId='';
       ui.buyer='';
@@ -1923,25 +1924,26 @@ function circleMediaForm(circle,onlinePreview=false) {
     form('circle-media','<div class="artwork-editor">'+cover(circle,true)+'<div class="grow">'+imageFile(tr('Circle cover · On this device'),'cover')+officialCatalogLink(circle)+'</div></div>'+
       preview+(postUrl(circle.latestMenuSource || circle.menuSource)?'<a class="artwork-source" href="'+esc(postUrl(circle.latestMenuSource || circle.menuSource))+'" target="_blank" rel="noopener noreferrer">'+tr('Original X post')+' ↗</a>':'')+imageFile(tr(fullMenuLabel),'menu'),tr('Save on this device')),{cid:circle.id});
 }
+const demoXHint='Paste an X handle, profile URL or post link to save the circle on this device. In the public demo, enter the day and booth yourself.';
 function xDiscoveryForm(circle,account='') {
-  const search=viewer.paid!==false;
+  const search=!localDemo && viewer.paid!==false;
   if (!search && circle) return flash(tr('Live X and AI access is not enabled for this beta account.'));
-  const hint=tr(search?'Find a public X account’s merchandise menu for the selected event. The imported circle and items are saved on this device.':'Live X and AI access is not enabled for this beta account.');
+  const hint=tr(localDemo?demoXHint:search?'Find a public X account’s merchandise menu for the selected event. The imported circle and items are saved on this device.':'Live X and AI access is not enabled for this beta account.');
   modal(tr(circle?'Find the menu on X':'Add from X'),form('x-discover',
     '<p class="form-note">'+esc(EVENT+' · '+hint)+'</p>'+
     (circle && search?select(tr('Look for'),'asset',option('menu',tr(fullMenuLabel),'menu')+option('cover',tr('Circle cover'),'menu')):'')+
     (search?'<p class="form-note">'+tr('The site queries X using this event and public account or post. OpenAI processes the artist’s public content when menu analysis is needed. Group members cannot see your search. Your private favorites and purchases stay on this device.')+'</p>':'')+
     input(tr('Circle\'s X account'),'account',circle?.x||account?'@'+(circle?.x || account):'','maxlength="110" autocomplete="off" autocapitalize="none" spellcheck="false" '+(circle?.x?'readonly':'placeholder="@artist"'))+
-    (search?input(tr('X post link (optional)'),'source','','type="url" maxlength="240" placeholder="https://x.com/…/status/…"'):''),tr(circle?'Find on X':'Add from X')),{cid:circle?.id});
+    (search || localDemo?input(tr('X post link (optional)'),'source','','type="url" maxlength="240" placeholder="https://x.com/…/status/…"'):''),tr(circle?'Find on X':'Add from X')),{cid:circle?.id});
 }
 function discoveryPreview(account,result,circle,placementMessage='') {
   const profile=result.circle;
-  const source=postUrl(result.source);
+  const source=postUrl(result.source || result.pendingSource);
   const needsLocation=!circle || placementPending(circle);
   const day=profile.day || circle?.day || 0;
-  const note=result.items.length?tr('Check the items, event day, and booth. After saving, pick items and set quantities in prep mode.'):result.accountOnly?tr(autoMediaNote):tr('No items were found. Save the account to search again later or paste a link to the original post.');
+  const note=localDemo?'':result.items.length?tr('Check the items, event day, and booth. After saving, pick items and set quantities in prep mode.'):result.accountOnly?tr(autoMediaNote):tr('No items were found. Save the account to search again later or paste a link to the original post.');
   modal(tr('Review X import'),form('x-discover-confirm',
-    (placementMessage?'<p class="form-note placement-result" role="status">'+esc(placementMessage)+(result.placementSource?' · <a href="'+esc(result.placementSource)+'" target="_blank" rel="noopener noreferrer">'+tr(postUrl(result.placementSource)?'Original X post':'View X profile')+'</a>':'')+'</p>':'')+'<p class="form-note">'+esc(note)+'</p>'+
+    (placementMessage?'<p class="form-note placement-result" role="status">'+esc(placementMessage)+(result.placementSource?' · <a href="'+esc(result.placementSource)+'" target="_blank" rel="noopener noreferrer">'+tr(postUrl(result.placementSource)?'Original X post':'View X profile')+'</a>':'')+'</p>':'')+(note?'<p class="form-note">'+esc(note)+'</p>':'')+cleanupPreview()+
     (result.menuArt && !result.items.some(p=>p.adult)?'<div class="menu-sheet">'+productArtwork({name:tr(fullMenuLabel),art:result.menuArt},'',true,false,true)+'</div>':'')+
     (profile.cover?productArtwork({name:profile.name,art:profile.cover},'',true,false,true):'')+
     (circle?'':input(tr('Circle name'),'name',profile.name,'required maxlength="160"'))+
@@ -1952,6 +1954,42 @@ function discoveryPreview(account,result,circle,placementMessage='') {
     analysisNote(result)+
     result.items.map(p=>'<div class="payment x-preview-item">'+(p.adult?pill(tr('Marked 18+ in original'),'gray'):productArtwork(p,'',!!artworkCrop(p.art),false))+'<div class="grow"><strong>'+esc(p.name)+'</strong><p>'+esc([p.kind==='set'?tr('Set'):tr('Single'),p.price==null?tr('Price to confirm'):yen(p.price)].join(' · '))+'</p></div></div>').join(''),tr('Save on this device'))+
     '<div class="dialog-actions">'+button(tr('Back to search'),'x-discover',{id:circle?.id})+'</div>',{cid:circle?.id,account,result});
+}
+function mergeDiscoveredCircle(planner,draft,{cid,account,result}) {
+  const matches=planner.circles.filter(candidate=>sameCircleIdentity(candidate,draft));
+  let circle=planner.circles.find(candidate=>candidate.id===cid) ||
+    matches.find(candidate=>sameCircle({...candidate,x:handle(candidate.x)},draft)) ||
+    matches.find(candidate=>!candidate.day);
+  if (!circle && !draft.day && matches.length) {
+    if (matches.length>1) throw Error(tr('This account has multiple entries for this edition. Select a day.'));
+    [circle]=matches;
+  }
+  const existing=!!circle;
+  if (!circle) {
+    circle={...draft,id:id(),products:[],shared:false,priority:'want',memo:'',catalog:''};
+    planner.circles.push(circle);
+  } else if (!circle.shared) {
+    circle.x ||= draft.x;
+    if (placementPending(circle)) {
+      if (draft.day) circle.day=draft.day;
+      if (draft.hall) circle.hall=draft.hall;
+      if (draft.booth) circle.booth=draft.booth;
+    } else {
+      if (!circle.hall || draft.hall.startsWith(circle.hall) && (!circle.booth || circle.booth===draft.booth)) circle.hall=draft.hall || circle.hall;
+      circle.booth ||= draft.booth;
+    }
+  }
+  const items=result.items.filter(item=>!circle.products.some(p=>sharedProduct(circle,p) && productKey(p)===productKey(item)));
+  putProducts(circle,items,result.source,false);
+  if (result.menuArt && !localArtwork('menu',circle.id)) { circle.menuArt=result.menuArt; circle.menuSource=postUrl(result.source); }
+  if (result.menuArt && result.items.length) { circle.menuAnalyzedPost=postUrl(result.source); circle.analysisPending=result.items.some(p=>!p.adult && !artworkCrop(p.art)); }
+  if (result.pendingSource) { circle.pendingArtworkPost=result.pendingSource; delete circle.mediaNextAt; }
+  if (result.circle.artist && (!circle.artist || circle.artist==='@'+account)) circle.artist=xDisplayName(result.circle.artist,EVENT).artist;
+  tidyCircleNames(circle);
+  if (result.circle.cover) circle.personalCover=result.circle.cover;
+  if (!circle.shared && result.placementSource && circle.day===result.placement.day &&
+      (!result.placement.booth || (circle.booth===result.placement.booth && circle.hall===result.placement.hall))) circle.boothSource=result.placementSource;
+  return {circle,existing};
 }
 async function readPublicPhoto(url) {
   if (localDemo && !url.startsWith('blob:')) throw Error(tr(demoApiHelp));
@@ -3020,7 +3058,8 @@ dialog.addEventListener('submit',async event=>{
       };
       let changes,removed=false;
       const nextDay=days=>days.length && !days.includes(ui.day)?days[0]:ui.day;
-      if (localDemo) {
+      const clearSamples=localDemo || containsDemoData();
+      if (clearSamples) {
         const cleanup=await savePlannerChanges(viewer,{clearSamples:true,editActive:doc=>{
           changes=apply(doc.local);
           doc.day=nextDay(changes.days);
@@ -3032,7 +3071,7 @@ dialog.addEventListener('submit',async event=>{
       }
       ui.tab='circles';
       const message=tr('Added {added}, updated {updated}, already registered {unchanged}.',changes);
-      if (localDemo) { dialog.close(); render(); flash(removed?message+' '+tr(importCleanupDone):message); }
+      if (clearSamples) { dialog.close(); render(); flash(removed?message+' '+tr(importCleanupDone):message); }
       else finish(message);
     } else if (type==='personal-booth') {
       const circle=local.circles.find(c=>c.id===context.cid && !c.shared);
@@ -3068,13 +3107,16 @@ dialog.addEventListener('submit',async event=>{
       if (!circle.shared) circle.x ||= context.account;
       finish(tr('Saved on this device.'));
     } else if (type==='x-discover') {
-      const source=postUrl(field('source'));
-      const postAccount=field('source').match(/^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/(\w{1,15})\/status\//i)?.[1];
-      const account=handle(field('account') || (source && postAccount));
+      const inputAccount=field('account');
+      const accountIsPost=!!postUrl(inputAccount);
+      const inputPost=field('source') || (accountIsPost?inputAccount:'');
+      const source=postUrl(inputPost);
+      const postAccount=inputPost.match(/^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/(\w{1,15})\/status\//i)?.[1];
+      const account=handle(inputAccount && !accountIsPost?inputAccount:source && postAccount);
       if (!account) throw Error(tr('Enter a valid X handle or profile URL.'));
       if (field('source') && !source) throw Error(tr('Enter a valid X post URL.'));
       const circle=local.circles.find(c=>c.id===context.cid);
-      const lookup=viewer.paid!==false;
+      const lookup=!localDemo && viewer.paid!==false;
       if (lookup && circle && !navigator.onLine) throw Error(tr('Connect to search X, or save the account first.'));
       if (lookup && field('asset')==='cover' && circle) {
         const result=await requestPublic('public-catalog/find-cover',{account,event:EVENT,...(source?{source}:{})},{using:''});
@@ -3087,7 +3129,8 @@ dialog.addEventListener('submit',async event=>{
         const result=known?{circle:known,source:known.source,menuArt:{url:known.products[0].art.url},items:known.products,cached:true}:
           {circle:{name:'@'+account},items:[],accountOnly:true,pendingSource:source};
         let message;
-        if (!lookup) message=tr('Live X and AI access is not enabled for this beta account.');
+        if (localDemo) message=tr('Date unconfirmed');
+        else if (!lookup) message=tr('Live X and AI access is not enabled for this beta account.');
         else if (!navigator.onLine) message=tr('Offline');
         else {
           try {
@@ -3110,51 +3153,30 @@ dialog.addEventListener('submit',async event=>{
       if (currentModal===context) discoveryPreview(account,result,circle || local.circles.find(c=>placementPending(c) && c.x===account));
     } else if (type==='x-discover-confirm') {
       const {account,result}=context;
-      const draft={name:cleanName(field('name')),x:account,day:value('day',DAYS.length),hall:hallName(field('hall')),booth:boothName(field('booth'))};
+      const draft={name:cleanName(field('name') || result.circle.name || '@'+account),x:account,day:value('day',DAYS.length),hall:hallName(field('hall')),booth:boothName(field('booth'))};
       if (field('booth') && !draft.booth) throw Error(tr('Enter a booth number such as ア-14a or け07b.'));
-      const matches=local.circles.filter(candidate=>sameCircleIdentity(candidate,draft));
-      let circle=local.circles.find(candidate=>candidate.id===context.cid) ||
-        matches.find(candidate=>sameCircle({...candidate,x:handle(candidate.x)},draft)) ||
-        matches.find(candidate=>!candidate.day);
-      if (!circle && !draft.day && matches.length) {
-        if (matches.length>1) throw Error(tr('This account has multiple entries for this edition. Select a day.'));
-        [circle]=matches;
-      }
-      const existing=!!circle;
-      if (!circle) {
-        circle={...draft,id:id(),products:[],shared:false,priority:'want',memo:'',catalog:''};
-        local.circles.push(circle);
-      } else if (!circle.shared) {
-        circle.x ||= draft.x;
-        if (placementPending(circle)) {
-          if (draft.day) circle.day=draft.day;
-          if (draft.hall) circle.hall=draft.hall;
-          if (draft.booth) circle.booth=draft.booth;
-        } else {
-          if (!circle.hall || draft.hall.startsWith(circle.hall) && (!circle.booth || circle.booth===draft.booth)) circle.hall=draft.hall || circle.hall;
-          circle.booth ||= draft.booth;
-        }
-      }
-      const items=result.items.filter(item=>!circle.products.some(p=>sharedProduct(circle,p) && productKey(p)===productKey(item)));
-      putProducts(circle,items,result.source,false);
+      const clearSamples=localDemo || containsDemoData();
+      let imported,removed=false;
+      if (clearSamples) {
+        const cleanup=await savePlannerChanges(viewer,{clearSamples:true,editActive:doc=>{
+          imported=mergeDiscoveredCircle(doc.local,draft,context);
+          doc.day=imported.circle.day || ui.day;
+          doc.allCircles=!imported.circle.day;
+        }});
+        removed=cleanup.removed;
+      } else imported=mergeDiscoveredCircle(local,draft,context);
+      const {circle,existing}=imported;
       if (circle.day) ui.day=circle.day;
       ui.tab='circles'; ui.mode='prep'; ui.allCircles=!circle.day; ui.q=''; ui.visibility='all'; ui.stock='all'; ui.priority='all';
-      if (result.menuArt && !localArtwork('menu',circle.id)) { circle.menuArt=result.menuArt; circle.menuSource=postUrl(result.source); }
-      if (result.menuArt && result.items.length) { circle.menuAnalyzedPost=postUrl(result.source); circle.analysisPending=result.items.some(p=>!p.adult && !artworkCrop(p.art)); }
-      if (result.pendingSource) { circle.pendingArtworkPost=result.pendingSource; delete circle.mediaNextAt; }
-      if (result.circle.artist && (!circle.artist || circle.artist==='@'+account)) circle.artist=xDisplayName(result.circle.artist,EVENT).artist;
-      tidyCircleNames(circle);
-      if (result.circle.cover) circle.personalCover=result.circle.cover;
-      if (!circle.shared && result.placementSource && circle.day===result.placement.day &&
-          (!result.placement.booth || (circle.booth===result.placement.booth && circle.hall===result.placement.hall))) circle.boothSource=result.placementSource;
       dialog.close();
-      if (modify(false)) {
-        const pending=!circle.day;
-        const row=root.querySelector('#rows [data-action="circle-open"][data-id="'+CSS.escape(circle.id)+'"]');
-        row?.focus({preventScroll:true});
-        row?.scrollIntoView({block:'center'});
-        flash([circle.name,tr(existing?'Already in this edition’s list.':'Circle saved.'),pending?tr('Confirm this edition'):dateLabel(circle.day)].join(' · '));
-      }
+      if (clearSamples) { render(); scheduleArtwork(); }
+      else if (!modify(false)) return;
+
+      const pending=!circle.day;
+      const row=root.querySelector('#rows [data-action="circle-open"][data-id="'+CSS.escape(circle.id)+'"]');
+      row?.focus({preventScroll:true});
+      row?.scrollIntoView({block:'center'});
+      flash([circle.name,tr(existing?'Already in this edition’s list.':'Circle saved.'),pending?tr('Confirm this edition'):dateLabel(circle.day),removed && tr(importCleanupDone)].filter(Boolean).join(' · '));
 
     } else if (type==='x-import') {
       const c=local.circles.find(c=>c.id===context.cid);
