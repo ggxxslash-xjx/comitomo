@@ -348,6 +348,7 @@ body:has(.map-return) .toast{bottom:calc(72px + env(safe-area-inset-bottom))}
 .detail-cover img,.detail-cover .artwork-frame>svg{height:auto;max-height:36svh}
 #cover-preview{width: min(960px,calc(100% - 20px))}
 .cover-canvas{padding:8px;background:#f7f5f2}
+.cover-canvas>.demo-art{width:min(100%,calc(100dvh - 130px));margin-inline:auto;aspect-ratio:1}
 .cover-canvas>img,.cover-canvas>svg{display:block;width:100%;height:auto;max-height:calc(100dvh - 130px);object-fit:contain}
 .artwork-frame{display:inline-grid;place-items:center;flex:none;width:54px;height:52px;border:1px solid #e3deec;border-radius:8px;overflow:hidden;background:#faf8fb}
 .artwork-frame img,.artwork-frame svg{display:block;width:100%;height:100%;object-fit:contain}
@@ -493,10 +494,22 @@ html:not([lang=zh-CN]) .mode-btn{padding-inline:7px;font-size:.76rem}
 .outing-meta + .outing-meta, .outing-status:not(:empty) { margin-top: 7px; }
 .outing-meta > span { max-width: 100%; }
 .outing-link { font-size: .84rem; text-underline-offset: .15em; }
-.outing-sheet { padding: 16px; margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; background: #fffaf1; }
+.outing-sheet { padding: 16px; margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; background: #f5f7f7; }
 .outing-floor { display: block; width: 100%; height: auto; margin: .5em 0; }
 .outing-sheet ul, #printed-day-plan ul { padding-inline-start: 1.35em; }
 .outing-sheet li, #printed-day-plan li { margin: .2em 0; overflow-wrap: anywhere; }
+.outing-sheet section { margin-block-start:1.1rem; }
+.outing-sheet h2, #printed-day-plan h2 { color:#264e70; }
+.sheet-card { margin:.55em 0; padding:.65em .8em; border:1px solid #cdd8de; border-radius:10px; background:white; color:#172b41; }
+.sheet-card header, .sheet-item { display:flex; align-items:center; gap:.65em; }
+.sheet-card header > div, .sheet-item > div { min-width:0; flex:1; overflow-wrap:anywhere; }
+.sheet-card h3 { font-size:1em; line-height:1.35; }
+.sheet-card small { display:block; color:#525f71; font-size:.79em; line-height:1.4; }
+.sheet-index { display:inline-block; margin-inline-end:.4em; padding:0 .4em; border:1px solid #a4bacb; border-radius:.35em; color:#264e70; font-variant-numeric:tabular-nums; }
+.sheet-cover, .sheet-thumb { flex:none; object-fit:contain; width:2.9em; height:2.9em; border-radius:4px; }
+.sheet-thumb { width:2.25em; height:2.25em; }
+.sheet-item { margin-top:.45em; padding-top:.45em; border-top:1px solid #dce2e7; font-size:.93em; }
+.sheet-item strong { flex:none; color:#25476a; font-variant-numeric:tabular-nums; }
 .meeting-pin circle { fill: #d45425; stroke: #fff; stroke-width: 2.5; }
 .meeting-pin text { fill: #fff; font-size: 8px; text-anchor: middle; }
 #printed-day-plan { display: none; }
@@ -505,7 +518,8 @@ html:not([lang=zh-CN]) .mode-btn{padding-inline:7px;font-size:.76rem}
   html, body { overflow: visible !important; background: white !important; }
   #printed-day-plan { display:block; color:#181515; font-size:10pt; columns:2; column-gap:7mm; }
   #printed-day-plan > h1, #printed-day-plan > p { column-span:all; }
-  #printed-day-plan section { break-inside:avoid; margin-top:3mm; }
+  #printed-day-plan .sheet-card, #printed-day-plan .sheet-item { break-inside:avoid; }
+  #printed-day-plan section { margin-top:3mm; }
   #printed-day-plan .outing-floor { max-height: 65mm; object-fit: contain; break-inside: avoid; }
   #printed-day-plan h2 { break-after: avoid; }
   #printed-day-plan li { break-inside: avoid; }

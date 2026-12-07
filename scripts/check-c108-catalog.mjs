@@ -41,6 +41,7 @@ for(const engine of [webkit,chromium]){
     await fromList(artist);await act(dlg(page),'product','new').click();
     const item='Sample Print';
     await field(page,'name').fill(item);await field(page,'price').fill('2900');
+    await field(page,'product-art').setInputFiles({name:'local.png',mimeType:'image/png',buffer:file});
     await field(page,'source').fill(source);
     await field(page,'product-shared').check();await submit(page,'product');
     assert.match(await form(page,'product-conflict').innerText(),/3,000|3000/);
@@ -61,7 +62,15 @@ for(const engine of [webkit,chromium]){
     await page.waitForFunction(()=>document.querySelector('#dialog select[name=zone]')?.value==='东');
     await submit(page,'support-report');await dlg(page).waitFor({state:'hidden'});
     await act(page,'support-report').click();await act(dlg(page),'support-clear').click();await dlg(page).waitFor({state:'hidden'});
-    await act(page,'outing-export').click();await act(dlg(page),'outing-print').click();
+    await nav(page,'circles');
+    const qty=page.locator('#rows .gallery-product').filter({hasText:item}).locator('[data-plan-change=qty]');
+    await qty.fill('1');await qty.press('Tab');
+    await nav(page,'route');await act(page,'outing-export').click();
+    for (const selector of ['.sheet-cover','.sheet-thumb']) {
+      const thumbnail=dlg(page).locator('.sheet-card').filter({hasText:item}).first().locator(selector).first();
+      assert.match(await thumbnail.getAttribute('src'),/^data:image\/png;base64,/);
+    }
+    await act(dlg(page),'outing-print').click();
     await page.waitForFunction(()=>window.printedPlan);
     assert.match(await page.evaluate(()=>window.printedPlan),/Fixture Circle 05/);await close(page);
     await fromList(artist);await act(dlg(page),'outing-circle').click();

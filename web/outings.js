@@ -3,7 +3,7 @@ import {giftPolicies,scheduleStates,queueStates,queueLifetime,meetingPoints,cloc
 import {id,person,postUrl,priorityRank} from './core.js';
 import {zoneLabel} from './support.js';
 import {venueRoute} from './venue.js';
-import {renderHallMap,exportPlanImage} from './day-export.js';
+import {sheetThumbnailer,renderHallMap,exportPlanImage} from './day-export.js';
 
 const giftLabel={unknown:'Unconfirmed',accept:'Gifts accepted',letters:'Letters only',decline:'Gifts declined'};
 const timingLabel={open:'Sales open or resumed',opens:'Sales start delayed',closes:'Closing early',absent:'Absent',away:'Creator temporarily away'};
@@ -242,40 +242,64 @@ export function createOutings(app,markup) {
     const {board,open,start}=ownRoute;
     const me=app.me();
     const route=venueRoute(open,start,app.event);
+    await app.artworkReady()?.catch(()=>{});
+    const thumbnail=sheetThumbnailer(app.localDemo);
     const byHall=new Map();
+    async function stopCard(group,hall,index,personal) {
+      const items=[];
+      for (const p of group.products) {
+        const lines=p.lines.filter(l=>(personal?l.owner:l.buyer)===me && l.qty>l.bought);
+        if (!lines.length || !personal && p.stock==='sold') continue;
+        const qty=lines.reduce((n,l)=>n+l.qty-l.bought,0);
+        const buyers=[...new Set(lines.map(l=>l.buyer).filter(b=>b && b!==me))];
+        const note=personal?[p.stock==='sold'?t('Sold out'):'',...buyers.map(b=>person(board.people,b))].filter(Boolean).join(' · '):'';
+        const ids=[...lines.map(l=>l.product.id),p.id];
+        const image=p.adult || lines.some(l=>l.product.adult)?'':await thumbnail('product',ids);
+        items.push({name:p.name,qty,note,image});
+      }
+      if (personal && !items.length) return null;
+      const booth=[hall?zoneLabel(hall):'',group.booth].filter(Boolean).join(' · ') || t('Booth not set');
+      const badge=personal && group.priority==='must'?t('Must buy'):ownRoute.visits.get(group.key)?.browse?t('Browse only'):'';
+      const circles=group.variants.map(v=>v.circle);
+      const menuIds=circles.filter(c=>!c.products.some(p=>p.adult)).map(c=>c.id);
+      const cover=await thumbnail('circle',circles.map(c=>c.id),menuIds);
+      return {name:group.name,index,booth,badge,cover,items};
+    }
     for (const {stop,index,location} of route.mapped) {
       const hall=location?.hall || '';
       if (!byHall.has(hall)) byHall.set(hall,[]);
-      const products=stop.products.filter(p=>p.stock!=='sold').flatMap(p=>{
-        const qty=p.lines.reduce((n,l)=>n+(l.buyer===me?Math.max(0,l.qty-l.bought):0),0);
-        return qty?[p.name+' × '+qty]:[];
-      });
-      const booth=[zoneLabel(hall || stop.hall),stop.booth].filter(Boolean).join(' · ') || t('Booth not set');
-      byHall.get(hall).push(index+'. '+[booth,stop.name,ownRoute.visits.get(stop.key)?.browse?t('Browse only'):'',...products].filter(Boolean).join(' · '));
+      byHall.get(hall).push(stopCard(stop,hall || stop.hall,index,false));
     }
-    const floors=await Promise.all([...byHall].map(async ([hall,rows])=>{
-      if (!hall) return {heading:t('Unmapped stops'),rows};
-      const map=await renderHallMap(hall,route,app.event).catch(()=>null);
-      return {heading:zoneLabel(hall),map,rows:map?rows:[t('Hall map unavailable'),...rows]};
+    const floors=await Promise.all([...byHall].map(async ([hall,pending])=>{
+      const map=hall?await renderHallMap(hall,route,app.event).catch(()=>null):null;
+      return {heading:hall?zoneLabel(hall):t('Unmapped stops'),map,cards:await Promise.all(pending),
+        rows:hall && !map?[t('Hall map unavailable')]:[]};
     }));
+    const groups=[...board.groups].sort((a,b)=>priorityRank(a.priority)-priorityRank(b.priority));
+    const personal=await Promise.all(groups.map(g=>stopCard(g,g.hall,null,true)));
     const sections=[
       ...floors,
-      {heading:t('My remaining purchases'),rows:[...board.groups].sort((a,b)=>priorityRank(a.priority)-priorityRank(b.priority)).flatMap(g=>
-        g.products.flatMap(p=>p.lines.filter(l=>l.owner===me && l.qty>l.bought).map(l=>[
-          g.priority==='must'?t('Must buy'):'',[zoneLabel(g.hall),g.booth,g.name].filter(Boolean).join(' · '),p.name+' × '+(l.qty-l.bought),p.stock==='sold'?t('Sold out'):'',l.buyer && l.buyer!==me?person(board.people,l.buyer):''
-        ].filter(Boolean).join(' · '))))},
+      {heading:t('My remaining purchases'),cards:personal.filter(Boolean),rows:[]},
       {heading:t('Packing and booth visit reminders'),rows:[
         ...[...knownRecords(board,'gift').values()].filter(r=>!r.done).map(r=>[r.circle,r.item,r.recipient,t(r.packed?'Packed':'Pack before leaving'),r.later?t('Postponed'):''].filter(Boolean).join(' · ')),
         ...[...knownRecords(board,'reservation').values()].filter(r=>!r.done).map(r=>[r.circle,r.item,timeLabel(r.deadline)].join(' · '))
       ]},
       {heading:t('Meetups and handoffs'),rows:dayMeetings(day).map(m=>[timeLabel(m.time),meetingName(m),m.note].filter(Boolean).join(' · '))}
-    ].filter(section=>section.rows.length);
+    ].filter(section=>section.rows.length || section.cards?.length);
     return {title:'コミとも · '+app.event,subtitle:app.dateLabel(day)+' · '+t('Offline day sheet'),
       sections:sections.length?sections:[{heading:t('Event route'),rows:[t('No stops left to shop.')]}]};
   }
   function sheetMarkup(plan) {
+    const thumb=(src,cls)=>src?'<img class="'+cls+'" src="'+src+'" alt="">':'';
+    const card=c=>'<article class="sheet-card"><header>'+thumb(c.cover,'sheet-cover')+'<div>'+
+      '<small>'+esc([c.booth,c.badge].filter(Boolean).join(' · '))+'</small><h3>'+
+      (c.index?'<span class="sheet-index">'+c.index+'</span>':'')+esc(c.name)+'</h3></div></header>'+
+      c.items.map(p=>'<div class="sheet-item">'+thumb(p.image,'sheet-thumb')+'<div><b>'+esc(p.name)+'</b>'+
+        (p.note?'<small>'+esc(p.note)+'</small>':'')+'</div><strong>× '+p.qty+'</strong></div>').join('')+'</article>';
     return '<h1>'+esc(plan.title)+'</h1><p>'+esc(plan.subtitle)+'</p>'+plan.sections.map(s=>
-      '<section><h2>'+esc(s.heading)+'</h2>'+(s.map?'<img class="outing-floor" src="'+s.map.src+'" width="'+s.map.width+'" height="'+s.map.height+'" alt="'+esc(s.heading)+'">':'')+'<ul>'+s.rows.map(row=>'<li>'+esc(row)+'</li>').join('')+'</ul></section>').join('');
+      '<section><h2>'+esc(s.heading)+'</h2>'+(s.map?'<img class="outing-floor" src="'+s.map.src+'" width="'+s.map.width+'" height="'+s.map.height+'" alt="'+esc(s.heading)+'">':'')+
+      (s.rows.length?'<ul>'+s.rows.map(row=>'<li>'+esc(row)+'</li>').join('')+'</ul>':'')+
+      (s.cards || []).map(card).join('')+'</section>').join('');
   }
   async function action(action,target,day) {
     const board=app.board(day);

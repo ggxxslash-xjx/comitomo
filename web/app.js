@@ -145,8 +145,9 @@ function productArtwork(p,localId='',allowRemote=false,linked=true,large=false) 
   if (localSrc) return '<span class="'+cls+'">'+localImage(localSrc,p.name)+'</span>';
   const demo=localDemo && demoArtwork(p.id);
   if (!remote && demo) {
-    const art='<svg viewBox="'+demo.column+' '+demo.row+' 1 1" preserveAspectRatio="xMidYMid slice" role="img" aria-label="'+esc(p.name)+'"><image href="./demo-prints.webp" width="6" height="6" preserveAspectRatio="none"/></svg>';
-    return '<span class="'+cls+(demo.postcard?' demo-postcard':' demo-book')+'">'+art+'</span>';
+    const frame={circle:'',item:' demo-book',print:' demo-postcard'}[demo.kind];
+    const tile='<svg class="demo-art" viewBox="'+demo.column+' '+demo.row+' 1 1" preserveAspectRatio="xMidYMid slice" role="img" aria-label="'+esc(p.name)+'"><image href="./'+demo.file+'" width="6" height="6" preserveAspectRatio="none"/></svg>';
+    return '<span class="'+cls+frame+'">'+tile+'</span>';
   }
   if (!remote) return '';
   const {width=1000,height=1000}=art;
@@ -166,7 +167,7 @@ function cover(circle,large=false) {
   const poster=!src && !circle.products.some(p=>p.adult) && localArtwork('menu',circle.id);
   const title=circle.name+' · '+tr(poster?fullMenuLabel:'Circle cover');
   const art=src || poster?localImage(src || poster,title):
-    productArtwork({name:title,art:circle.cover},'',circle.shared===true,false);
+    productArtwork({id:circle.id,name:title,art:circle.cover},'',circle.shared===true,false);
   if (!art) return '';
   const label=tr('Zoom in')+' · '+title;
   return '<button class="cover-button '+(large?'detail-cover':'tile cover-tile')+'" type="button" data-action="cover-preview" aria-haspopup="dialog" aria-controls="cover-preview" aria-label="'+esc(label)+'" title="'+esc(label)+'" data-title="'+esc(title)+'">'+art+'</button>';
@@ -1464,7 +1465,7 @@ async function emailInviteForm() {
     (list?'<div class="rule"></div>'+list:''));
 }
 const outings=createOutings({
-  event:EVENT,local:()=>local,snapshot:()=>snapshot,token:()=>token,me,watches:watchEvents,
+  event:EVENT,localDemo,artworkReady:()=>artworkReady,local:()=>local,snapshot:()=>snapshot,token:()=>token,me,watches:watchEvents,
   board:stateBoard,route:routeForDate,dateLabel,formatDate:stamp=>paymentDate.format(stamp),
   dialogOpen:()=>dialog.open,context:()=>currentModal,modify,finish,
   mutate:data=>teamMutation('day-coordination',data),

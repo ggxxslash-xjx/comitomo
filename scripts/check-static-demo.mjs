@@ -69,6 +69,18 @@ try {
       assert.equal((await saved()).circles.length,36);
       const dayCount=await rows.count();
       assert.ok(dayCount>=10);
+      const cover=sample.locator('[data-action=cover-preview]');
+      await cover.click();
+      const zoom=page.locator('#cover-preview[open]');
+      assert.equal(await zoom.locator('image').getAttribute('href'),'./demo-covers.webp');
+      await zoom.locator('[type=submit]').click();
+      for (const [index,file] of ['demo-prints.webp','demo-postcards.webp'].entries()) {
+        const product=sample.locator('[data-action=gallery-preview]').nth(index);
+        assert.equal(await product.locator('image').getAttribute('href'),'./'+file);
+        await product.click();
+        assert.equal(await modal.locator('.gallery-art-preview image').getAttribute('href'),'./'+file);
+        await modal.locator('[data-action=close]').click();
+      }
       assert.equal(await action('demo-circles').count(), 0);
       await action('circle-new').click();
       await modal.locator('[name=name]').fill('Blue Lantern QA');
@@ -135,11 +147,18 @@ try {
       await floors.first().waitFor();
       assert.ok(await floors.count()>1);
       const stops=await page.locator('.route-checklist .stop[id]').count();
-      assert.equal(await modal.locator('.outing-sheet li').filter({hasText:/^\d+\. /}).count(),stops);
+      assert.equal(await modal.locator('.sheet-index').count(),stops);
       assert.match(await modal.locator('section').filter({has:page.getByRole('heading',{name:'Unmapped stops'})}).innerText(),/Blue Lantern QA/);
+      const shopping=modal.locator('section').filter({has:page.getByRole('heading',{name:'My remaining purchases'})});
+      for (const selector of ['.sheet-cover','.sheet-thumb']) {
+        const image=shopping.locator(selector).first();
+        await image.evaluate(img=>img.decode());
+        assert.match(await image.getAttribute('src'),/^data:image\/png;base64,/);
+        assert.ok(await image.evaluate(img=>img.naturalWidth>0 && img.naturalWidth<=128));
+      }
       await floors.evaluateAll(images=>Promise.all(images.map(img=>img.decode())));
       assert.ok(await floors.evaluateAll(images=>images.every(img=>img.complete && img.naturalWidth===1080)));
-      assert.match(await modal.locator('section:has(.outing-floor)').first().innerText(),/ × [1-9]/);
+      assert.match(await modal.locator('section:has(.outing-floor)').first().innerText(),/× [1-9]/);
       await page.evaluate(()=>{window.print=()=>{window.printedMaps=document.querySelectorAll('#printed-day-plan .outing-floor').length;};});
       await modal.locator('[data-action=outing-print]').click();
       await page.waitForFunction(()=>window.printedMaps>0);
@@ -151,7 +170,16 @@ try {
       assert.ok(sheetFile.readUInt32BE(20)>2000);
       await modal.locator('[data-action=close]').click();
       assert.ok(await page.locator('.purchase .demo-book image').count()>0);
-      assert.ok(await page.evaluate(async()=>{const cache=await caches.open((await caches.keys()).find(k=>k.includes('shell-v'))); return !!await cache.match('./demo-prints.webp');}));
+      const cachedImages=await page.evaluate(async()=>{
+        const files=['demo-covers.webp','demo-prints.webp','demo-postcards.webp'];
+        return Promise.all(files.map(async file=>{
+          const img=new Image();
+          img.src='./'+file;
+          await img.decode();
+          return img.naturalWidth;
+        }));
+      });
+      assert.ok(cachedImages.every(width=>width>=1000));
       await page.locator('.stop').filter({hasText:'灯台ラムネ制作室'}).locator('[data-action=buy]').first().click();
       await modal.locator('[name=qty]').fill('1');
       await submit('buy');

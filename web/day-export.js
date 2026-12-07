@@ -1,3 +1,5 @@
+import {localArtwork} from './artwork.js';
+import {demoArtwork} from './demo-group.js';
 import {floorView,regionBounds} from './venue.js';
 
 function loadImage(src) {
@@ -7,6 +9,34 @@ function loadImage(src) {
     image.onerror=()=>reject(Error('Map image unavailable'));
     image.src=src;
   });
+}
+
+// Keep only small, self-contained thumbnails in the exported plan.
+export function sheetThumbnailer(demo) {
+  const sheets=new Map(), cache=new Map();
+  async function thumbnail(src,tile) {
+    let image;
+    if (tile) {
+      if (!sheets.has(tile.file)) sheets.set(tile.file,loadImage(new URL('./'+tile.file,import.meta.url).href));
+      image=await sheets.get(tile.file);
+    } else image=await loadImage(src);
+    const w=tile?image.naturalWidth/6:image.naturalWidth;
+    const h=tile?image.naturalHeight/6:image.naturalHeight;
+    const canvas=document.createElement('canvas');
+    const scale=Math.min(128/w,128/h,1);
+    canvas.width=Math.max(1,Math.round(w*scale));
+    canvas.height=Math.max(1,Math.round(h*scale));
+    canvas.getContext('2d').drawImage(image,tile?tile.column*w:0,tile?tile.row*h:0,w,h,0,0,canvas.width,canvas.height);
+    return canvas.toDataURL('image/png');
+  }
+  return (type,ids,menuIds=[])=>{
+    const src=ids.map(id=>localArtwork(type,id)).find(Boolean) || menuIds.map(id=>localArtwork('menu',id)).find(Boolean);
+    const tile=!src && demo && ids.map(demoArtwork).find(Boolean);
+    if (!src && !tile) return '';
+    const key=src || [tile.file,tile.column,tile.row].join(':');
+    if (!cache.has(key)) cache.set(key,thumbnail(src,tile).catch(()=>''));
+    return cache.get(key);
+  };
 }
 
 export async function renderHallMap(hall,route,event) {
@@ -53,55 +83,86 @@ export async function exportPlanImage(plan, filename) {
   canvas.width=1080;
   const ctx=canvas.getContext('2d');
   if (!ctx) throw Error('canvas unavailable');
-  const entries=[];
+  const draw=[];
+  const images=new Map();
   let y=36;
-  function write(value,size,color,weight,padding) {
-    ctx.font=weight+' '+size+'px system-ui, sans-serif';
-    const lines=[];
+  function label(value,x,top,font,color,align='left') {
+    draw.push(()=>{
+      ctx.font=font; ctx.fillStyle=color; ctx.textAlign=align;
+      ctx.fillText(value,x,top);
+    });
+  }
+  function write(value,size,color,weight,padding,x=48,width=984) {
+    const font=weight+' '+size+'px system-ui, sans-serif';
+    ctx.font=font;
     let line='';
     for (const char of String(value)) {
-      if (char==='\n' || line && ctx.measureText(line+char).width>984) {
-        lines.push(line);
-        line='';
+      if (char==='\n' || line && ctx.measureText(line+char).width>width) {
+        label(line,x,y,font,color);
+        y+=Math.round(size*1.42); line='';
       }
       if (char!=='\n') line+=char;
     }
-    lines.push(line);
-    for (const line of lines) {
-      entries.push({line,y,font:ctx.font,color});
-      y+=Math.round(size*1.42);
-    }
-    y+=padding;
+    label(line,x,y,font,color);
+    y+=Math.round(size*1.42)+padding;
   }
-  write(plan.title,55,'#482b1a',700,6);
-  write(plan.subtitle,30,'#614a3b',500,22);
+  async function picture(src,x,top,width,height) {
+    if (!images.has(src)) images.set(src,loadImage(src));
+    const image=await images.get(src);
+    const scale=Math.min(width/image.naturalWidth,height/image.naturalHeight);
+    const w=image.naturalWidth*scale,h=image.naturalHeight*scale;
+    draw.push(()=>ctx.drawImage(image,x+(width-w)/2,top+(height-h)/2,w,h));
+  }
+  async function card(c) {
+    const start=y;
+    const frame=draw.length;
+    y+=16;
+    const top=y,x=c.cover?158:72;
+    if (c.cover) await picture(c.cover,72,y,72,72);
+    write([c.booth,c.badge].filter(Boolean).join(' · '),22,'#586375',600,2,x,1004-x);
+    write((c.index?c.index+'.  ':'')+c.name,32,'#172b41',700,0,x,1004-x);
+    y=Math.max(y,top+(c.cover?72:0))+12;
+    for (const item of c.items) {
+      const divider=y;
+      draw.push(()=>{ctx.fillStyle='#dce2e7'; ctx.fillRect(72,divider,936,2);});
+      y+=12;
+      const row=y,left=item.image?142:76;
+      if (item.image) await picture(item.image,76,y,54,54);
+      label('× '+item.qty,1004,y,'bold 29px system-ui, sans-serif','#25476a','right');
+      write(item.name,28,'#263d50',600,0,left,896-left);
+      if (item.note) write(item.note,22,'#586375',500,0,left,896-left);
+      y=Math.max(y,row+(item.image?54:0))+12;
+    }
+    const height=y-start;
+    draw.splice(frame,0,()=>{
+      ctx.beginPath(); ctx.roundRect(48,start,984,height,16);
+      ctx.fillStyle='#ffffff'; ctx.fill();
+      ctx.strokeStyle='#cdd8de'; ctx.lineWidth=2; ctx.stroke();
+    });
+    y+=12;
+  }
+  write(plan.title,55,'#172b41',700,6);
+  write(plan.subtitle,30,'#586375',500,22);
   for (const section of plan.sections) {
-    write(section.heading,34,'#974d13',700,5);
+    write(section.heading,34,'#264e70',700,5);
     if (section.map) {
       const {src,width,height}=section.map;
       const drawHeight=Math.round(984*height/width);
-      entries.push({image:await loadImage(src),y,height:drawHeight});
+      await picture(src,48,y,984,drawHeight);
       y+=drawHeight+10;
     }
-    section.rows.forEach(row=>write(row,30,'#322a24',500,5));
+    section.rows.forEach(row=>write(row,30,'#263d50',500,5));
+    for (const c of section.cards || []) await card(c);
     y+=16;
   }
   const scale=Math.min(1,12000/(y+12));
-  canvas.width=Math.round(1080*scale);
+  canvas.width=Math.max(1,Math.round(1080*scale));
   canvas.height=Math.ceil((y+12)*scale);
   ctx.scale(scale,scale);
-  ctx.fillStyle='#fffaf1';
+  ctx.fillStyle='#f5f7f7';
   ctx.fillRect(0,0,1080,y+12);
   ctx.textBaseline='top';
-  for (const entry of entries) {
-    if (entry.image) {
-      ctx.drawImage(entry.image,48,entry.y,984,entry.height);
-      continue;
-    }
-    ctx.font=entry.font;
-    ctx.fillStyle=entry.color;
-    ctx.fillText(entry.line,48,entry.y);
-  }
+  for (const paint of draw) paint();
   const image=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
   if (!image) throw Error('png unavailable');
   downloadFile(image,filename);

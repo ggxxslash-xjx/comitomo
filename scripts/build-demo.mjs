@@ -17,7 +17,8 @@ const assets = [
 ];
 const index = await readFile(new URL('index.html', source), 'utf8');
 const worker = await readFile(new URL('sw.js',source),'utf8');
-const demoWorker = worker.replace("'/app.webmanifest'", "'/app.webmanifest', '/demo-prints.webp'");
+const artwork = ['demo-covers.webp', 'demo-prints.webp', 'demo-postcards.webp'];
+const demoWorker = worker.replace("'/app.webmanifest'", ["'/app.webmanifest'", ...artwork.map(name=>"'/" + name + "'")].join(', '));
 if (demoWorker===worker) throw new Error('Could not add demo artwork to the offline cache');
 const demoIndex = index.replace('<html ', '<html data-local-demo ');
 if (demoIndex === index) throw new Error('Could not enable local demo mode in index.html');
@@ -26,7 +27,7 @@ await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 await Promise.all([
   ...assets.map(name => copyFile(new URL(name, source), new URL(name, output))),
-  copyFile(new URL('docs/images/demo-prints.webp',root),new URL('demo-prints.webp',output)),
+  ...artwork.map(name=>copyFile(new URL('docs/images/'+name,root),new URL(name,output))),
   writeFile(new URL('sw.js',output),demoWorker),
   copyFile(new URL('LICENSE', root), new URL('LICENSE', output)),
   writeFile(new URL('index.html', output), demoIndex),

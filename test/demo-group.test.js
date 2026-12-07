@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { demoGroup, hasDemoData, removeDemoData } from '../web/demo-group.js';
+import { demoArtwork, demoGroup, hasDemoData, removeDemoData } from '../web/demo-group.js';
 import { buildBoard, ledger } from '../web/core.js';
 import { locateBooth } from '../web/venue.js';
 
@@ -10,7 +10,17 @@ for (const [event, day] of [['C108', 1], ['C109', 2]]) {
     assert.equal(new Set(circles.map(c => c.name)).size, 36);
     assert.equal(new Set(circles.map(c => [c.day, c.hall, c.booth].join(' '))).size, circles.length);
     assert.equal(circles.flatMap(c => c.products).length, 72);
-    for (const c of circles) assert.equal(locateBooth(c,event)?.hall, c.hall);
+    const illustrations=new Set();
+    for (const c of circles) {
+      assert.equal(locateBooth(c,event)?.hall,c.hall);
+      for (const {id} of [c,...c.products]) {
+        const tile=demoArtwork(id);
+        assert.ok(tile);
+        assert.deepEqual(demoArtwork('sora-'+id),tile);
+        illustrations.add([tile.file,tile.column,tile.row].join('/'));
+      }
+    }
+    assert.equal(illustrations.size,108);
     const members = snapshot.members.map(m => m.id===snapshot.myId ? {...m, claims} : m);
     const board = buildBoard({circles, claims}, members, snapshot.myId, day);
     assert.equal(board.people.length, 4);

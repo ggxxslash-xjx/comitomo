@@ -66,11 +66,21 @@ export function demoGroup(event) {
 const circlePattern=/^demo-c10[89]-(?:[1-9]|[12]\d|3[0-6])$/;
 export const hasDemoData=local=>local.demoGroup || local.circles.some(c=>circlePattern.test(c.id) && c.products.some(p=>p.id===c.id+'-item' || p.id===c.id+'-print'));
 
+// The travel postcards are painted by season on their sheet. Match each item
+// with its scene, e.g. the lighthouse, the night train and the harbor cat.
+const postcardScenes=[
+  3,6,35,1,2,36, 7,4,8,5,17,31, 21,14,30,11,20,18,
+  19,23,27,16,24,13, 10,26,28,25,34,33, 12,29,15,32,22,9,
+];
+
 export function demoArtwork(id) {
-  const match=/^(?:(?:mio|ren|sora)-)?demo-c10[89]-(\d+)-(item|print)$/.exec(id || '');
+  const match=/^(?:(?:mio|ren|sora)-)?demo-c10[89]-([1-9]\d?)(?:-(item|print))?$/.exec(id || '');
   const index=Number(match?.[1])-1;
   if (!(index>=0 && index<titles.length)) return null;
-  return {column:index%6,row:Math.floor(index/6),postcard:match[2]==='print'};
+  const kind=match[2] || 'circle';
+  const file={circle:'demo-covers.webp',item:'demo-prints.webp',print:'demo-postcards.webp'}[kind];
+  const tile=kind==='print'?postcardScenes[index]-1:index;
+  return {column:tile%6,row:Math.floor(tile/6),kind,file};
 }
 
 export function removeDemoData(local,event) {

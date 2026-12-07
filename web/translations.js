@@ -1,5 +1,7 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Offline shopping lists now include circle covers and item thumbnails.":["オフラインの買い物リストにサークルカットと品物のサムネイルを追加しました。","离线购物清单新增社团封面和商品缩略图。","離線購物清單新增社團封面和商品縮圖。","Offline shopping lists now include circle covers and item thumbnails.","오프라인 구매 목록에 서클 표지와 상품 미리보기를 추가했습니다."],
+  "Demo circles have illustrated covers and distinct artwork for books and postcards.":["デモの各サークルにカットを追加し、本とポストカードにそれぞれ別の絵柄を用意しました。","演示社团新增专属封面，书刊和明信片各有独立图案。","示範社團新增專屬封面，書刊與明信片各有獨立圖案。","Demo circles have illustrated covers and distinct artwork for books and postcards.","데모 서클에 표지 그림을 추가하고 책과 엽서에 각각 다른 그림을 적용했습니다."],
   "Delete demo data":["デモデータを一括削除","一键删除demo数据","一鍵刪除 demo 資料","Delete demo data","데모 데이터 한 번에 삭제"],
   "Hall map unavailable":["ホールの地図を読み込めませんでした","暂时无法加载本馆地图","暫時無法載入本館地圖","Hall map unavailable","홀 지도를 불러올 수 없습니다"],
   "Unmapped stops":["地図上の位置が未確認のサークル","未定位的摊位","未定位的攤位","Unmapped stops","지도에서 위치를 확인할 수 없는 부스"],
