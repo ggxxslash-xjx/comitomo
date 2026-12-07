@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "The demo now loads sample circles for empty planners saved by older versions.":["旧バージョンで空のリストが保存されていた場合も、デモのサンプルサークルが表示されます。","旧版保存过空清单的浏览器现在也会自动载入演示社团。","舊版儲存過空清單的瀏覽器現在也會自動載入示範社團。","The demo now loads sample circles for empty planners saved by older versions.","이전 버전에서 빈 목록을 저장한 브라우저에서도 데모 서클이 자동으로 표시됩니다."],
   "Offline shopping lists now include circle covers and item thumbnails.":["オフラインの買い物リストにサークルカットと品物のサムネイルを追加しました。","离线购物清单新增社团封面和商品缩略图。","離線購物清單新增社團封面和商品縮圖。","Offline shopping lists now include circle covers and item thumbnails.","오프라인 구매 목록에 서클 표지와 상품 미리보기를 추가했습니다."],
   "Demo circles have illustrated covers and distinct artwork for books and postcards.":["デモの各サークルにカットを追加し、本とポストカードにそれぞれ別の絵柄を用意しました。","演示社团新增专属封面，书刊和明信片各有独立图案。","示範社團新增專屬封面，書刊與明信片各有獨立圖案。","Demo circles have illustrated covers and distinct artwork for books and postcards.","데모 서클에 표지 그림을 추가하고 책과 엽서에 각각 다른 그림을 적용했습니다."],
   "Delete demo data":["デモデータを一括削除","一键删除demo数据","一鍵刪除 demo 資料","Delete demo data","데모 데이터 한 번에 삭제"],

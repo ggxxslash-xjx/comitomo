@@ -3300,7 +3300,8 @@ function openViewer(profile) {
   ui.sortColumn=Object.hasOwn(sortColumns,saved.sortColumn)?saved.sortColumn:'';
   ui.sortDesc=!!saved.sortDesc;
   if (location.hash==='#team') ui.tab='team';
-  const seedDemo=localDemo && !stored && !read(demoOptOutKey);
+  // Older demo versions could save a blank planner before sample groups existed.
+  const seedDemo=localDemo && !local.demoGroup && local.circles.length===0 && !read(demoOptOutKey);
   if (seedDemo) enterDemoGroup();
   else if (localDemo && local.demoGroup) snapshot=demoGroup(EVENT).snapshot;
   if (seedDemo) persist();

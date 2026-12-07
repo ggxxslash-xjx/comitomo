@@ -194,16 +194,29 @@ try {
       assert.match(download.suggestedFilename(), /\.zip$/);
       await modal.locator('[data-action=close]').click();
       disconnected = false;
+      // Opening the same URL in a different browser may encounter a legacy
+      // empty record, even though a first-time preview has no record at all.
+      const legacy = await browser.newPage();
       const fresh = await browser.newPage();
-      // A pre-upgrade device with its own planner keeps its data and may opt in.
-      await fresh.addInitScript(() => {
+      function installLegacyRecord(circles) {
         const key='comike-together-v1:viewer:pages-demo:'+location.pathname;
         if (!localStorage.getItem(key)) localStorage.setItem(key,JSON.stringify({local:{
-          name:'Tester',circles:[],starts:{},tickets:{},activeDays:[1,2,3],claims:{},checks:{},
+          name:'Tester',circles,starts:{},tickets:{},activeDays:[1,2,3],claims:{},checks:{},
           visited:{},currentSpot:{},notices:[],completed:[],shortfalls:[]},token:''}));
-      });
+      }
+      await legacy.addInitScript(installLegacyRecord,[]);
+      await legacy.goto(site+'?lang=en');
+      await legacy.locator('#rows .circle-entry').first().waitFor();
+      assert.equal(await legacy.locator('#rows .circle-entry').count(),dayCount);
+      await legacy.reload();
+      assert.equal(await legacy.locator('#rows .circle-entry').count(),dayCount);
+      await legacy.close();
+
+      // A populated personal planner still opts in explicitly.
+      await fresh.addInitScript(installLegacyRecord,[{id:'legacy-personal',name:'Personal circle',day:2,products:[]}]);
       await fresh.goto(site+'?lang=en');
-      assert.equal(await fresh.locator('#rows .circle-entry').count(), 0);
+      assert.equal(await fresh.locator('#rows .circle-entry').count(), 1);
+      assert.match(await fresh.locator('#rows').innerText(),/Personal circle/);
       await fresh.locator('[data-action=backup-open]').click();
       const restore = fresh.locator('#dialog[open]');
       await restore.locator('[type=file]').setInputFiles({name:'demo.zip',mimeType:'application/zip',buffer});
