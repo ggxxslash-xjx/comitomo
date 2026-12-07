@@ -55,13 +55,12 @@ for(const engine of [webkit,chromium]){
     await close(p);
     for (const eventDay of [1, 2]) {
       await day(p, eventDay);
-      const product = p.locator('#rows .gallery-image img[src^="blob:"]').first();
-      await product.waitFor();
-      const size = await product.evaluate(async image => {
-        await image.decode();
-        return [image.naturalWidth, image.naturalHeight];
+      // A redraw can replace the image while WebKit is decoding the old node.
+      const size = await p.waitForFunction(() => {
+        const image = document.querySelector('#rows .gallery-image img[src^="blob:"]');
+        return image?.complete && image.naturalWidth > 0 && [image.naturalWidth, image.naturalHeight];
       });
-      assert.deepEqual(size, [32, 16]);
+      assert.deepEqual(await size.jsonValue(), [32, 16]);
     }
     await day(p, 1);
     await act(p.locator('#rows'),'circle-open').click();await act(dlg(p),'circle-media').click();
