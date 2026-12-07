@@ -2,9 +2,17 @@
 
 [日本語](README.md) · [中文](README.zh-CN.md) · [English](README.en.md)
 
-An unofficial Comic Market web app for circle favorites, group purchasing, venue routing, and expense settlement. Maps cover **C109 (December 29–31, 2026)** and **C108 (August 15–16, 2026)** at Tokyo Big Sight. The circle list shows circles saved on this device by the signed-in account. New circles are private by default. Group members can see a circle once you join a group and explicitly share it.
+An unofficial Comic Market web app for circle favorites, group purchasing, venue routing, and expense settlement. Maps cover **C109 (December 29–31, 2026)** and **C108 (August 15–16, 2026)** at Tokyo Big Sight.
 
-A fresh installation starts with an empty circle list. Choose an edition and add circles to see its booth map, menus and shopping list. When a public X post is analyzed, the preview shows token usage and an estimated cost.
+## A private shopping list, with AI to track menus and stock
+
+[![Where private shopping plans are stored, how AI reads a menu, and how a sellout changes the route](docs/images/00-privacy-ai.png)](docs/images/00-privacy-ai.png)
+
+Your favorites, personal item choices, quantities, and notes stay in this browser. The app server does not store your private shopping list. Group members see only the circles or items you choose to share.
+
+With X and GPT configured, the app looks up one public circle name or X handle at a time. It finds the event menu, reads item names and prices, and crops individual product images. On event days, it periodically checks announcements from shared circles and updates the list and route when items sell out or return to stock.
+
+A fresh self-hosted installation starts with an empty circle list. Choose an edition and add circles to see its booth map, menus and shopping list. When a public X post is analyzed, the preview shows token usage and an estimated cost.
 
 The language menu lists 日本語, 简体中文, 繁體中文, English, and 한국어, in that order. On the first visit the app matches the browser’s preferred languages and falls back to Simplified Chinese. A manual choice is saved on the device. Artist, circle and product names retain their original spelling.
 
