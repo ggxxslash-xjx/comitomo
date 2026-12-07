@@ -12,10 +12,6 @@
 
 [![個人リストの保存先、お品書きの解析、完売時の巡回ルート更新](docs/images/00-privacy-ai.png)](docs/images/00-privacy-ai.png)
 
-## 画面で見るコミとも
-
-画像をクリックすると原寸で表示できます。サークル、商品、投稿と金額は架空の例です。
-
 [![主な機能](docs/images/04-feature-guide.png)](docs/images/04-feature-guide.png)
 
 [![準備モードとお品書き](docs/images/01-preparation.png)](docs/images/01-preparation.png)
