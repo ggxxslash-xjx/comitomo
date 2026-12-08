@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {menuSources,watchObservations} from '../worker/announcements.js';
-import {observedStock,buildBoard,routeRisk,makeRoute} from '../web/core.js';
+import {announcedPlacement,xDisplayName,observedStock,buildBoard,routeRisk,makeRoute} from '../web/core.js';
 import {visitPlan} from '../web/day-plans.js';
 
 const post=(id,day,time,text,images=[])=>({id,at:'2026-08-'+day+'T'+time+':00+09:00',text,images});
@@ -67,4 +67,24 @@ test('a mixed C108 announcement keeps a single available when only another item 
   const events=watchObservations([sale,next],goods,proposals,[],'C108',2);
   assert.deepEqual(events.filter(e=>e.stock==='sold').map(e=>[e.name,e.source]),[['新刊セット','https://x.com/i/web/status/'+next.id]]);
   assert.ok(events.some(e=>e.name==='新刊単品' && e.limit===3));
+});
+
+test('same artist, separate events: COMITIA menus, booth numbers and sellouts cannot update Comiket',()=>{
+  const comiket=post('80000110001',15,'10:00','C108 1日目 東2 ア49a お品書き',['book']);
+  const unmarked=post('80000110002',15,'10:20','お品書き',['poster']);
+  assert.deepEqual(menuSources([unmarked],'C108'),[]);
+  assert.deepEqual(menuSources([unmarked,comiket],'C108'),[comiket]);
+  for (const marker of ['COMITIA158','ＣＯＭＩＴＩＡ','ｺﾐﾃｨｱ','コミティア','関西ティア','#ティア158']) {
+    const text=marker+' 1日目 東2 ア49a お品書き C108にも参加。\nタペストリー完売。';
+    const other=post('80000110003',15,'11:30',text,['foreign']);
+    assert.deepEqual(menuSources([other,comiket],'C108'),[comiket]);
+    assert.deepEqual(announcedPlacement(text,'C108'),{});
+    assert.equal(xDisplayName('作家＠'+marker+' 日曜東ア49a','C108').placement,undefined);
+    const proposal={postId:other.id,evidence:'タペストリー完売',name:'タペストリー',kind:'single',stock:'sold'};
+    assert.deepEqual(watchObservations([other],[item('タペストリー')],[proposal],[],'C108',1),[]);
+  }
+  const authorName='作家＠コミティア158';
+  assert.deepEqual(menuSources([{...comiket,authorName},{...unmarked,authorName}],'C108'),[{...comiket,authorName}]);
+  assert.deepEqual(menuSources([{...comiket,comitiaMedia:true}],'C108'),[]);
+  assert.deepEqual(watch([post('80000110004',12,'11:30','タペストリー完売。')],[item('タペストリー')],1),[]);
 });

@@ -19,6 +19,7 @@ test('accepts sourced stock alerts from X and leaves an unrelated announcement o
     },
     batch:async commands=>commands.map(command=>command.run())
   };
+  t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-30T11:00:00+09:00')});
   const stamp=Date.now();
   const posts=[
     {id:'12345678901',text:'新刊セットはお一人様２セットまでです。',created_at:new Date(stamp-600).toISOString()},
@@ -30,6 +31,7 @@ test('accepts sourced stock alerts from X and leaves an unrelated announcement o
     {id:'12345678907',text:'差し入れはお手紙のみ受け取ります。',created_at:new Date(stamp-90).toISOString()},
     {id:'12345678908',text:'C109の1日目は欠席します。',created_at:new Date(stamp-80).toISOString()},
     {id:'12345678909',text:'差し入れについてお尋ねがありました。',created_at:new Date(stamp-70).toISOString()},
+    {id:'12345678911',text:'見本ステッカー3限',created_at:new Date(stamp-50).toISOString()},
     {id:'12345678910',text:'販売開始が遅れます。',created_at:new Date(stamp-60).toISOString()}
   ];
   const suggestions=[
@@ -57,7 +59,7 @@ test('accepts sourced stock alerts from X and leaves an unrelated announcement o
       {status:'accept',time:null,evidence:posts[8].text},
       {status:'opens',time:'13:00',evidence:posts[9].text}
     ];
-    return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({items,booth})}]}]});
+    return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({items,booth,excludedPostIds:['12345678911']})}]}]});
   });
   const call=async (path,input,token,method=input?'POST':'GET',expected=200)=>{
     const route='/api/'+path;

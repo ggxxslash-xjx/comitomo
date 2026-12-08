@@ -183,7 +183,7 @@ test('edition artwork verifies the exhibitor and edition, reuses public analysis
   assert.equal((await call({circleName:'他の名',menu:true})).unresolved,true);
   assert.equal(searches,3);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM public_catalog_cache').get().n,0);
-  sqlite.prepare('INSERT INTO public_catalog_cache(cache_key,payload,expires_at) VALUES(?,?,?)').run('menu:v1:555555',JSON.stringify({items:[{name:'新刊'}]}),Date.now()+60000);
+  sqlite.prepare('INSERT INTO public_catalog_cache(cache_key,payload,expires_at) VALUES(?,?,?)').run('menu:v2:C109:555555',JSON.stringify({items:[{name:'新刊'}]}),Date.now()+60000);
   const cached=await call({account:'artist',menu:true});
   assert.deepEqual(cached.items,[{name:'新刊'}]);assert.equal(cached.cover,undefined);
   const same=await call({account:'artist',menu:true,refresh:true,knownSource:'https://x.com/i/web/status/555555'});
@@ -313,4 +313,33 @@ test('X billing alerts are deduplicated across lookups and omit every private se
   assert.equal((await admin.json()).creditAlertWindow,Math.floor(Date.now()/900000)*900000);
   const guest=await api(capabilities,{...env,COMITOMO_LOCAL_DEVELOPMENT:false},'/api/capabilities');
   assert.equal((await guest.json()).creditAlertWindow,undefined);
+});
+
+test('X discovery rejects COMITIA metadata before AI and rejects a conflicting poster read by AI',async t=>{
+  const db={prepare:()=>({bind:()=>({first:async()=>null,run:async()=>({meta:{changes:1}})})})};
+  const env={DB:db,COMITOMO_LOCAL_DEVELOPMENT:true,X_BEARER_TOKEN:'mock',OPENAI_API_KEY:'mock'};
+  const source='https://x.com/i/web/status/12345678901';
+  let text='C109とコミティアのお品書き',alt='',ai=0;
+  t.mock.method(globalThis,'fetch',async url=>{
+    if (new URL(url).hostname==='api.x.com') return Response.json({
+      data:{id:'12345678901',author_id:'1',text,attachments:{media_keys:['photo']}},
+      includes:{users:[{id:'1',username:'fixture_dual'}],media:[{media_key:'photo',type:'photo',url:'https://pbs.twimg.com/media/example.jpg',alt_text:alt}]}});
+    ai++;
+    return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({items:[],newBookCover:null,conflictingEvent:true})}]}]});
+  });
+  const call=async (path,extra={})=>api(new Request('https://example.test'+path,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({event:'C109',account:'fixture_dual',source,...extra})}),env,path);
+  for (const pair of [['C109とコミティアのお品書き',''],['C109 お品書き','ＣＯＭＩＴＩＡ１５８']]) {
+    [text,alt]=pair;
+    assert.equal((await call('/api/public-catalog/discover')).status,400);
+    assert.equal((await call('/api/public-catalog/find-cover')).status,404);
+    assert.equal(ai,0);
+  }
+  text='C109 お品書き'; alt='';
+  for (const [path,extra] of [['/api/public-catalog/discover',{}],['/api/personal/artwork',{menu:true}]]) {
+    const response=await call(path,extra);
+    assert.equal(response.status,400);
+    assert.deepEqual(await response.json(),{error:'This X post names a different edition.'});
+  }
+  assert.equal(ai,2);
 });

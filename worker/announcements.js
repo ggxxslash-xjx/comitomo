@@ -1,7 +1,13 @@
-import {editions} from '../web/events.js';
+import {editions,mentionsComitia} from '../web/events.js';
 import {clockMinutes,scheduleStates} from '../web/day-plans.js';
 
-export const menuEditions=text=>[...text.normalize('NFKC').matchAll(/(?:コミックマーケット|コミケ|C)\s*(\d{3})(?!\d)/gi)].map(match=>'C'+match[1]);
+export const menuEditions=text=>[...text.normalize('NFKC').matchAll(/(?:コミックマーケット|コミケ|[冬夏]コミ|\bC)\s*(\d{3})(?!\d)/gi)].map(match=>'C'+match[1]);
+export function conflictsWithComitia(post,event) {
+  if (post.comitiaMedia || mentionsComitia(post.text)) return true;
+  // A clean, explicitly attributed Comiket post stands on its own even if the artist's current profile advertises COMITIA.
+  return mentionsComitia(post.authorName) && !menuEditions(post.text).includes(event) &&
+    !post.text.normalize('NFKC').includes(editions[event]?.season);
+}
 const menuCaption=/お品書き|おしながき|頒布物一覧/;
 const stockSignals={
   sold:/完売(?!間近|寸前|しそう|見込|まで)|売り切(?!れそう)|品切(?!れそう)|売切|售罄|切货|(?<!almost )sold[ -]?out(?! soon)/i,
@@ -11,20 +17,21 @@ const stockSignals={
 };
 export function menuScore(post,event) {
   const text=post.text.normalize('NFKC'), named=menuEditions(text);
-  if (named.length && !named.includes(event)) return 0;
+  if (conflictsWithComitia(post,event) || named.length && !named.includes(event)) return 0;
   const menu=menuCaption.test(text), photos=post.images?.length>0;
   const preview=/配信告知|お品書きを?出します|お品書き.*(?:忘れ|今夜公開)|予約開始/.test(text);
   return Math.max(1,2+(menu?10:0)+(photos?3:0)+(menu && photos?12:0)+(named.includes(event)?5:0)+
     (text.includes(editions[event].season)?2:0)+(menu && /[東西南][1-8]?\s*[A-Zア-ンあ-ん][-ー]?\d/i.test(text)?3:0)-(preview?12:0));
 }
-export function menuSources(posts,event) {
+export function menuSources(posts,event,verified=false) {
   const ranked=posts.map(post=>({post,score:menuScore(post,event)})).filter(p=>p.score>0)
     .sort((a,b)=>b.score-a.score || Date.parse(b.post.at)-Date.parse(a.post.at)).map(p=>p.post);
-  const first=ranked[0];
-  if (!first || first.images?.length || !/https?:\/\//.test(first.text)) return ranked.slice(0,1);
+  const first=ranked.find(post=>verified || menuEditions(post.text).includes(event) || post.text.normalize('NFKC').includes(editions[event].season));
+  if (!first) return [];
+  if (first.images?.length || !/https?:\/\//.test(first.text)) return [first];
   // An offsite poster may be unavailable. Fill gaps only from this account's
   // public, same-edition offers, retaining a separate source for each item.
-  const supporting=ranked.slice(1).filter(post=>!/^@/.test(post.text) && !/配信告知|通販限定/.test(post.text) &&
+  const supporting=ranked.filter(post=>post!==first && !/^@/.test(post.text) && !/配信告知|通販限定/.test(post.text) &&
     (menuEditions(post.text).includes(event) || onEventDate(post,event)) &&
     /(?:円|セット.{0,5}(?:完売|\d限)|単品|頒布価格|ポーチ完売)/.test(post.text.normalize('NFKC')));
   return [first,...supporting.slice(0,5)];
@@ -39,7 +46,7 @@ function onEventDate(post,event,day) {
 export function announcementDay(post,event,day) {
   const named=menuEditions(post.text);
   const days=[...post.text.normalize('NFKC').matchAll(/(?:第\s*)?([123])\s*日目/g)];
-  return (!named.length || named.includes(event)) && !days.some(match=>Number(match[1])!==day) &&
+  return !conflictsWithComitia(post,event) && (named.includes(event) || !named.length && onEventDate(post,event,day)) && !days.some(match=>Number(match[1])!==day) &&
     (!onEventDate(post,event) || onEventDate(post,event,day));
 }
 const sourceOf=post=>'https://x.com/i/web/status/'+post.id;

@@ -1,4 +1,6 @@
 import {venueId} from './venue-ids.js';
+// COMITIA and its regional editions can use the same halls and booth notation as Comiket.
+export const mentionsComitia = value => /comitia|コミティア|こみてぃあ|(?:ティア|てぃあ|\btia)\s*[-#]?\s*\d{2,3}(?!\d)|(?:関西|関東|名古屋|北海道|九州|東北|新潟|みちのく|関|名|北)ティア|関コミ\s*\d/i.test(String(value ?? '').normalize('NFKC'));
 export const editions = {
   C109:{year:2026,season:'冬コミ',range:'12/29–31',dates:[29,30,31],month:12,weekdays:'火水木',
     days:['12/29 Tue','12/30 Wed','12/31 Thu'],absent:{3:[venueId.east1 + ':イ',venueId.east7 + ':N',venueId.east7 + ':O'],2:[venueId.west2 + ':き']}},

@@ -1,9 +1,9 @@
 import {venueId} from '../web/venue-ids.js';
 import {stockAnalysisInstructions,menuAnalysisInstructions} from './x-prompts.js';
-import {menuEditions,menuScore,menuSources,announcementDay,watchObservations} from './announcements.js';
+import {conflictsWithComitia,menuEditions,menuScore,menuSources,announcementDay,watchObservations} from './announcements.js';
 import {sendSiteEmail,emailAuthRoute,emailLoginConfigured,findEmailInvite,emailInviteViewer,activeEmailViewer} from './email-auth.js';
 import {c108Artwork,c108Samples} from '../web/c108-samples.js';
-import {defaultEdition,editions,editionExists,editionEnded} from '../web/events.js';
+import {defaultEdition,editions,mentionsComitia,editionExists,editionEnded} from '../web/events.js';
 import {buildBoard,ledger,settlement,stockState,stockLimit,observedStock,purchaseTaskKey,purchaseTotals,circlePriority,entryTicket,activeEntryTickets,announcedPlacement,xDisplayName,shortageReasons} from '../web/core.js';
 import {queueStates,queueLifetime,meetingPoints,scheduleStates,clockMinutes} from '../web/day-plans.js';
 
@@ -441,7 +441,8 @@ const watchItem={...itemSchema.properties.items.items,
 const boothUpdate={type:'object',additionalProperties:false,required:['status','time','evidence','postId'],
   properties:{postId:{type:'string'},status:{type:'string',enum:[...scheduleStates,'accept','letters','decline']},time:{type:['string','null']},evidence:{type:'string'}}
 };
-const watchSchema={...itemSchema,required:['items','booth'],properties:{
+const watchSchema={...itemSchema,required:['items','booth','excludedPostIds'],properties:{
+  excludedPostIds:{type:'array',items:{type:'string'}},
   items:{...itemSchema.properties.items,items:watchItem},booth:{type:'array',maxItems:40,items:boothUpdate}
 }};
 const imageFields = {
@@ -453,7 +454,8 @@ const importItem = {...itemSchema.properties.items.items,
   required:[...itemSchema.properties.items.items.required,...Object.keys(imageFields)],
   properties:{...itemSchema.properties.items.items.properties,...imageFields}
 };
-const importSchema = {...itemSchema,required:['items','newBookCover'],properties:{
+const importSchema = {...itemSchema,required:['items','newBookCover','conflictingEvent'],properties:{
+  conflictingEvent:{type:'boolean'},
   items:{...itemSchema.properties.items,items:importItem},
   newBookCover:{type:['object','null'],additionalProperties:false,required:['imageIndex','imageBox'],
     properties:{imageIndex:{type:'integer'},imageBox:{type:'array',items:{type:'integer'},minItems:4,maxItems:4}}}
@@ -489,12 +491,12 @@ async function reserveProviderCall(env,provider) {
   await quota(db,{team_id:'site-viewer:'+paidViewer},category,limits[0],86400000,provider==='x'?'This account has reached the site’s daily X allowance.':'This account has reached the site’s daily GPT allowance.');
   await quota(db,{team_id:'site-wide'},category,limits[1],86400000,provider==='x'?'The site has reached its daily X allowance.':'The site has reached its daily GPT allowance.');
 }
-async function analyze(env, posts, description, mode, knownItems) {
+async function analyze(env, posts, description, mode, knownItems, event) {
   if (!env.OPENAI_API_KEY) throw bad('An OpenAI API key has not been configured.',503);
   const records = posts.map(p => ({id:p.id,text:p.text,at:p.at}));
   const images = posts.flatMap(post => (post.images || []).map(image=>({...image,postId:post.id}))).slice(0,8);
-  const input = [{type:'input_text',text:JSON.stringify({posts:records,description,knownItems})},
-    ...images.flatMap((image,index)=>[{type:'input_text',text:'Attached image index '+index},{type:'input_image',image_url:image.url,detail:'high'}])];
+  const input = [{type:'input_text',text:JSON.stringify({event,posts:records,description,knownItems})},
+    ...images.flatMap((image,index)=>[{type:'input_text',text:'Attached image index '+index+' from post '+image.postId},{type:'input_image',image_url:image.url,detail:'high'}])];
   await reserveProviderCall(env,'ai');
   const res = await fetch('https://api.openai.com/v1/responses',{
     method:'POST',redirect:'error',headers:{Authorization:'Bearer ' + env.OPENAI_API_KEY,'Content-Type':'application/json'},signal:AbortSignal.timeout(50000),
@@ -515,6 +517,7 @@ async function analyze(env, posts, description, mode, knownItems) {
   const result = out.output?.flatMap(x => x.content || []).find(c => c.type === 'output_text')?.text;
   if (!result) throw bad('X analysis did not return a usable result.',502);
   const parsed=JSON.parse(result);
+  if (parsed.conflictingEvent===true) throw bad('This X post names a different edition.');
   const items=parsed.items.filter(p => str(p.name) && (mode==='watch' || p.purchasable === true)).map(p => {
     const photo = mode==='import' && int(p.imageIndex,images.length-1)!==null ? images[p.imageIndex] : undefined;
     const art = photoArt(photo,p.imageBox);
@@ -522,7 +525,7 @@ async function analyze(env, posts, description, mode, knownItems) {
   });
   const label=mode==='import' && parsed.newBookCover;
   const cover=label && photoArt(images[int(label.imageIndex,images.length-1)],label.imageBox);
-  return {items,...(cover?.box?{newBookCover:cover}:{}),booth:mode==='watch'?parsed.booth || []:[],usage:analysisUsage(out.usage)};
+  return {items,...(mode==='watch'?{excludedPostIds:parsed.excludedPostIds || []}:{}),...(cover?.box?{newBookCover:cover}:{}),booth:mode==='watch'?parsed.booth || []:[],usage:analysisUsage(out.usage)};
 }
 const xCreditMessage='Live searches are paused because the site has run out of X API credits or usage allowance.';
 async function alertOwnerAboutXCredits(env) {
@@ -574,7 +577,7 @@ async function xResource(env,path,params) {
   return data;
 }
 async function remotePosts(env,path,params) {
-  const data=await xResource(env,path,{...params,'tweet.fields':'author_id,created_at,note_tweet,entities,attachments','expansions':'attachments.media_keys,author_id','media.fields':'media_key,type,url,width,height','user.fields':'username,name'});
+  const data=await xResource(env,path,{...params,'tweet.fields':'author_id,created_at,note_tweet,entities,attachments','expansions':'attachments.media_keys,author_id','media.fields':'media_key,type,url,width,height,alt_text','user.fields':'username,name'});
   return (Array.isArray(data.data) ? data.data : data.data ? [data.data] : []).map(post => {
     const author=data.includes?.users?.find(u=>u.id===post.author_id);
     const links=[...(post.entities?.urls || []),...(post.note_tweet?.entities?.urls || [])].map(u=>u.expanded_url).filter(Boolean);
@@ -588,6 +591,7 @@ async function remotePosts(env,path,params) {
     return {
       id:post.id,at:post.created_at || '',text:post.note_tweet?.text || post.text || '',
       author:username(author?.username),authorName:str(author?.name),
+      comitiaMedia:links.some(mentionsComitia) || data.includes?.media?.some(m=>keys.has(m.media_key) && mentionsComitia(m.alt_text)) || false,
       catalogLink:links.find(link=>/^https:\/\/webcatalog\.circle\.ms\/(?:Perma\/)?Circle\/\d+\/?(?:[?#]|$)/i.test(link)),
       menuLinks:links.filter(u=>/^https:\/\/(?:[a-z0-9-]+\.fanbox\.cc\/posts\/|www\.pixiv\.net\/(?:[a-z]{2}\/)?artworks\/)\d+(?:[?#]|$)/i.test(u)).slice(0,4),
       images
@@ -620,9 +624,10 @@ async function refreshWatch(db, env, member, input) {
     if (!fetched.length) return {events:oldEvents};
     const relevant=/完売|売[り]?切|品切|残[り部少っ]|僅[少か]|少なく|あと少し|限|一人|ひとり|補充|再入荷|復活|欠席|遅刻|遅れ|撤収|離席|不在|戻[りっ]|再開|頒布|販売|開店|閉店|差し入れ|手紙|sold|stock|limit|clos|open|gift|away|back|per person/i;
     const posts=fetched.filter(post=>announcementDay(post,member.event,circle.day) && relevant.test(post.text)).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
-    const analysis=posts.length?await analyze(env,posts,member.event+' day '+circle.day,'watch',knownItems):{items:[],booth:[]};
+    const analysis=posts.length?await analyze(env,posts,member.event+' day '+circle.day,'watch',knownItems,member.event):{items:[],booth:[]};
     const {usage}=analysis;
-    const events=watchObservations(posts,knownItems,analysis.items,analysis.booth,member.event,circle.day);
+    const excluded=new Set(analysis.excludedPostIds);
+    const events=watchObservations(posts.filter(p=>!excluded.has(p.id)),knownItems,analysis.items,analysis.booth,member.event,circle.day);
     const cursor=fetched.map(p=>p.id).sort((a,b)=>BigInt(a)>BigInt(b)?-1:1)[0];
     const merged = [...new Map([...events,...oldEvents].reverse().map(e=>[e.source+':'+(e.type || e.kind+':'+e.name),e])).values()].sort((a,b)=>b.at-a.at).slice(0,80);
     await db.prepare('UPDATE watch SET cursor=?,events=? WHERE team_id=? AND circle_id=? AND run_at=?').bind(cursor,JSON.stringify(merged),member.team_id,circle.id,stamp).run();
@@ -632,23 +637,23 @@ async function refreshWatch(db, env, member, input) {
     throw error;
   }
 }
-const publicMenuKey = post => 'menu:v1:'+post.split('/').at(-1);
-const coverAccountKey = (event,account) => 'cover-account:v1:'+event+':'+account;
+const publicMenuKey = (event,post) => 'menu:v2:'+event+':'+post.split('/').at(-1);
+const coverAccountKey = (event,account) => 'cover-account:v2:'+event+':'+account;
 const sourceKey = post => 'https://x.com/i/web/status/'+post.split('/').at(-1);
 const publicCacheLifetime = 7*86400000;
 async function readPublicResource(db,key) {
   const row=await db.prepare('SELECT payload FROM public_catalog_cache WHERE cache_key=? AND expires_at>?').bind(key,now()).first();
   if (typeof row?.payload==='string') {
     const payload=JSON.parse(row.payload);
-    if (!key.startsWith('menu:v1:') || payload.items?.length) return payload;
+    if (!key.startsWith('menu:v2:') || payload.items?.length) return payload;
   }
   // The existing C108 gallery already contains verified public analyses.
-  const menu=c108Samples.find(sample=>publicMenuKey(sample.source)===key);
+  const menu=c108Samples.find(sample=>publicMenuKey('C108',sample.source)===key);
   if (menu) {
     const source=sourceKey(menu.source);
     return {source,items:menu.products.map(({name,kind,price,art})=>({name,kind,price,art,source,stock:'unknown'}))};
   }
-  const cover=c108Samples.find(sample=>'cover:v1:'+(sample.coverSource||sample.source).split('/').at(-1)===key
+  const cover=c108Samples.find(sample=>'cover:v2:C108:'+(sample.coverSource||sample.source).split('/').at(-1)===key
     || coverAccountKey('C108',sample.x)===key);
   return cover ? {cover:cover.cover,source:sourceKey(cover.coverSource||cover.source),author:cover.x} : null;
 }
@@ -659,7 +664,7 @@ async function cachedPublicResource(db,key,lifetime,load) {
   const locked=await db.prepare(`INSERT INTO public_catalog_cache(cache_key,lease,lease_until)
     VALUES(?,?,?) ON CONFLICT(cache_key) DO UPDATE SET lease=excluded.lease,lease_until=excluded.lease_until
     WHERE (public_catalog_cache.expires_at<=? OR
-      (excluded.cache_key LIKE 'menu:v1:%' AND json_array_length(public_catalog_cache.payload,'$.items')=0))
+      (excluded.cache_key LIKE 'menu:v2:%' AND json_array_length(public_catalog_cache.payload,'$.items')=0))
       AND public_catalog_cache.lease_until<=?`)
     .bind(key,lease,stamp+90000,stamp,stamp).run();
   if (!locked.meta.changes) {
@@ -745,7 +750,7 @@ async function discoverBooth(db,env,input,actor) {
   let placement, source;
   const attendance=new Map();
   for (const post of posts) {
-    if (post.author!==account || !/^[0-9]{5,24}$/.test(post.id)) continue;
+    if (post.author!==account || conflictsWithComitia(post,event) || !/^[0-9]{5,24}$/.test(post.id)) continue;
     const caption=post.text.normalize('NFKC');
     if (/一般参加|売り子|他サークル.*委託|お手伝い|ゲスト参加/.test(caption)) continue;
     // A withdrawal makes an earlier placement unsafe to apply automatically.
@@ -798,13 +803,13 @@ async function discoverMenu(db,env,input) {
   const sample=event==='C108' && c108Samples.find(s=>s.x===account && (!source || sourceKey(s.source)===source));
   if (sample) {
     const {name,day,hall,booth,cover,coverSource=sample.source}=sample;
-    const result=await readPublicResource(db,publicMenuKey(sample.source));
+    const result=await readPublicResource(db,publicMenuKey('C108',sample.source));
     const items=result.items.map(item=>({...item,adult:sample.products.some(p=>p.name===item.name && p.adult)}));
     return {...result,items,menuArt:photoArt(sample.products[0]?.art),circle:{name,day,hall,booth,cover,coverSource:sourceKey(coverSource)},cached:true};
   }
   // Discovery sends only a public account or post. Do not persist the lookup or its results for a personal import.
   const scope={team_id:'public-catalog-discovery'};
-  const savedSearch=!source && !archiveSearch[event] && await readPublicResource(db,'menus:v2:'+event+':'+account);
+  const savedSearch=!source && !archiveSearch[event] && await readPublicResource(db,'menus:v3:'+event+':'+account);
   let posts=savedSearch?.posts;
   if (!posts) {
     await quota(db,scope,'menu-search',800,86400000);
@@ -817,7 +822,7 @@ async function discoverMenu(db,env,input) {
   const artist=xDisplayName(post?.authorName,event).artist;
   const circle={name:artist || '@'+account,artist,...(post?announcedPlacement(post.text,event):{})};
   if (!post) return {circle,items:[]};
-  const cached=await readPublicResource(db,publicMenuKey(post.id));
+  const cached=await readPublicResource(db,publicMenuKey(event,post.id));
   const menuLink=post.menuLinks?.[0];
   const menuArt=/お品書き|おしながき|頒布物一覧/.test(post.text)?photoArt(post.images[0]):undefined;
   if (cached?.items?.length) return {...cached,circle,menuArt,menuLink,cached:true};
@@ -827,7 +832,7 @@ async function discoverMenu(db,env,input) {
     if (!candidates.some(p=>p.id===post.id)) candidates.unshift(post);
   }
   await quota(db,scope,'menu-analysis',60,86400000);
-  const {items,usage}=await analyze(env,candidates,'','import',[]);
+  const {items,usage}=await analyze(env,candidates,'','import',[],event);
   return {...publicAnalysisResult(items,candidates,source || sourceKey(post.id),usage),circle,menuArt,menuLink};
 }
 const menuWords=/品書き|おしながき|おし書き|お品がき|オシナガキ|頒布(?:物|品)?(?:一覧|リスト)|お品書/;
@@ -841,6 +846,7 @@ function artworkWindow(event) {
 }
 const menuCaptionForPlacement=text=>text.normalize('NFKC').replace(/(?:C|コミケ)\s*\d{3}\s*(?:の)?(?:既刊|旧刊|再販)/gi,'');
 function artworkEdition(post,event) {
+  if (conflictsWithComitia(post,event)) return false;
   const text=post.text.normalize('NFKC'), matches=menuEditions(text);
   if (matches.length) {
     // A new menu can explicitly list previous editions' back catalogue.
@@ -850,7 +856,7 @@ function artworkEdition(post,event) {
   }
   const at=Date.parse(post.at), {start,end}=artworkWindow(event);
   if (!(at>=start && at<end) || /前回|昨年|去年|来年|前々回|過去の|振り返/.test(text)) return false;
-  if (/コミティア|COMITIA|オンリーイベント/i.test(text)) return false;
+  if (/オンリーイベント/.test(text)) return false;
   if (text.includes(editions[event].season)) return true;
   const placement=announcedPlacement(event+' '+text,event);
   if (!placement.booth || !placement.day) return false;
@@ -912,7 +918,7 @@ async function editionArtwork(db,env,input) {
   if (!wantMenu && result.cover && !input.profile) return result;
   const needCover=wantCover && !result.cover;
   const eligible=p=>p.author===account && artworkEdition(p,event);
-  const stored=wantMenu && !refresh && await readPublicResource(db,'menus:v2:'+event+':'+account);
+  const stored=wantMenu && !refresh && await readPublicResource(db,'menus:v3:'+event+':'+account);
   const prior=[...identityPosts,...(stored?.posts || [])].filter(eligible);
   const supplied=url(input.source);
   if (supplied && wantMenu) {
@@ -982,7 +988,7 @@ async function editionArtwork(db,env,input) {
   const menus=wantMenu?[...new Map(posts.filter(p=>artworkMenu(p) && p.images?.length).map(p=>[p.id,p])).values()]:[];
   // Snowflake IDs order X posts chronologically without losing integer precision.
   menus.sort((a,b)=>b.id.length-a.id.length || b.id.localeCompare(a.id));
-  const menu=refresh?menus[0]:menuSources(menus,event)[0];
+  const menu=refresh?menus[0]:menuSources(menus,event,true)[0];
   if (!menu) return result;
   result.menuArt=photoArt(menu.images[0]);
   result.menuDay=announcedPlacement(event+' '+menuCaptionForPlacement(menu.text),event).day;
@@ -994,11 +1000,11 @@ async function editionArtwork(db,env,input) {
   const named=menu.text.normalize('NFKC').match(/サークル(?:名)?\s*[:：]\s*([^\n、。]{1,80})(?:\n|$)/);
   if (!result.circleName && named) result.circleName=named[1].trim();
   if (refresh && url(input.knownSource)===result.source) return {...result,unchanged:true};
-  const cached=await readPublicResource(db,publicMenuKey(menu.id));
+  const cached=await readPublicResource(db,publicMenuKey(event,menu.id));
   if (cached?.items?.length && (!input.retryCrops || cached.items.every(p=>p.adult || p.art?.box))) return {...result,items:cached.items};
   try {
     await quota(db,scope,'menu-analysis',60,86400000);
-    const {items,usage,newBookCover}=await analyze(env,[menu],'','import',[]);
+    const {items,usage,newBookCover}=await analyze(env,[menu],'','import',[],event);
     if (wantCover && !result.cover && newBookCover) {
       result.cover=newBookCover;
       result.coverSource=result.source;
@@ -1006,6 +1012,7 @@ async function editionArtwork(db,env,input) {
     }
     return {...result,...publicAnalysisResult(items,[menu],result.source,usage)};
   } catch (error) {
+    if (error.message==='This X post names a different edition.') throw error;
     // Keep the original poster usable even if analysis has exhausted its allowance.
     return {...result,analysisPending:true};
   }
@@ -1207,27 +1214,30 @@ async function handleApi(request, env, pathname, context) {
       return json(await snapshot(db,member));
     }
     if (pathname === '/api/public-catalog/lookup' && request.method==='POST') {
+      const event=member.event || defaultEdition;
       const source=url((await body(request)).source);
       if (!source) throw bad('Provide a valid X post URL.');
-      const cached=await readPublicResource(db,publicMenuKey(source));
+      const cached=await readPublicResource(db,publicMenuKey(event,source));
       return json({items:cached?.items || []});
     }
     if (pathname === '/api/public-catalog/cover' && request.method==='POST') {
+      const event=member.event || defaultEdition;
       const input=await body(request);
       const circle=JSON.parse(member.doc).circles.find(c=>c.id===input.circleId && c.shared===true);
       if (!circle) throw bad('Share this circle with the group first.',403);
       const source=url(input.source);
       if (input.source && !source) throw bad('Provide a valid X post URL.');
-      const accountKey=circle.x && coverAccountKey(member.event || defaultEdition,circle.x);
+      const accountKey=circle.x && coverAccountKey(event,circle.x);
       if (!source) {
         const previous=accountKey && await readPublicResource(db,accountKey);
         if (!previous) throw bad('No public cover was cached for this account and edition. Enter a public X post URL.',404);
         return json({...previous,cached:true});
       }
-      const key='cover:v1:'+source.split('/').at(-1);
+      const key='cover:v2:'+event+':'+source.split('/').at(-1);
       const result=await cachedPublicResource(db,key,publicCacheLifetime,async()=>{
         await quota(db,member,'cover',800,86400000);
         const [post]=await remotePosts(env,'tweets/'+source.split('/').at(-1),{});
+        if (post && !menuScore(post,event)) throw bad('This X post names a different edition.');
         const cover=photoArt(post?.images[0]);
         if (!cover) throw bad('The public post has no usable cover image.',404);
         return {cover,source,author:post.author};
@@ -1243,31 +1253,33 @@ async function handleApi(request, env, pathname, context) {
       return json(result);
     }
     if (pathname === '/api/import-x' && request.method === 'POST') {
+      const event=member.event || defaultEdition;
       const input = await body(request);
       const circle = JSON.parse(member.doc).circles.find(c => c.id === input.circleId && c.shared===true);
       if (!circle) throw bad('Share this circle with the group first.',403);
       const source=url(input.source), description=str(input.description,5000);
       if (input.source && !source) throw bad('Provide a valid X post URL.');
       const analyzeMenu=async(posts)=>{
+        if (posts.some(p=>!menuScore(p,event)) || mentionsComitia(description)) throw bad('This X post names a different edition.');
         if (!posts.length && !description) throw bad('No matching announcement in the last seven days. Paste a post URL or its text.',404);
         await quota(db,member,'import',80,86400000);
-        const {items,usage}=await analyze(env,posts,description,'import',[]);
+        const {items,usage}=await analyze(env,posts,description,'import',[],event);
         return publicAnalysisResult(items,posts,source || (posts[0] && sourceKey(posts[0].id)),usage);
       };
       if (source && !description) {
-        return json(await cachedPublicResource(db,publicMenuKey(source),publicCacheLifetime,async()=>
+        return json(await cachedPublicResource(db,publicMenuKey(event,source),publicCacheLifetime,async()=>
           analyzeMenu(await remotePosts(env,'tweets/'+source.split('/').at(-1),{}))));
       }
       if (source) return json(await analyzeMenu(await remotePosts(env,'tweets/'+source.split('/').at(-1),{})));
       if (!input.account) return json(await analyzeMenu([]));
       if (!circle.x) throw bad('Enter the circle\'s X account.');
-      const {posts}=await cachedPublicResource(db,'menus:v2:'+member.event+':'+circle.x,5*60000,async()=>{
+      const {posts}=await cachedPublicResource(db,'menus:v3:'+event+':'+circle.x,5*60000,async()=>{
         await quota(db,member,'menu-search',800,86400000);
-        return {posts:menuSources(await searchMenuPosts(env,circle.x,member.event),member.event)};
+        return {posts:menuSources(await searchMenuPosts(env,circle.x,event),event)};
       });
       if (description || !posts.length) return json(await analyzeMenu(posts));
-      if (posts.length===1) return json(await cachedPublicResource(db,publicMenuKey(posts[0].id),publicCacheLifetime,()=>analyzeMenu(posts)));
-      const key='menu-batch:v1:'+posts.map(post=>post.id).join(',');
+      if (posts.length===1) return json(await cachedPublicResource(db,publicMenuKey(event,posts[0].id),publicCacheLifetime,()=>analyzeMenu(posts)));
+      const key='menu-batch:v2:'+event+':'+posts.map(post=>post.id).join(',');
       return json(await cachedPublicResource(db,key,publicCacheLifetime,()=>analyzeMenu(posts)));
     }
     if (pathname === '/api/watch' && request.method === 'POST') {

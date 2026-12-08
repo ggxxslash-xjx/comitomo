@@ -1,7 +1,7 @@
 import {extraEntryTickets} from './deployment.js';
 import {venueId} from './venue-ids.js';
 import {t} from './locale.js';
-import {defaultEdition,editions} from './events.js';
+import {defaultEdition,editions,mentionsComitia} from './events.js';
 export const HALLS = [venueId.east1, venueId.east2, venueId.east3, venueId.east7, venueId.west1, venueId.west2, venueId.south1, venueId.south2];
 export const id = () => crypto.randomUUID();
 export const yen = n => '¥' + n.toLocaleString('ja-JP');
@@ -115,6 +115,7 @@ export function inheritCircles(current,previous,fromEdition) {
 
 export function announcedPlacement(text,event) {
   const edition=editions[event], caption=norm(text);
+  if (mentionsComitia(caption)) return {};
   const mentions=[...caption.matchAll(/(?:コミックマーケット|コミケ|[冬夏]コミ|\bC)\s*(\d{3})(?!\d)/gi)].map(m=>'C'+m[1]);
   if (!mentions.length || mentions.some(mention=>mention!==event)) return {};
   const days=new Set();
@@ -150,6 +151,7 @@ const displaySuffix=new RegExp('^(?:'+displayEdition+')?'+displayDay+'[・,:\\s-
 const displayDayOnly=new RegExp('^'+displayEdition+displayDay+displayEnd,'iu');
 export function xDisplayName(value,event) {
   const original=cleanName(value);
+  if (mentionsComitia(original)) return {artist:original};
   const edition=editions[event];
   for (const start of original.matchAll(/[#＃ＣCコ冬夏０-９0-9一二三月火水木金土日東西南]/gi)) {
     const prefix=original.slice(0,start.index).replace(/[\s@＠|｜【〖（(]+$/u,'');
