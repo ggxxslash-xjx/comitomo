@@ -10,21 +10,21 @@
 
 ## 私人清单留在本机，AI 帮你追品书和库存
 
-[![图示：私人采购资料的存储位置、公开品书识别和售罄后的路线更新](docs/images/00-privacy-ai.png)](docs/images/00-privacy-ai.png)
+[![图示：私人采购资料的存储位置、公开品书识别和售罄后的路线更新](docs/images/zh-CN/00-privacy-ai.png)](docs/images/zh-CN/00-privacy-ai.png)
 
 ## 图解コミとも
 
 点击图片可看原图。社团、商品、库存帖文、购买记录和结算金额均为虚构示例。
 
-[![主要功能总览](docs/images/04-feature-guide.png)](docs/images/04-feature-guide.png)
+[![主要功能总览](docs/images/zh-CN/04-feature-guide.png)](docs/images/zh-CN/04-feature-guide.png)
 
-[![准备模式的品书原图与单品切图](docs/images/01-preparation.png)](docs/images/01-preparation.png)
+[![准备模式的品书原图与单品切图](docs/images/zh-CN/01-preparation.png)](docs/images/zh-CN/01-preparation.png)
 
-[![当日地图与库存更新](docs/images/02-event-day.png)](docs/images/02-event-day.png)
+[![当日地图与库存更新](docs/images/zh-CN/02-event-day.png)](docs/images/zh-CN/02-event-day.png)
 
-[![拼团购买、交接与互抵结算](docs/images/03-group-settlement.png)](docs/images/03-group-settlement.png)
+[![拼团购买、交接与互抵结算](docs/images/zh-CN/03-group-settlement.png)](docs/images/zh-CN/03-group-settlement.png)
 
-[![现场取货、现金支援与备份](docs/images/05-field-tools.png)](docs/images/05-field-tools.png)
+[![现场取货、现金支援与备份](docs/images/zh-CN/05-field-tools.png)](docs/images/zh-CN/05-field-tools.png)
 
 ## 使用方法
 

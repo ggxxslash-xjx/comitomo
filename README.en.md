@@ -10,21 +10,21 @@ An unofficial Comic Market web app for circle favorites, group purchasing, venue
 
 ## A private shopping list, with AI to track menus and stock
 
-[![Where private shopping plans are stored, how AI reads a menu, and how a sellout changes the route](docs/images/00-privacy-ai.png)](docs/images/00-privacy-ai.png)
+[![Where private shopping plans are stored, how AI reads a menu, and how a sellout changes the route](docs/images/en/00-privacy-ai.png)](docs/images/en/00-privacy-ai.png)
 
 ## Feature guide
 
 Open any image to view it at full size. Circles, merchandise, posts, purchases, and balances are fictional.
 
-[![Feature overview](docs/images/04-feature-guide.png)](docs/images/04-feature-guide.png)
+[![Feature overview](docs/images/en/04-feature-guide.png)](docs/images/en/04-feature-guide.png)
 
-[![Original menu and individual item crops](docs/images/01-preparation.png)](docs/images/01-preparation.png)
+[![Original menu and individual item crops](docs/images/en/01-preparation.png)](docs/images/en/01-preparation.png)
 
-[![Event-day map and stock updates](docs/images/02-event-day.png)](docs/images/02-event-day.png)
+[![Event-day map and stock updates](docs/images/en/02-event-day.png)](docs/images/en/02-event-day.png)
 
-[![Group purchases, handoffs and net settlement](docs/images/03-group-settlement.png)](docs/images/03-group-settlement.png)
+[![Group purchases, handoffs and net settlement](docs/images/en/03-group-settlement.png)](docs/images/en/03-group-settlement.png)
 
-[![Booth pickups, cash help and backups](docs/images/05-field-tools.png)](docs/images/05-field-tools.png)
+[![Booth pickups, cash help and backups](docs/images/en/05-field-tools.png)](docs/images/en/05-field-tools.png)
 
 ## Using the app
 
