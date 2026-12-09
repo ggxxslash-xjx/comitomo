@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:84, date:'2026-12-09', notes:['Bulk artwork lookup retries interrupted connections and keeps completed work.']},
   {version:83, date:'2026-12-09', notes:['X imports skip COMITIA booths and menus when planning for Comiket.']},
   {version:82, date:'2026-12-07', notes:['Group assignments now show circle covers and item thumbnails. Tap an image to enlarge it.']},
   {version:81, date:'2026-12-07', notes:['The hosted app and the public demo now share the same release.']},

@@ -305,7 +305,11 @@ async function request(path, data, {using=token,method=data===undefined?'GET':'P
   if (localDemo) throw Error(tr(demoApiHelp));
   const profile=viewer?.id;
   const res = await fetch('/api/'+path,{method,redirect:'error',headers:{...(keySetupEnabled()?keyHeaders(path,data):{}),...(using?{Authorization:'Bearer '+using}:{}),...(data!==undefined?{'Content-Type':'application/json'}:{})},...(data===undefined?{}:{body:JSON.stringify(data)}),cache:'no-store',signal:AbortSignal.timeout(path==='capabilities'?6500:path==='team' || path==='member'?10000:85000)});
-  const payload = await res.json().catch(()=>({error:tr('The site is temporarily unavailable.')}));
+  const payload = await res.json().catch(error=>{
+    // A truncated successful lookup must not mark a circle as checked for the day.
+    if (res.ok && (path==='personal/artwork' || path==='public-catalog/discover')) throw error;
+    return {error:tr('The site is temporarily unavailable.')};
+  });
   if (profile && viewer?.id===profile) {
     const dailyError=dailyXMessages.find(reason=>matchesTranslation(payload.error,reason) || matchesTranslation(payload.searchError,reason));
     if (dailyError && payload.retryAt) recordDailyXLimit(dailyError,payload.retryAt);
@@ -1636,6 +1640,23 @@ const batchTitle='Fill missing covers & menus';
 const matchMessages={noPost:'No matching announcement for this event',noPhoto:'Announcement found without a retrievable picture',noMatch:'Images found, but none identified as a cover or menu',unresolved:'Could not verify the artist’s account'};
 let artworkBatch, artworkReady, artworkTimer;
 const artworkInterval=24*3600000;
+const artworkConnectionNotice='The artwork connection was interrupted. Saved images are safe. Tap the bulk search button to resume.';
+function artworkConnectionError() {
+  return Object.assign(Error(tr(artworkConnectionNotice)),{artworkConnection:true});
+}
+function artworkConnectionPause() {
+  // Older WebKit and Chromium builds stored the native fetch message as a 15-minute pause.
+  return matchesTranslation(local.mediaError,artworkConnectionNotice) ||
+    /^(?:Load failed|Failed to fetch|NetworkError when attempting to fetch resource\.?|The operation timed out\.?)$/i.test(local.mediaError || '');
+}
+function clearArtworkConnectionPause() {
+  if (!artworkConnectionPause()) return;
+  delete local.mediaError;
+  delete local.mediaRetryAt;
+  delete local.mediaInterruptedSince;
+  delete local.mediaInterruptedLatest;
+  persist();
+}
 const autoMediaNote='Artwork lookup covers every day. Each request uses one public circle name or X handle. Images are saved on this device.';
 function needsCrops(circle) {
   const sheet=menuReference(circle) || localArtwork('menu',circle.id);
@@ -1651,6 +1672,7 @@ function pendingCrops(circle) {
 function mediaStatus() {
   if (localDemo) return tr('Cover and menu images can be added from your device.');
   if (artworkBatch) return tr('Checked {done}/{total} circles',{done:artworkBatch.rows.length,total:artworkBatch.total});
+  if (local.mediaRetryAt>Date.now() && artworkConnectionPause()) return tr(artworkConnectionNotice);
   if (local.mediaRetryAt>Date.now() && hasCreditPause(local)) return tr('X previously reported insufficient credits. Retry using the bulk cover and menu search.');
   if (local.mediaRetryAt>Date.now()) return [local.mediaError,resetTimeText(local.mediaRetryAt)].filter(Boolean).join(' · ');
   return tr(autoMediaNote)+(local.artworkEstimatedUsd?' · '+tr('Estimated GPT cost for this event’s artwork: US$')+local.artworkEstimatedUsd.toFixed(4):'');
@@ -1685,18 +1707,22 @@ async function automaticArtwork(force=false) {
     if (changed) modify(shared);
   }
   if (force && artworkBatch && !artworkBatch.checkLatest) artworkBatch.repeatFor=scope;
+  if (force && !navigator.onLine) flash(tr('Offline'));
   if (!profile || !artworkReady || !navigator.onLine || backupRestoring || artworkBatch) return;
   await artworkReady;
   if (viewer?.id!==profile || local!==scope || artworkBatch) return;
-  const paused=local.mediaRetryAt>Date.now() && !(force && hasCreditPause(local));
+  const paused=local.mediaRetryAt>Date.now() && !(force && (hasCreditPause(local) || artworkConnectionPause()));
+  const resumeSince=artworkConnectionPause()?local.mediaInterruptedSince:0;
+  const checkLatest=force || !!(resumeSince && !paused && local.mediaInterruptedLatest);
   const candidates=local.circles.filter(c=>{
     const download=(pendingPhoto(c) || pendingCrops(c)) && (force || !(c.mediaDownloadRetryAt>Date.now()));
-    const lookup=(mediaWork(c) || force) && (force || !(c.mediaNextAt>Date.now())) &&
+    if (resumeSince && c.artworkCheckedAt>=resumeSince && !download) return false;
+    const lookup=(mediaWork(c) || checkLatest) && (checkLatest || !(c.mediaNextAt>Date.now())) &&
       (knownArtwork(c) || (!paused && viewer.paid!==false && providerAvailable('x')));
     return download || lookup;
   });
   if (candidates.length) {
-    const run=()=>runArtworkBatch(candidates,true,false,false,true,force);
+    const run=()=>runArtworkBatch(candidates,true,false,false,true,checkLatest);
     if (navigator.locks) await navigator.locks.request('comitomo-media:'+localKey,{ifAvailable:true},lock=>{
       if (lock && viewer?.id===profile && local===scope && JSON.stringify(read(localKey)?.local || local)===JSON.stringify(local)) return run();
     });
@@ -1755,7 +1781,7 @@ function batchStatus(run) {
 }
 async function runArtworkBatch(candidates,byName,refresh,recoverOnly=false,background=false,checkLatest=false) {
   if (artworkBatch) return;
-  const run={checkLatest,total:candidates.length,rows:[],current:'',stopped:false,cost:0};
+  const run={startedAt:(artworkConnectionPause() && local.mediaInterruptedSince) || Date.now(),checkLatest,total:candidates.length,rows:[],current:'',stopped:false,cost:0};
   artworkBatch=run;
   const scope=local, profile=viewer.id;
   if (!background) modal(tr(refresh?'Check again for menus':batchTitle),'<p role="status" data-batch-status></p><div class="batch-results"></div>'+
@@ -1765,13 +1791,28 @@ async function runArtworkBatch(candidates,byName,refresh,recoverOnly=false,backg
   const queue=[...candidates].sort((a,b)=>Number(!knownArtwork(a))-Number(!knownArtwork(b)) || Number(!pendingPhoto(a))-Number(!pendingPhoto(b)) || Number(!!a.mediaNextAt)-Number(!!b.mediaNextAt) ||
     Number(!handle(a.x))-Number(!handle(b.x)) || (a.artworkCheckedAt || 0)-(b.artworkCheckedAt || 0));
   const replies=new Map();
+  if (checkLatest || !(local.mediaRetryAt>Date.now())) clearArtworkConnectionPause();
   let retryCredits=checkLatest;
   const searchPaused=()=>local.mediaRetryAt>Date.now() && !(retryCredits && hasCreditPause(local));
   async function queryOnce(path,query) {
     const key=path+JSON.stringify(query);
     if (background && (searchPaused() || viewer.paid===false || !providerAvailable('x'))) return;
     if (!replies.has(key)) {
-      const result=await request(path,query,{using:''});
+      let result;
+      for (let attempt=0;attempt<2;attempt++) {
+        try {
+          result=await request(path,query,{using:''});
+          break;
+        } catch (error) {
+          if (!['TypeError','AbortError','TimeoutError','SyntaxError'].includes(error.name)) throw error;
+          if (attempt || !navigator.onLine || error.name==='TimeoutError') {
+            throw artworkConnectionError();
+          }
+          await new Promise(resolve=>setTimeout(resolve,1200));
+          if (!active() || searchPaused()) return;
+          if (!navigator.onLine) throw artworkConnectionError();
+        }
+      }
       const cost=Number(result.usage?.estimatedUsd) || 0;
       run.cost+=cost;
       if (cost && viewer?.id===profile && local===scope) {
@@ -1874,11 +1915,20 @@ async function runArtworkBatch(candidates,byName,refresh,recoverOnly=false,backg
       } catch (error) {
         note=[error.message,resetTimeText(error.data?.retryAt)].filter(Boolean).join(' · ');
         if (!current()) break;
-        if (background && error.code && navigator.onLine) {
+        if (error.artworkConnection) {
+          if (background && !searchPaused()) {
+            local.mediaInterruptedSince=run.startedAt;
+            local.mediaInterruptedLatest=run.checkLatest;
+            local.mediaError=artworkConnectionNotice;
+            local.mediaRetryAt=Date.now()+60000;
+            persist();
+          }
+          run.stopped=true;
+        } else if (background && error.code && navigator.onLine) {
           if ([401,402,403,429,502,503].includes(error.code)) pauseArtwork(error.message,error.data?.retryAt);
           else { circle.mediaNextAt=Date.now()+artworkInterval; persist(); }
         } else if ([401,402,403,429,502,503].includes(error.code) || !navigator.onLine || !error.code) {
-          if (background && navigator.onLine) pauseArtwork(error.message);
+          if (background && navigator.onLine) { circle.mediaNextAt=Date.now()+60000; persist(); flash(error.message); }
           run.stopped=true;
         }
       }
@@ -2026,9 +2076,11 @@ async function readPublicPhoto(url) {
     if (direct.ok) return await direct.blob();
   } catch { /* Some browsers cannot read cross-origin image pixels. */ }
   if (/^https:\/\/pbs\.twimg\.com\/media\/[\w-]+(?:\.(?:jpg|jpeg|png|webp))?$/.test(url)) {
-    const fallback=await fetch('/api/personal/photo',{...options,method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({url}),cache:'no-store',signal:AbortSignal.timeout(24000)});
-    if (fallback.ok) return await fallback.blob();
+    try {
+      const fallback=await fetch('/api/personal/photo',{...options,method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({url}),cache:'no-store',signal:AbortSignal.timeout(24000)});
+      if (fallback.ok) return await fallback.blob();
+    } catch { throw artworkConnectionError(); }
   }
   throw Error(tr('Could not save the image on this device.'));
 }
@@ -3492,7 +3544,9 @@ setInterval(()=>{
 setInterval(refreshInheritedBooths,5*60000);
 setInterval(scheduleArtwork,60000);
 window.addEventListener('online',()=>{
-  networkDown=false; void loadCapabilities()?.then(()=>{ scheduleArtwork(); return reconnect(); });
+  networkDown=false;
+  if (viewer && local && artworkConnectionPause()) { local.mediaRetryAt=0; persist(); }
+  void loadCapabilities()?.then(()=>{ scheduleArtwork(); return reconnect(); });
 });
 window.addEventListener('offline',()=>render());
 window.addEventListener('pagehide',()=>{
