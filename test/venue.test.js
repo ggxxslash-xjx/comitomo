@@ -55,3 +55,22 @@ test('uses the C108 layouts, dates and day-specific exclusions for example stops
   const route=venueRoute([eastStopA,eastStopB],{hall:'东2',day:2},'C108');
   assert.ok(route.legs.every(leg=>leg.path.length>1));
 });
+
+test('keeps successive east hall wall booths on the entrance-connected aisle',()=>{
+  const hall='东1';
+  const stops=['ア-05a','ア-06a','ア-04a','ア-15b'].map(booth=>({hall,booth,day:2}));
+  for (const event of ['C109','C108']) {
+    const {mapped,legs}=venueRoute(stops,{hall},event);
+    assert.equal(legs.length,4);
+    for (const [i,leg] of legs.entries()) {
+      assert.ok(leg.path.length>1,event+' '+stops[i].booth);
+      if (i) assert.deepEqual(leg.path[0],legs[i-1].path.at(-1));
+      const [x,y]=mapped[i].location.point;
+      const [ax,ay]=leg.path.at(-1);
+      assert.ok(Math.hypot(x-ax,y-ay)<10,'ends at the booth aisle');
+    }
+    const back=walkingLeg(hall,mapped[3].location.point,mapped[2].location.point,event);
+    assert.deepEqual(back[0],legs[3].path.at(-1));
+    assert.deepEqual(back.at(-1),legs[3].path[0]);
+  }
+});

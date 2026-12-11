@@ -73,6 +73,8 @@ function hallGrid(hall,event) {
   const [x1,y1] = grid.cell([left+width,top+height]);
   const open = (x,y) => x>=x0 && x<=x1 && y>=y0 && y<=y1 && grid.open(x,y);
   const data = {...grid,open,cache:new Map()};
+  data.entry = nearest(data,plan.entry);
+  if (data.entry!==-1) data.fromEntry = walkTree(data,data.entry);
   hallGrids.set(key,data);
   return data;
 }
@@ -118,9 +120,12 @@ export function walkingLeg(hall, from, to,event=defaultEdition) {
   const key = from.join(',')+'>'+to.join(',');
   if (grid.cache.has(key)) return grid.cache.get(key);
   let result = [];
-  const start = nearest(grid,from);
+  // Arrive and depart on the same public aisle, even if an isolated cell
+  // behind a wall booth is slightly closer to its table centre.
+  const publicStart = nearest(grid,from,grid.fromEntry);
+  const start = publicStart!==-1 ? publicStart : nearest(grid,from);
   if (start!==-1) {
-    const tree=walkTree(grid,start);
+    const tree=start===grid.entry ? grid.fromEntry : walkTree(grid,start);
     const end=nearest(grid,to,tree);
     if (end!==-1) {
       const walk=[end];
