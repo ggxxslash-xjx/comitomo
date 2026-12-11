@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:86, date:'2026-12-12', notes:['Saving an X account now resets the previous name lookup for that circle.']},
   {version:85, date:'2026-12-12', notes:['Indoor routes now follow a continuous aisle between wall booths.']},
   {version:84, date:'2026-12-09', notes:['Bulk artwork lookup retries interrupted connections and keeps completed work.']},
   {version:83, date:'2026-12-09', notes:['X imports skip COMITIA booths and menus when planning for Comiket.']},

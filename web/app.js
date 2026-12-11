@@ -496,6 +496,7 @@ async function sync() {
 }
 const quietlySync = () => sync().catch(()=>{});
 function modify(share=false,redraw=true) {
+  repairArtworkMatches(local);
   const queue=share && token;
   if (queue) {
     if (!writePending) queuedRevision=pendingSave ? pendingSave.revision+1 : memberRevision(snapshot);
@@ -1470,6 +1471,7 @@ async function savePlannerChanges(profile,{incoming={},files=new Map(),clearSamp
       editActive?.(next);
       active=next;
     }
+    repairArtworkMatches(next.local);
     stage(key,previous,JSON.stringify(next));
   }
   const written=[];
@@ -1637,7 +1639,23 @@ function planChange(control,operation) {
   if (count) count.textContent=tr('Selected')+' × '+planCount(circleListProducts(circle));
 }
 const batchTitle='Fill missing covers & menus';
-const matchMessages={noPost:'No matching announcement for this event',noPhoto:'Announcement found without a retrievable picture',noMatch:'Images found, but none identified as a cover or menu',unresolved:'Could not verify the artist’s account'};
+const matchMessages={noPost:'No matching announcement for this event',noPhoto:'Announcement found without a retrievable picture',noMatch:'Images found, but none identified as a cover or menu',unresolved:'Could not identify an X account from the circle name. Enter the account in the circle details.'};
+function resetArtworkLookup(circle) {
+  delete circle.artworkMatch;
+  delete circle.artworkCheckedAt;
+  delete circle.mediaNextAt;
+}
+function repairArtworkMatches(planner) {
+  let changed=false;
+  for (const circle of planner.circles) {
+    // Older records kept the failed name search even after an account was saved.
+    if (circle.artworkMatch==='unresolved' && handle(circle.x)) {
+      resetArtworkLookup(circle);
+      changed=true;
+    }
+  }
+  return changed;
+}
 let artworkBatch, artworkReady, artworkTimer;
 const artworkInterval=24*3600000;
 const artworkConnectionNotice='The artwork connection was interrupted. Saved images are safe. Tap the bulk search button to resume.';
@@ -1794,7 +1812,7 @@ async function runArtworkBatch(candidates,byName,refresh,recoverOnly=false,backg
   if (checkLatest || !(local.mediaRetryAt>Date.now())) clearArtworkConnectionPause();
   let retryCredits=checkLatest;
   const searchPaused=()=>local.mediaRetryAt>Date.now() && !(retryCredits && hasCreditPause(local));
-  async function queryOnce(path,query) {
+  async function queryOnce(path,query,current) {
     const key=path+JSON.stringify(query);
     if (background && (searchPaused() || viewer.paid===false || !providerAvailable('x'))) return;
     if (!replies.has(key)) {
@@ -1809,7 +1827,7 @@ async function runArtworkBatch(candidates,byName,refresh,recoverOnly=false,backg
             throw artworkConnectionError();
           }
           await new Promise(resolve=>setTimeout(resolve,1200));
-          if (!active() || searchPaused()) return;
+          if (!current() || searchPaused()) return;
           if (!navigator.onLine) throw artworkConnectionError();
         }
       }
@@ -1830,7 +1848,10 @@ async function runArtworkBatch(candidates,byName,refresh,recoverOnly=false,backg
       if (background && searchPaused() && !knownArtwork(circle) && !pendingPhoto(circle) && !pendingCrops(circle)) continue;
       run.current=circle.name; batchStatus(run);
       let note='';
-      const current=()=>active() && local.circles.includes(circle);
+      let lookupAccount=handle(circle.x);
+      const lookupName=circle.name;
+      const current=()=>active() && local.circles.includes(circle) && handle(circle.x)===lookupAccount &&
+        (!!lookupAccount || circle.name===lookupName);
       try {
         let downloadFailed=await cacheDiscoveryArtwork(circle,circle.products,true);
         if (!current()) break;
@@ -1852,14 +1873,14 @@ async function runArtworkBatch(candidates,byName,refresh,recoverOnly=false,backg
             const pendingSource=postUrl(circle.pendingArtworkPost || (needsCrops(circle) && !need.cover && !updateMenu?circle.menuSource:''));
             const query={event:EVENT,...identity,...need,...(profileNeeded?{profile:true}:{}),...(pendingSource?{source:pendingSource}:{}),...(needsCrops(circle)?{retryCrops:true}:{}),...(updateMenu?{refresh:true}:{}),
               ...(updateMenu && !needsCrops(circle) && postUrl(circle.menuAnalyzedPost)?{knownSource:postUrl(circle.menuAnalyzedPost)}:{})};
-            result=await queryOnce('personal/artwork',query);
+            result=await queryOnce('personal/artwork',query,current);
             if (!current()) break;
             const alternate=circle.day && result?.otherMenus?.find(p=>p.day===circle.day);
             if (alternate) {
               result={...result,menuDay:alternate.day,menuArt:alternate.menuArt,source:alternate.source,items:[],analysisPending:true,unchanged:false};
               if (refresh && circle.menuAnalyzedPost===alternate.source) { result.unchanged=true; result.analysisPending=false; }
               else try {
-                const analysis=await queryOnce('public-catalog/discover',{account:result.account,event:EVENT,source:alternate.source});
+                const analysis=await queryOnce('public-catalog/discover',{account:result.account,event:EVENT,source:alternate.source},current);
                 result={...result,items:analysis.items,analysisPending:false};
               } catch { /* Preserve the verified day-specific poster if its analysis is unavailable. */ }
             }
@@ -1867,7 +1888,7 @@ async function runArtworkBatch(candidates,byName,refresh,recoverOnly=false,backg
           if (!current()) break;
           if (result) {
             if (!result.searchError && result.checkedSource===circle.pendingArtworkPost) delete circle.pendingArtworkPost;
-            if (result.unresolved) note=tr('Could not verify the artist’s account');
+            if (result.unresolved) note=tr(matchMessages.unresolved);
             else {
               const allowMenu=need.menu && (!circle.day || !result.menuDay || result.menuDay===circle.day);
               if (need.cover && result.cover && !circle.personalCover) {
@@ -1881,7 +1902,10 @@ async function runArtworkBatch(candidates,byName,refresh,recoverOnly=false,backg
               if (!note && !result.cover && !result.menuArt && matchMessages[result.matchStatus]) note=tr(matchMessages[result.matchStatus]);
 
               if (result.artist && (!circle.artist || circle.artist==='@'+result.account)) circle.artist=xDisplayName(result.artist,EVENT).artist;
-              if (!circle.shared && !circle.x && result.account) circle.x=result.account;
+              if (!circle.shared && !lookupAccount && result.account) {
+                circle.x=result.account;
+                lookupAccount=handle(result.account);
+              }
               if (result.placement && (!circle.hall || !circle.booth || !circle.day || circle.hall.length===1)) {
                 const before=[circle.day,circle.hall,circle.booth].join('/');
                 const status=fillInheritedBooth(circle,{placement:result.placement,source:result.placementSource});
@@ -1897,6 +1921,7 @@ async function runArtworkBatch(candidates,byName,refresh,recoverOnly=false,backg
             circle.artworkCheckedAt=Date.now();
             if (!persist()) throw Error(tr('Could not save the image on this device.'));
             downloadFailed=await cacheDiscoveryArtwork(circle,circle.products,true);
+            if (!current()) break;
             if (result.searchError) {
               note=[note,localizedError(result.searchError),resetTimeText(result.retryAt)].filter(Boolean).join(' · ');
               if (background) pauseArtwork(result.searchError,result.retryAt);
@@ -3065,7 +3090,9 @@ dialog.addEventListener('submit',async event=>{
       const priority=circlePriority(field('priority'));
       const edited=priority!==circlePriority(c.priority) || c.priorityEdited===true;
       if (c.boothSource && (c.day!==day || c.hall!==hall || c.booth!==booth || c.x!==x)) delete c.boothSource;
-      Object.assign(c,{name:cleanName(field('name')),artist:cleanName(field('artist')),day,hall,booth,x,catalog,memo:field('memo'),priority,priorityEdited:edited,shared,assignee:field('assignee')});
+      const name=cleanName(field('name'));
+      if (handle(c.x)!==x || (!x && c.name!==name)) resetArtworkLookup(c);
+      Object.assign(c,{name,artist:cleanName(field('artist')),day,hall,booth,x,catalog,memo:field('memo'),priority,priorityEdited:edited,shared,assignee:field('assignee')});
       tidyCircleNames(c);
       if (!previous) local.circles.push(c);
       if (day) ui.day=day;
@@ -3449,7 +3476,7 @@ function openViewer(profile) {
   const seedDemo=localDemo && !local.demoGroup && local.circles.length===0 && !read(demoOptOutKey);
   if (seedDemo) enterDemoGroup();
   else if (localDemo && local.demoGroup) snapshot=demoGroup(EVENT).snapshot;
-  if (seedDemo) persist();
+  if (repairArtworkMatches(local) || seedDemo) persist();
   const stoppedSharing=!hasPlanningGroup() && stopSharingCircles();
   if (inherited.changed || stoppedSharing) modify(inherited.shared,false);
   render();

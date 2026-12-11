@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Saving an X account now resets the previous name lookup for that circle.":["Xアカウントを保存すると、以前のサークル名検索の結果をリセットします。","保存 X 账号后会清除之前按社团名称查询的结果。","儲存 X 帳號後會清除先前按社團名稱查詢的結果。","Saving an X account now resets the previous name lookup for that circle.","X 계정을 저장하면 이전 서클 이름 검색 결과가 초기화됩니다."],
   "Indoor routes now follow a continuous aisle between wall booths.":["壁際のスペースを続けて回るとき、館内ルートが途中で途切れる問題を修正しました。","修复了连续经过靠墙摊位时馆内路线中断的问题。","修正了連續經過靠牆攤位時館內路線中斷的問題。","Indoor routes now follow a continuous aisle between wall booths.","벽쪽 부스를 연이어 방문할 때 관내 경로가 끊기던 문제를 수정했습니다."],
   "The artwork connection was interrupted. Saved images are safe. Tap the bulk search button to resume.":["画像の検索中に通信が途切れました。保存済みの画像はそのままです。一括検索ボタンを押すと再開できます。", "图片补全的连接已中断，已保存的图片仍在。点击“一键补全封面图和品书”即可重试。", "圖片補全時連線中斷，已儲存的圖片仍在。點選批次補全按鈕即可重試。", "The artwork connection was interrupted. Saved images are safe. Tap the bulk search button to resume.", "이미지를 찾는 중 연결이 끊겼습니다. 저장한 이미지는 유지됩니다. 일괄 검색 버튼을 눌러 다시 시도하세요."],
   "Bulk artwork lookup retries interrupted connections and keeps completed work.":["一括画像検索で通信が途切れたときに再試行し、保存済みの結果を保持します。", "一键补全遇到连接中断时会重试，并保留已完成的结果。", "一鍵補全遇到連線中斷時會重試，並保留已完成的結果。", "Bulk artwork lookup retries interrupted connections and keeps completed work.", "일괄 이미지 검색 중 연결이 끊기면 재시도하고 완료된 결과를 유지합니다."],
@@ -163,7 +164,7 @@ export const translations = {
   "Stop lookup": ["取得を停止","停止补全","停止補全","Stop lookup","조회 중단"],
   "Checked {done}/{total} circles": ["{done}/{total}サークル確認済み","已检查 {done}/{total} 个社团","已檢查 {done}/{total} 個社團","Checked {done}/{total} circles","{total}곳 중 {done}곳 확인"],
   "No X account": ["Xアカウント未登録","缺少 X 账号","缺少 X 帳號","No X account","X 계정 없음"],
-  "Could not verify the artist’s account": ["作家のアカウントを特定できません","未能确认画师账号","未能確認畫師帳號","Could not verify the artist’s account","작가 계정을 확인할 수 없음"],
+  "Could not identify an X account from the circle name. Enter the account in the circle details.":["サークル名からXアカウントを特定できませんでした。サークル詳細にアカウントを入力してください。","未能从社团名称识别 X 账号。请在社团详情中填写账号。","未能從社團名稱辨識 X 帳號。請在社團詳情中填寫帳號。","Could not identify an X account from the circle name. Enter the account in the circle details.","서클 이름으로 X 계정을 찾지 못했습니다. 서클 상세 정보에 계정을 입력해 주세요."],
   "Item analysis pending": ["頒布物の解析は未完了","品书单品待识别","品書單品待辨識","Item analysis pending","개별 품목 분석 대기"],
   "Cover and menu still missing": ["カット・お品書き未取得","仍缺封面和品书","仍缺封面和品書","Cover and menu still missing","표지·품목표 없음"],
   "Cover still missing": ["カット未取得","仍缺封面","仍缺封面","Cover still missing","표지 없음"],
