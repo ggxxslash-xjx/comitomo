@@ -76,13 +76,14 @@ for (const engine of [webkit,chromium]) {
       await page.locator('#dialog [data-action=close]').click();
       if (await nav.isVisible()) await checkDock(bottom);
     }
-    // Reproduce a short fixed container inside a taller touchable window.
+    // The installed window can be shorter than the physical display.
     await page.setViewportSize({width:669,height:902});
-    const shortShell=await page.addStyleTag({content:'.standalone-app #app{bottom:82px}'});
-    await page.evaluate(()=>window.dispatchEvent(new Event('resize')));
-    await page.waitForFunction(()=>Math.abs(document.querySelector('#app').getBoundingClientRect().bottom-innerHeight)<1);
+    await page.evaluate(()=>{
+      Object.defineProperties(screen,{width:{configurable:true,value:669},height:{configurable:true,value:984}});
+      window.dispatchEvent(new Event('resize'));
+    });
     await checkDock();
-    await shortShell.evaluate(node=>node.remove());
+    assert.equal(await page.locator('#app').evaluate(el=>el.style.height),'');
     await page.locator('[data-action=changelog]').click();
     await page.locator('.screen-fit summary').click();
     await page.locator('[name=screen-fit]').selectOption('auto');

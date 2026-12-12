@@ -2949,7 +2949,8 @@ dialog.addEventListener('change',event=>{
   }
 });
 document.addEventListener('click',event=>{
-  const btn=event.target.closest('button[data-action],.venue-marker[data-action],.venue-hall-hit[data-action]');
+  const btn=event.target.closest('button[data-action],.venue-marker[data-action],.venue-hall-hit[data-action]') ||
+    event.target.closest('.circle-row')?.querySelector('button.circle-open');
   if (!btn) return;
   if (btn.dataset.action==='cover-preview') { showCoverPreview(btn); return; }
   if (btn.dataset.action==='plan-step') { planChange(btn,qty=>qty+Number(btn.dataset.delta)); return; }
