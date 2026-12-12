@@ -46,6 +46,33 @@ for (const engine of [webkit,chromium]) {
       await checkDock();
     }
     await page.locator('#query').blur();
+    // Model a root offset left behind by the keyboard or the OS when resuming.
+    // The list intentionally scrolls inside main; its position must survive recovery.
+    const listPosition=await main.evaluate(el=>{ el.scrollTop=180; return el.scrollTop; });
+    const displaced=await page.evaluate(()=>{
+      const spacer=document.createElement('div');
+      spacer.id='viewport-test-spacer';
+      spacer.style.cssText='position:absolute;top:calc(100% + 80px);height:1px;width:1px;pointer-events:none';
+      document.documentElement.append(spacer);
+      window.scrollTo(0,54);
+      return window.scrollY;
+    });
+    assert.equal(displaced,54,'fixture displaces the root independently of the list');
+    // A smaller visual viewport belongs to the keyboard; a zoomed one can pan.
+    for (const [field,value] of [['height',480],['scale',1.5]]) {
+      const offset=await page.evaluate(async ([field,value])=>{
+        Object.defineProperty(visualViewport,field,{value,configurable:true});
+        visualViewport.dispatchEvent(new Event('resize'));
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        delete visualViewport[field];
+        return window.scrollY;
+      },[field,value]);
+      assert.equal(offset,displaced);
+    }
+    await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+    await page.waitForFunction(()=>window.scrollY===0,null,{timeout:2000});
+    assert.equal(await main.evaluate(el=>el.scrollTop),listPosition);
+    await page.evaluate(()=>document.querySelector('#viewport-test-spacer').remove());
     const scroller=await main.elementHandle();
     await nav.locator('[data-id=ledger]').click();
     assert.ok(await scroller.evaluate(el=>el===document.querySelector('main')));

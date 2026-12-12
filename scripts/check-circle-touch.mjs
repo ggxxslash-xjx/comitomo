@@ -59,6 +59,14 @@ for (const engine of [webkit,chromium]) {
         await tap(close);
         await dialog.waitFor({state:'hidden',timeout:3000});
       }
+      await tap(page.locator('.mobile-nav [data-id=ledger]'));
+      await page.locator('.mobile-nav [data-id=ledger].active').waitFor();
+      await tap(page.locator('.brand'));
+      await page.locator('.mobile-nav [data-id=circles].active').waitFor();
+      await tap(page.locator('.release-link'));
+      await page.locator('#dialog[open] .release-history').waitFor();
+      await tap(page.locator('#dialog [data-action=close]'));
+      await page.locator('#dialog[open]').waitFor({state:'hidden'});
       await page.close();
     }
     console.log(engine.name()+': coordinate taps on neighboring rows, booth cells and dialog close passed');

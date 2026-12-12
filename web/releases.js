@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:88, date:'2026-12-12', notes:['The Home Screen app realigns the whole window when returning to it or closing the keyboard.']},
   {version:87, date:'2026-12-12', notes:['Improved touch alignment in the circle list and details on installed mobile apps.']},
   {version:86, date:'2026-12-12', notes:['Saving an X account now resets the previous name lookup for that circle.']},
   {version:85, date:'2026-12-12', notes:['Indoor routes now follow a continuous aisle between wall booths.']},

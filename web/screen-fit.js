@@ -15,9 +15,18 @@ export function setFit(mode) {
 }
 function measure() {
   frame=0;
+  const vv=window.visualViewport;
+  const root=document.documentElement;
+  // Only main is meant to scroll in the installed shell. After a keyboard
+  // dismissal or resume, WebKit may still hit-test at the old document offset.
+  if (document.visibilityState==='visible' && vv && Math.abs(vv.scale-1)<0.01 &&
+      Math.abs(vv.height-root.clientHeight)<=2 && Math.abs(vv.width-root.clientWidth)<=2) {
+    root.scrollTop=0;
+    root.scrollLeft=0;
+    if (document.body.scrollTop || document.body.scrollLeft) document.body.scrollTo(0,0);
+  }
   const output=document.querySelector('[data-screen-metrics]');
   if (output) {
-    const vv=window.visualViewport;
     const bounds=document.querySelector('#app').getBoundingClientRect();
     const size=(w,h)=>Math.round(w)+' × '+Math.round(h);
     output.textContent=[size(screen.width,screen.height),size(vv?.width ?? innerWidth,vv?.height ?? innerHeight),size(bounds.width,bounds.height)].join(' / ');
@@ -33,5 +42,8 @@ export function installScreenFit() {
   try { saved=localStorage.getItem(fitKey); } catch {}
   if (saved==='auto' || saved==='cover') applyFit(saved);
   for (const event of ['pageshow','resize','orientationchange','focusout']) window.addEventListener(event,scheduleMeasurement);
+  document.addEventListener('visibilitychange',scheduleMeasurement);
   window.visualViewport?.addEventListener('resize',scheduleMeasurement);
+  window.visualViewport?.addEventListener('scroll',scheduleMeasurement);
+  scheduleMeasurement();
 }
