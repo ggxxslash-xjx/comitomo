@@ -1,4 +1,5 @@
 // Package only the browser assets needed by the public, backend-free demo.
+import {offlineWorker} from './offline-worker.mjs';
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 
 const root = new URL('../', import.meta.url);
@@ -16,7 +17,7 @@ const assets = [
   ...[64, 180, 192, 512].map(size => 'hinata-' + size + '.png'),
 ];
 const index = await readFile(new URL('index.html', source), 'utf8');
-const worker = await readFile(new URL('sw.js',source),'utf8');
+const worker = offlineWorker(await readFile(new URL('sw.js',source),'utf8'),await readFile(new URL('releases.js',source)));
 const artwork = ['demo-covers.webp', 'demo-prints.webp', 'demo-postcards.webp'];
 const demoWorker = worker.replace("'/app.webmanifest'", ["'/app.webmanifest'", ...artwork.map(name=>"'/" + name + "'")].join(', '));
 if (demoWorker===worker) throw new Error('Could not add demo artwork to the offline cache');

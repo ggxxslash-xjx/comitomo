@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:91, date:'2026-12-18', notes:['Tap the logo to check for updates. The offline app now refreshes with every release.']},
   {version:90, date:'2026-12-18', notes:['X imports now check pinned posts and recognize formal booth announcements without an edition number.']},
   {version:89, date:'2026-12-18', notes:['Fixed X imports, image downloads and menu analysis. Bulk lookup now pauses on server errors.']},
   {version:88, date:'2026-12-12', notes:['The Home Screen app realigns the whole window when returning to it or closing the keyboard.']},

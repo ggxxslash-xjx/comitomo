@@ -2960,7 +2960,47 @@ document.addEventListener('click',event=>{
   if (btn.dataset.action==='plan-step') { planChange(btn,qty=>qty+Number(btn.dataset.delta)); return; }
   act(btn.dataset.action,btn.dataset.id,btn.dataset.day?Number(btn.dataset.day):undefined).catch(error=>flash(error.message));
 });
+let checkingVersion=false;
+async function checkInstalledVersion() {
+  const registration=await navigator.serviceWorker.getRegistration(appBase);
+  if (!registration) return;
+  if (!registration.installing && !registration.waiting) await registration.update();
+  const worker=registration.installing || registration.waiting || registration.active;
+  if (!worker || worker.state==='activated') return;
+  await new Promise((resolve,reject)=>{
+    const changed=()=>{
+      if (worker.state!=='activated' && worker.state!=='redundant') return;
+      worker.removeEventListener('statechange',changed);
+      if (worker.state==='activated') resolve(); else reject(Error('Update failed'));
+    };
+    worker.addEventListener('statechange',changed);
+    changed();
+  });
+}
+async function reopenApp() {
+  if (checkingVersion) return;
+  checkingVersion=true;
+  flash(tr('Checking for updates…'));
+  let timeout;
+  try {
+    await Promise.race([checkInstalledVersion(),new Promise((_,reject)=>{
+      timeout=setTimeout(()=>reject(Error('Update timed out')),20000);
+    })]);
+    location.assign(eventPath);
+  } catch {
+    flash(tr('Could not update. Your offline version is still available. Tap the logo to retry.'));
+  } finally {
+    clearTimeout(timeout);
+    checkingVersion=false;
+  }
+}
 root.addEventListener('click',event=>{
+  if (event.target.closest('a.brand') && event.button===0 && !event.metaKey && !event.ctrlKey &&
+      !event.shiftKey && !event.altKey && navigator.onLine && navigator.serviceWorker?.controller) {
+    event.preventDefault();
+    void reopenApp();
+    return;
+  }
   if (event.target.closest('#chatgpt-sign-in')) openAppLogin(event);
   if (event.target.closest('#email-change')) {
     emailForCode='';
@@ -3554,7 +3594,7 @@ function loadCapabilities() {
 render();
 void loadCapabilities();
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{});
   navigator.serviceWorker.addEventListener('message',event=>{
     const {type,event:edition,day}=event.data || {};
     const action={cash:'support-day','cash-support':'support-day',task:'task-day',stock:'stock-day',meeting:'outing-meeting-day'}[type];

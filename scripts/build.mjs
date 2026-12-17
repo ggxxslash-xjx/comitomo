@@ -1,4 +1,5 @@
 // Bundle the Worker and browser assets using only the Node.js standard library.
+import {offlineWorker} from './offline-worker.mjs';
 import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 
 const root = new URL('../', import.meta.url);
@@ -38,6 +39,8 @@ for (const filename of (await readdir(new URL('web/', root))).sort()) {
   const encoding = type === 'image/png' ? 'base64' : 'utf8';
   assets[path] = [type, await readFile(new URL('web/' + filename, root), encoding)];
 }
+
+assets['/sw.js'][1]=offlineWorker(assets['/sw.js'][1],assets['/releases.js'][1]);
 
 const [
   deployment, gallery, venueIds, events, dayPlans, core, email, announcements, prompts, api, entry,

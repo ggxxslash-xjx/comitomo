@@ -1,3 +1,4 @@
+import {offlineWorker} from './offline-worker.mjs';
 import {providerPaths,acceptsAI} from '../web/provider-keys.js';
 import {createServer} from 'node:http';
 import {mkdir,readdir,readFile} from 'node:fs/promises';
@@ -83,7 +84,8 @@ const server=createServer(async (incoming,outgoing)=>{
     }
     const name = pathname === '/' ? 'index.html' : pathname.slice(1);
     if (!/^[\w.-]+\.(?:html|js|css|webmanifest|svg|png)$/.test(name)) { outgoing.writeHead(404).end(); return; }
-    const page = await readFile(new URL('../web/' + name,import.meta.url));
+    let page = await readFile(new URL('../web/' + name,import.meta.url));
+    if (name==='sw.js') page=offlineWorker(page.toString(),await readFile(new URL('../web/releases.js',import.meta.url)));
     outgoing.writeHead(200,{'Content-Type':types[name.split('.').pop()],'Cache-Control':'no-cache','Referrer-Policy':'no-referrer'});
     outgoing.end(incoming.method === 'HEAD' ? undefined : page);
   } catch (error) {
