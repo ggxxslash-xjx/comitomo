@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:89, date:'2026-12-18', notes:['Fixed X imports, image downloads and menu analysis. Bulk lookup now pauses on server errors.']},
   {version:88, date:'2026-12-12', notes:['The Home Screen app realigns the whole window when returning to it or closing the keyboard.']},
   {version:87, date:'2026-12-12', notes:['Improved touch alignment in the circle list and details on installed mobile apps.']},
   {version:86, date:'2026-12-12', notes:['Saving an X account now resets the previous name lookup for that circle.']},

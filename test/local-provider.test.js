@@ -11,7 +11,7 @@ import {test} from 'node:test';
 function mockUpstream(url, options) {
   const {origin} = new URL(url);
   const headers = new Headers(options.headers);
-  if (options.redirect !== 'error' || headers.has('x-comitomo-x-key') || headers.has('x-comitomo-ai-key')) {
+  if (options.redirect !== 'manual' || headers.has('x-comitomo-x-key') || headers.has('x-comitomo-ai-key')) {
     throw Error('Unexpected provider request');
   }
   if (origin === 'https://api.x.com' && headers.get('authorization') === 'Bearer fixture-x') {

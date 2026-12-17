@@ -772,7 +772,7 @@ async function refreshInheritedBooths() {
         if (error.data?.providerIssue==='x-credits') break;
         if (error.code===401) { can.inheritedBooths=false; break; }
         if (!navigator.onLine || !error.code) break;
-        if (error.code===429) {
+        if (error.code===429 || error.code>=500) {
           local.boothSearchPausedUntil=Date.now()+3600000;
           modify(false,false);
           break;
@@ -1949,10 +1949,13 @@ async function runArtworkBatch(candidates,byName,refresh,recoverOnly=false,backg
             persist();
           }
           run.stopped=true;
+        } else if ([401,402,403,429].includes(error.code) || error.code>=500) {
+          if (background) pauseArtwork(error.message,error.data?.retryAt);
+          run.stopped=true;
         } else if (background && error.code && navigator.onLine) {
-          if ([401,402,403,429,502,503].includes(error.code)) pauseArtwork(error.message,error.data?.retryAt);
-          else { circle.mediaNextAt=Date.now()+artworkInterval; persist(); }
-        } else if ([401,402,403,429,502,503].includes(error.code) || !navigator.onLine || !error.code) {
+          circle.mediaNextAt=Date.now()+artworkInterval;
+          persist();
+        } else if (!navigator.onLine || !error.code) {
           if (background && navigator.onLine) { circle.mediaNextAt=Date.now()+60000; persist(); flash(error.message); }
           run.stopped=true;
         }

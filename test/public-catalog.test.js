@@ -245,7 +245,7 @@ test('serves public artwork on the same origin when a browser cannot read the CD
   const calls=[];
   t.mock.method(globalThis,'fetch',async (remote,options)=>{
     calls.push(remote);
-    assert.equal(options.redirect,'error');
+    assert.equal(options.redirect,'manual');
     return remote.endsWith('name=orig')?new Response(null,{status:503}):
       new Response(new Uint8Array([255,216,255]),{headers:{'Content-Type':'image/jpeg'}});
   });
@@ -342,4 +342,41 @@ test('X discovery rejects COMITIA metadata before AI and rejects a conflicting p
     assert.deepEqual(await response.json(),{error:'This X post names a different edition.'});
   }
   assert.equal(ai,2);
+});
+
+test('X lookup works on manual-only Workers and refuses redirects without a second paid call',async t=>{
+  const path='/api/personal/placement';
+  const env={DB:{prepare:()=>({bind:()=>({run:()=>({meta:{changes:1}})})})},
+    COMITOMO_LOCAL_DEVELOPMENT:true,X_BEARER_TOKEN:'example-token'};
+  const query=()=>api(new Request('https://example.test'+path,{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({event:'C109',account:'qa_artist',allowDayOnly:true})
+  }),env,path);
+  t.mock.method(Date,'now',()=>Date.UTC(2026,11,17));
+  let reply=()=>Response.json({data:[{id:'9876543210',text:'C109 2日目にサークル参加します',author_id:'qa'}],
+    includes:{users:[{id:'qa',username:'qa_artist',name:'作家'}]}});
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    if (options.redirect==='error') throw TypeError('Unsupported redirect mode');
+    calls.push([new URL(url).hostname,options.redirect]);
+    return reply();
+  });
+  const good=await query();
+  assert.equal(good.status,200);
+  assert.equal((await good.json()).placement.day,2);
+  for (const [mock,expected] of [
+    [()=>Response.redirect('https://unrelated.invalid/secret',307),/redirect/],
+    [()=>{throw new TypeError('private upstream detail');},/connect/],
+    [()=>{throw new DOMException('private upstream detail','TimeoutError');},/timed out/],
+    [()=>new Response('<html>private upstream detail</html>'),/unreadable/],
+    [()=>Response.json({data:[null]}),/unreadable/]
+  ]) {
+    reply=mock;
+    const result=await query();
+    assert.equal(result.status,503);
+    const {error}=await result.json();
+    assert.match(error,expected);
+    assert.doesNotMatch(error,/qa_artist|example-token|unrelated|private upstream detail/);
+  }
+  assert.deepEqual(calls,Array(6).fill(['api.x.com','manual']));
 });

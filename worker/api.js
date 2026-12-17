@@ -491,6 +491,22 @@ async function reserveProviderCall(env,provider) {
   await quota(db,{team_id:'site-viewer:'+paidViewer},category,limits[0],86400000,provider==='x'?'This account has reached the site’s daily X allowance.':'This account has reached the site’s daily GPT allowance.');
   await quota(db,{team_id:'site-wide'},category,limits[1],86400000,provider==='x'?'The site has reached its daily X allowance.':'The site has reached its daily GPT allowance.');
 }
+// Some Workers reject redirect: 'error' before sending the request. Never
+// follow redirects with credentials, even when the target looks familiar.
+async function providerFetch(address,options) {
+  let response;
+  try {
+    response=await fetch(address,{...options,redirect:'manual'});
+  } catch (error) {
+    const timedOut=error?.name==='TimeoutError' || error?.name==='AbortError';
+    throw bad(timedOut?'The external service timed out.':'The server could not connect to the external service.',503);
+  }
+  if (response.status>=300 && response.status<400) {
+    await response.body?.cancel().catch(()=>{});
+    throw bad('The external service returned an unexpected redirect. The request was stopped.',503);
+  }
+  return response;
+}
 async function analyze(env, posts, description, mode, knownItems, event) {
   if (!env.OPENAI_API_KEY) throw bad('An OpenAI API key has not been configured.',503);
   const records = posts.map(p => ({id:p.id,text:p.text,at:p.at}));
@@ -498,8 +514,8 @@ async function analyze(env, posts, description, mode, knownItems, event) {
   const input = [{type:'input_text',text:JSON.stringify({event,posts:records,description,knownItems})},
     ...images.flatMap((image,index)=>[{type:'input_text',text:'Attached image index '+index+' from post '+image.postId},{type:'input_image',image_url:image.url,detail:'high'}])];
   await reserveProviderCall(env,'ai');
-  const res = await fetch('https://api.openai.com/v1/responses',{
-    method:'POST',redirect:'error',headers:{Authorization:'Bearer ' + env.OPENAI_API_KEY,'Content-Type':'application/json'},signal:AbortSignal.timeout(50000),
+  const res = await providerFetch('https://api.openai.com/v1/responses',{
+    method:'POST',headers:{Authorization:'Bearer ' + env.OPENAI_API_KEY,'Content-Type':'application/json'},signal:AbortSignal.timeout(50000),
     body:JSON.stringify({
       model:'gpt-6.2-sol',reasoning:{effort:'low'},store:false,max_output_tokens:mode==='watch'?6500:2800,
       instructions: mode === 'watch' ? stockAnalysisInstructions : menuAnalysisInstructions,
@@ -550,7 +566,7 @@ async function xResource(env,path,params) {
   const endpoint = new URL('https://api.x.com/2/' + path);
   for (const [key,value] of Object.entries(params)) endpoint.searchParams.set(key,value);
   await reserveProviderCall(env,'x');
-  const res = await fetch(endpoint,{redirect:'error',headers:{Authorization:'Bearer ' + env.X_BEARER_TOKEN},signal:AbortSignal.timeout(15000)});
+  const res = await providerFetch(endpoint,{headers:{Authorization:'Bearer ' + env.X_BEARER_TOKEN},signal:AbortSignal.timeout(15000)});
   if ([402,403,429].includes(res.status)) {
     const problem=await res.json().catch(()=>null);
     const reasons=[problem?.type,problem?.title,problem?.reason,...(Array.isArray(problem?.errors)?problem.errors.flatMap(e=>[e?.type,e?.title,e?.reason]):[])];
@@ -569,7 +585,11 @@ async function xResource(env,path,params) {
   }
   if (res.status === 404 || res.status === 403) throw bad('The X post is unavailable or the API project lacks read access.',502);
   if (!res.ok) throw bad('X API returned ' + res.status + '. Check the balance and rate limits.',res.status === 429 ? 429 : 502);
-  const data = await res.json();
+  const data = await res.json().catch(()=>null);
+  if (!data || typeof data!=='object' || Array.isArray(data) ||
+      (Array.isArray(data.data) && data.data.some(post=>!post || typeof post!=='object'))) {
+    throw bad('X returned an unreadable response. Try again later.',503);
+  }
   if (Array.isArray(data.data) || data.data?.id || data.meta?.result_count===0 && !data.errors?.length) {
     env.xRead.status='ok';
     env.xRead.at=now();
@@ -1021,7 +1041,7 @@ async function editionArtwork(db,env,input) {
 async function servePublicPhoto(remote,cacheControl) {
   for (const size of ['orig','large']) {
     try {
-      const photo=await fetch(remote+'?name='+size,{redirect:'error',signal:AbortSignal.timeout(10000)});
+      const photo=await providerFetch(remote+'?name='+size,{signal:AbortSignal.timeout(10000)});
       const type=photo.headers.get('Content-Type')?.split(';')[0];
       if (photo.ok && ['image/jpeg','image/png','image/webp'].includes(type) && Number(photo.headers.get('Content-Length'))<=20000000) {
         return new Response(photo.body,{headers:{'Content-Type':type,'Cache-Control':cacheControl,'X-Content-Type-Options':'nosniff'}});

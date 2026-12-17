@@ -14,7 +14,8 @@ test('distinguishes OpenAI billing errors from temporary throttling',async t=>{
     [{code:'unrecognized_upstream_code'},429,'429']
   ];
   let error;
-  t.mock.method(globalThis,'fetch',async url=>{
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    assert.equal(options.redirect,'manual');
     assert.equal(url,'https://api.openai.com/v1/responses');
     return Response.json({error:{...error,message:'mock upstream detail'}},{status:429});
   });

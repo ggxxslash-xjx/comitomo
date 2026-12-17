@@ -27,6 +27,7 @@ for (const engine of [webkit,chromium]) {
         if (account==='qa_second') return route.abort('failed');
         if (calls.length===1) return route.fulfill({status:200,contentType:'application/json',body:'{'});
       }
+      if (mode==='server') return route.fulfill({status:500,json:{error:'The service is temporarily unavailable. Try again later.'}});
       if (mode==='quota') return route.fulfill({status:429,json:{error:'This account has reached the site’s daily X allowance.',retryAt:limit}});
       return route.fulfill({json:{account,matchStatus:'noPost'}});
     });
@@ -55,7 +56,22 @@ for (const engine of [webkit,chromium]) {
     await button.click();
     assert.equal((await state()).mediaRetryAt,limit);
     assert.equal(calls.length,6);
+    // A server fault must not drain the remaining queue, even after reopening.
+    mode='server';
+    await page.evaluate(()=>{
+      const key='comike-together-v1',data=JSON.parse(localStorage.getItem(key));
+      delete data.local.mediaRetryAt;
+      delete data.local.mediaError;
+      for (const circle of data.local.circles) circle.mediaNextAt=Date.now()+86400000;
+      localStorage.setItem(key,JSON.stringify(data));
+    });
+    await page.reload();
+    await button.click();
+    await status.filter({hasText:'temporarily unavailable'}).waitFor();
+    assert.ok((await state()).mediaRetryAt>Date.now());
+    await button.click();
+    assert.equal(calls.length,7);
     assert.deepEqual(errors,[]);
-    console.log(engine.name()+': interrupted lookup, legacy pause, saved progress, immediate resume and quota checks passed');
+    console.log(engine.name()+': interrupted lookup, legacy pause, saved progress, immediate resume and quota and 500 stop checks passed');
   } finally { await browser.close(); }
 }
