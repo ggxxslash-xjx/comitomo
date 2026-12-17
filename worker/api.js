@@ -598,6 +598,9 @@ async function xResource(env,path,params) {
 }
 async function remotePosts(env,path,params) {
   const data=await xResource(env,path,{...params,'tweet.fields':'author_id,created_at,note_tweet,entities,attachments','expansions':'attachments.media_keys,author_id','media.fields':'media_key,type,url,width,height,alt_text','user.fields':'username,name'});
+  return normalizePosts(data);
+}
+function normalizePosts(data) {
   return (Array.isArray(data.data) ? data.data : data.data ? [data.data] : []).map(post => {
     const author=data.includes?.users?.find(u=>u.id===post.author_id);
     const links=[...(post.entities?.urls || []),...(post.note_tweet?.entities?.urls || [])].map(u=>u.expanded_url).filter(Boolean);
@@ -740,6 +743,39 @@ function withDisplayPlacement(base,display,event,account) {
   if (old && (!placement.booth || old.booth && old.hall?.length>=placement.hall.length)) return result;
   return {...result,status:'found',placement,source:'https://x.com/'+account};
 }
+const otherParticipation=/一般参加|売り子|他サークル.*委託|お手伝い|ゲスト参加/;
+const withdrawn=/落選|参加を見送|欠席(?:します|いたします)|今回は欠席|不参加/;
+const announcedCircle=text=>text.match(/(?:あなた|貴方)のサークル「([^」]{1,160})」/)?.[1]?.trim();
+
+// Only the formal allocation notice can establish an edition without a number.
+// Read the allocation clause alone so unrelated dates in the rest of the post cannot set the day.
+function boothAnnouncement(post,event,start,end) {
+  const text=post.text.normalize('NFKC');
+  if (menuEditions(text).length) return announcedPlacement(text,event);
+  const at=Date.parse(post.at);
+  if (!(at>=start && at<end) || /前回|昨年|去年|来年|前々回|過去の|振り返|オンリーイベント/.test(text) ||
+      text.includes(editions[event].season==='冬コミ'?'夏コミ':'冬コミ')) return {};
+  const notices=[...text.matchAll(/(?:あなた|貴方)のサークル「[^」]{1,160}」は[、,\s]*([月火水木金土日])曜日?\s*([東西南]地区[^。]{1,90}?)に配置され(?:ました|ています)/g)];
+  if (notices.length!==1 || !editions[event].weekdays.includes(notices[0][1])) return {};
+  const [,weekday,location]=notices[0];
+  const place=announcedPlacement(event+' '+weekday+'曜日 '+location,event);
+  return place.day===editions[event].weekdays.indexOf(weekday)+1 && place.booth && place.hall ? place : {};
+}
+
+async function boothProfile(env,account,start,end) {
+  const {data,includes}=await xResource(env,'users/by/username/'+account,{
+    'user.fields':'name,username,pinned_tweet_id,protected',expansions:'pinned_tweet_id',
+    'tweet.fields':'author_id,created_at,note_tweet,entities,referenced_tweets'
+  });
+  if (username(data?.username)!==account || data.protected) return {};
+  const display=str(data.name);
+  const pin=includes?.tweets?.find(p=>p?.id===data.pinned_tweet_id);
+  const at=Date.parse(pin?.created_at);
+  if (!data.id || !pin || pin.author_id!==data.id || !/^[0-9]{5,24}$/.test(pin.id) ||
+      pin.referenced_tweets?.length || !(at>=start && at<end)) return {display};
+  const [post]=normalizePosts({data:pin,includes:{...includes,users:[data]}});
+  return {display,post};
+}
 async function discoverBooth(db,env,input,actor) {
   if (!actor) throw bad('Sign in to look up booths automatically.',401);
   const account=username(input?.account), event=requestedEdition(input?.event);
@@ -755,7 +791,7 @@ async function discoverBooth(db,env,input,actor) {
   const number=event.slice(1);
   const terms='('+event+' OR #'+event+' OR "コミケ'+number+'" OR "コミケ '+number+'" OR "コミックマーケット'+number+'" OR "コミックマーケット '+number+'" OR "'+edition.season+number+'")';
   const dateParam=time=>new Date(time).toISOString().replace('.000Z','Z');
-  let posts;
+  let posts,searchError;
   try {
     posts=await remotePosts(env,'tweets/search/all',{
       query:'from:'+account+' '+terms+' -is:retweet',max_results:'10',start_time:dateParam(startTime),
@@ -763,42 +799,62 @@ async function discoverBooth(db,env,input,actor) {
     });
   } catch (error) {
     if (error.status!==502) throw error;
-    const profile=withDisplayPlacement({status:'missing',retryAt},await accountDisplayName(env,account),event,account);
-    if (profile.status==='found') return profile;
-    throw error;
+    searchError=error;
+    posts=[];
   }
-  let placement, source;
+  const cutoff=Math.min(end,stamp+1);
+  const match=list=>matchBoothPosts(list,account,event,startTime,cutoff,input.allowDayOnly===true);
+  let result=match(posts);
+  let display=posts.find(p=>p.author===account)?.authorName;
+  // A profile lookup also returns the pin, with no separate request for its text.
+  if (result.status==='missing' || result.status==='found' && !result.placement.booth) {
+    let profile;
+    try { profile=await boothProfile(env,account,startTime,cutoff); }
+    catch (error) {
+      if (!result.placement || ![502,503].includes(error.status)) throw error;
+    }
+    display=profile?.display || display;
+    if (profile?.post && !posts.some(p=>p.id===profile.post.id)) result=match([...posts,profile.post]);
+  }
+  if (result.status==='withdrawn') return {status:'missing',retryAt};
+  result=withDisplayPlacement({...result,retryAt},display || '',event,account);
+  if (searchError && result.status==='missing') throw searchError;
+  return result;
+}
+
+function matchBoothPosts(posts,account,event,start,end,allowDayOnly) {
+  let placement,source,circleName;
   const attendance=new Map();
   for (const post of posts) {
     if (post.author!==account || conflictsWithComitia(post,event) || !/^[0-9]{5,24}$/.test(post.id)) continue;
     const caption=post.text.normalize('NFKC');
-    if (/一般参加|売り子|他サークル.*委託|お手伝い|ゲスト参加/.test(caption)) continue;
+    if (otherParticipation.test(caption)) continue;
     // A withdrawal makes an earlier placement unsafe to apply automatically.
-    if (/落選|参加を見送|欠席(?:します|いたします)|今回は欠席|不参加/.test(caption)) {
+    if (withdrawn.test(caption)) {
+      if (!menuEditions(caption).includes(event)) continue;
       if (placement || attendance.size) break;
-      return {status:'missing',retryAt};
+      return {status:'withdrawn'};
     }
-    const parsed=announcedPlacement(caption,event);
+    const parsed=boothAnnouncement(post,event,start,end);
     if (!parsed.day) continue;
-    if (input.allowDayOnly===true && (parsed.booth || /サークル参加|出展します|出展予定|出店します|配置され|スペースをいただ|新刊を頒布/.test(post.text))) {
+    if (allowDayOnly && (parsed.booth || /サークル参加|出展します|出展予定|出店します|配置され|スペースをいただ|新刊を頒布/.test(post.text))) {
       attendance.set(parsed.day,sourceKey(post.id));
     }
     if (!parsed.hall || !parsed.booth) continue;
     if (placement && (placement.day!==parsed.day || placement.booth.toLowerCase()!==parsed.booth.toLowerCase() ||
-        !(placement.hall.startsWith(parsed.hall) || parsed.hall.startsWith(placement.hall)))) return {status:'ambiguous',retryAt};
+        !(placement.hall.startsWith(parsed.hall) || parsed.hall.startsWith(placement.hall)))) return {status:'ambiguous'};
     if (!placement || parsed.hall.length>placement.hall.length) {
       placement=parsed;
+      circleName=announcedCircle(post.text);
       source=sourceKey(post.id);
     }
   }
-  if (attendance.size>1) return {status:'ambiguous',retryAt};
+  if (attendance.size>1) return {status:'ambiguous'};
   if (!placement && attendance.size) {
     const [[day,post]]=attendance;
     placement={day}; source=post;
   }
-  const own=posts.find(p=>p.author===account);
-  const display=own?.authorName || (!own?await accountDisplayName(env,account):'');
-  return withDisplayPlacement(placement?{status:'found',placement,source,retryAt}:{status:'missing',retryAt},display,event,account);
+  return placement?{status:'found',placement,source,circleName}:{status:'missing'};
 }
 async function findCircleCover(db,env,input) {
   const account=username(input.account), event=requestedEdition(input.event), source=url(input.source);
@@ -984,7 +1040,7 @@ async function editionArtwork(db,env,input) {
     const {post,place}=confirmed[0];
     result.placement=place;
     result.placementSource=sourceKey(post.id);
-    result.circleName=post.text.match(/(?:あなた|貴方)のサークル「([^」]{1,160})」/)?.[1];
+    result.circleName=announcedCircle(post.text);
     result.artist=xDisplayName(post.authorName,event).artist;
   }
   if (input.profile && !liveDisplay && (!result.searchError || profileAfterSearchError)) {

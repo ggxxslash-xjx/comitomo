@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "X imports now check pinned posts and recognize formal booth announcements without an edition number.":["Xからの取り込みで固定ポストも確認し、開催回の記載がない正式な配置通知にも対応しました。","从 X 导入时会补查置顶帖，也能识别未写届次的正式摊位通知。","從 X 匯入時會補查置頂貼文，也能辨識未寫屆次的正式攤位通知。","X imports now check pinned posts and recognize formal booth announcements without an edition number.","X에서 가져올 때 고정 게시물도 확인하고 회차가 없는 공식 부스 배치 안내도 인식합니다."],
   "Fixed X imports, image downloads and menu analysis. Bulk lookup now pauses on server errors.":["Xからの取り込み、画像の取得、お品書きの解析を修正しました。サーバーエラー時は一括検索を一時停止します。", "修复 X 导入、图片下载和品书分析。遇到服务器错误时暂停批量查询。", "修正 X 匯入、圖片下載與品書分析。遇到伺服器錯誤時暫停批次查詢。", "Fixed X imports, image downloads and menu analysis. Bulk lookup now pauses on server errors.", "X 가져오기, 이미지 다운로드, 메뉴 분석을 수정했습니다. 서버 오류가 나면 일괄 검색을 일시 중지합니다."],
   "The external service timed out.":["外部サービスがタイムアウトしました。", "外部服务响应超时。", "外部服務回應逾時。", "The external service timed out.", "외부 서비스 응답 시간이 초과되었습니다."],
   "The server could not connect to the external service.":["サーバーから外部サービスに接続できませんでした。", "服务器无法连接到外部服务。", "伺服器無法連線至外部服務。", "The server could not connect to the external service.", "서버가 외부 서비스에 연결하지 못했습니다."],

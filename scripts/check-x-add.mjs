@@ -162,6 +162,18 @@ for (const engine of [webkit,chromium]) {
     assert.equal(await page.locator('#priority').inputValue(),'all');
     await rowButton.click();
     assert.equal(await page.locator('dialog[open] [name=name]').inputValue(),'テストサークル');
+    await page.locator('dialog[open] [data-action=close]').click();
+    response={status:'found',circleName:'星の見本',placement:{day:1,hall:'东3',booth:'ア-63ab'},source:'https://x.com/i/web/status/987654321'};
+    await search('@qa_pinned');
+    for (const [key,value] of Object.entries({name:response.circleName,day:'1',hall:'东3',booth:'ア-63ab'})) {
+      assert.equal(await preview.locator('[name='+key+']').inputValue(),value);
+    }
+    assert.equal(await preview.locator('.placement-result a').getAttribute('href'),response.source);
+    await confirm();
+    const pinned=(await saved()).find(c=>c.x==='qa_pinned');
+    assert.equal(pinned.name,response.circleName);
+    assert.equal(pinned.booth,response.placement.booth);
+    assert.equal(pinned.shared,false);
     assert.deepEqual(errors,[]);
     console.log(engine.name()+': X add, dates, duplicates, daily lists, offline and limits passed');
   } finally { await browser.close(); }

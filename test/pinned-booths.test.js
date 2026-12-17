@@ -1,0 +1,75 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {api} from '../worker/api.js';
+
+const notice='◎貴方のサークル「星の見本」は、火曜日 東地区 東３ホール ア63ab に配置されました。';
+const path='/api/personal/placement';
+const account='qa_pinned';
+function setup(t) {
+  t.mock.method(Date,'now',()=>Date.UTC(2026,11,17));
+  const env={COMITOMO_LOCAL_DEVELOPMENT:true,X_BEARER_TOKEN:'fixture',
+    DB:{prepare:()=>({bind:()=>({run:()=>({meta:{changes:1}})})})}};
+  const calls=[];
+  let search,pin,profile;
+  t.mock.method(globalThis,'fetch',async target=>{
+    const url=new URL(target);
+    calls.push(url.pathname);
+    const user={id:'12345',username:account.toUpperCase(),name:'星印'};
+    if (url.pathname==='/2/tweets/search/all') {
+      return typeof search==='number'?new Response(null,{status:search}):Response.json({
+        data:search.map((text,i)=>({id:String(7654321+i),text,author_id:user.id})),includes:{users:[user]}});
+    }
+    assert.equal(url.pathname,'/2/users/by/username/'+account);
+    assert.equal(url.searchParams.get('expansions'),'pinned_tweet_id');
+    assert.match(url.searchParams.get('user.fields'),/pinned_tweet_id/);
+    for (const field of ['created_at','author_id','note_tweet','referenced_tweets']) assert.ok(url.searchParams.get('tweet.fields').split(',').includes(field));
+    if (typeof profile==='number') return new Response(null,{status:profile});
+    return Response.json({data:{...user,pinned_tweet_id:'987654321',...profile},
+      includes:{tweets:[{id:'987654321',author_id:user.id,text:notice,created_at:'2026-11-06T01:00:00Z',...pin}]}});
+  });
+  async function lookup(options={}) {
+    ({search=[],pin={},profile={}}=options);
+    calls.length=0;
+    const response=await api(new Request('https://example.test'+path,{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({event:'C109',account,allowDayOnly:true})}),env,path);
+    assert.equal(response.status,options.code || 200);
+    return response.json();
+  }
+  return {lookup,calls};
+}
+
+test('a formal pinned allocation without an edition fills the import even after unrelated or partial search results',async t=>{
+  const {lookup,calls}=setup(t);
+  for (const search of [[],['C109 新刊情報'],['C109 1日目にサークル参加します'],403]) {
+    const result=await lookup({search,pin:{text:'…',note_tweet:{text:notice+'\n\n新刊は12/30から通販です。'}}});
+    assert.equal(result.status,'found');
+    assert.deepEqual(result.placement,{day:1,hall:'东3',booth:'ア-63ab'});
+    assert.equal(result.source,'https://x.com/i/web/status/987654321');
+    assert.equal(result.circleName,'星の見本');
+    assert.equal(calls.length,2);
+  }
+  assert.equal((await lookup({pin:{text:notice.replace('貴方','あなた').replace('火曜日','水曜日')}})).placement.day,2);
+  assert.equal((await lookup({search:['C109 2日目にサークル参加します']})).status,'ambiguous');
+  assert.equal((await lookup({profile:{name:'星印 C109 水曜日 東2 ア49a'}})).status,'ambiguous');
+  assert.equal((await lookup({search:['C109 欠席します']})).status,'missing');
+  assert.equal(calls.length,1);
+  assert.equal((await lookup({search:['C109 2日目 東2 ア49a']})).placement.day,2);
+  assert.equal(calls.length,1);
+  await lookup({search:429,code:429});
+  assert.equal(calls.length,1);
+  assert.equal((await lookup({search:['C109 2日目にサークル参加します'],profile:403})).placement.day,2);
+});
+
+test('rejects unrelated pins, old editions, non-owner posts and COMITIA before using any booth',async t=>{
+  const {lookup}=setup(t);
+  for (const pin of [
+    {author_id:'54321'},{id:'9999999'},{created_at:null},{created_at:'2025-11-06T00:00:00Z'},
+    {created_at:'2026-12-22T00:00:00Z'},{referenced_tweets:[{type:'retweeted',id:'1234567'}]},
+    {entities:{urls:[{expanded_url:'https://www.comitia.co.jp/'}]}},
+    ...['火曜日 東地区 東３ホール ア63ab','冬コミ 火曜日 東３ホール ア63ab',
+      'C108 '+notice,'夏コミ '+notice,'去年の'+notice,'コミティア '+notice,notice+' #COMITIA158',
+      notice+' ゲスト参加',notice+' 欠席します',notice.replace('火曜日','日曜日'),notice+'\n'+notice].map(text=>({text}))
+  ]) assert.equal((await lookup({pin})).status,'missing',JSON.stringify(pin));
+  for (const profile of [{protected:true},{pinned_tweet_id:null},{username:'qa_other'},{name:'星印@コミティア158'}])
+    assert.equal((await lookup({profile})).status,'missing');
+});

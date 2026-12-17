@@ -49,6 +49,10 @@ test('personal booth lookups require sign-in, discard results and disable legacy
     if (address.pathname==='/2/users/by/username/fixture_profile') {
       return Response.json({data:{id:'1234',username:'FIXTURE_PROFILE',name:'架空ペン 水曜日 東地区 “Ａ”ブロック－37ab (東７ホール)'}});
     }
+    if (address.pathname.startsWith('/2/users/by/username/')) {
+      assert.equal(address.searchParams.get('expansions'),'pinned_tweet_id');
+      return Response.json({data:{id:'artist',username:address.pathname.split('/').at(-1),name:''}});
+    }
     assert.equal(address.pathname,'/2/tweets/search/all');
     if (address.searchParams.get('max_results')==='20') {
       assert.match(address.searchParams.get('query'),/^from:fixture_profile /);
@@ -84,7 +88,7 @@ test('personal booth lookups require sign-in, discard results and disable legacy
   assert.equal((await lookup('conflict','visitor-a')).status,'ambiguous');
   assert.equal((await lookup('missing','visitor-a')).status,'missing');
   assert.equal((await lookup('missing','visitor-b')).status,'missing');
-  assert.equal(x.mock.callCount(),5);
+  assert.equal(x.mock.callCount(),7);
   const publicRows=sqlite.prepare('SELECT cache_key,payload FROM public_catalog_cache').all();
   const dayOnly=await lookup('dayonly','visitor-a',200,{allowDayOnly:true});
   assert.equal(dayOnly.status,'found');
@@ -114,7 +118,7 @@ test('personal booth lookups require sign-in, discard results and disable legacy
   await lookup('good','visitor-a',429);
   sqlite.prepare("UPDATE ai_quota SET count=600 WHERE key='inherited-booth-lookup:search'").run();
   await lookup('otheruser','visitor-c',429);
-  assert.equal(x.mock.callCount(),18);
+  assert.equal(x.mock.callCount(),26);
 });
 
 test('separates placement suffixes from the original pen name without changing unrelated handles',()=>{

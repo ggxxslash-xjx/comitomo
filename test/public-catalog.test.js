@@ -353,7 +353,7 @@ test('X lookup works on manual-only Workers and refuses redirects without a seco
     body:JSON.stringify({event:'C109',account:'qa_artist',allowDayOnly:true})
   }),env,path);
   t.mock.method(Date,'now',()=>Date.UTC(2026,11,17));
-  let reply=()=>Response.json({data:[{id:'9876543210',text:'C109 2日目にサークル参加します',author_id:'qa'}],
+  let reply=()=>Response.json({data:[{id:'9876543210',text:'C109 2日目 東2 ア49a にサークル参加します',author_id:'qa'}],
     includes:{users:[{id:'qa',username:'qa_artist',name:'作家'}]}});
   const calls=[];
   t.mock.method(globalThis,'fetch',async (url,options)=>{

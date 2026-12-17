@@ -2075,6 +2075,7 @@ function mergeDiscoveredCircle(planner,draft,{cid,account,result}) {
     planner.circles.push(circle);
   } else if (!circle.shared) {
     circle.x ||= draft.x;
+    if (circle.name==='@'+account && result.circle.name!=='@'+account) circle.name=draft.name;
     if (placementPending(circle)) {
       if (draft.day) circle.day=draft.day;
       if (draft.hall) circle.hall=draft.hall;
@@ -3248,6 +3249,7 @@ dialog.addEventListener('submit',async event=>{
             if (found.artist && !result.circle.artist) result.circle={...result.circle,artist:xDisplayName(found.artist,EVENT).artist};
             if (found.status==='found' && eventDays.includes(found.placement?.day) && placementSource(found.source,account)) {
               result.circle={...result.circle,...(result.circle.day && result.circle.day!==found.placement.day?{booth:'',hall:''}:{}),...found.placement};
+              if (found.circleName && result.circle.name==='@'+account) result.circle.name=cleanName(found.circleName);
               result.placementSource=placementSource(found.source,account);
               result.placement=found.placement;
               message=tr(postUrl(found.source)?'Attendance day announced on X: {date}':'Attendance day in the X display name: {date}',{date:dateLabel(found.placement.day)});
