@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "X imports recognize bracketed booths and creator links after the placement in display names.":["Xの表示名で、括弧付きのスペース番号や、配置情報の後にFANBOXなどの案内が続く形式も認識します。", "从 X 显示名导入时，支持括号内的摊位号和摊位信息后附带的 FANBOX 等宣传文字。", "從 X 顯示名稱匯入時，支援括號內的攤位號和攤位資訊後附帶的 FANBOX 等宣傳文字。", "X imports recognize bracketed booths and creator links after the placement in display names.", "X 표시 이름에서 괄호 안의 부스 번호와 부스 정보 뒤에 FANBOX 등 안내가 붙는 형식을 인식합니다."],
   "Tap the logo to check for updates. The offline app now refreshes with every release.":["ロゴをタップして更新を確認できます。オフライン版もリリースごとに更新されます。", "点击左上角图标检查更新。每次发布新版时，离线版也会同步更新。", "點擊左上角圖示檢查更新。每次發布新版時，離線版也會同步更新。", "Tap the logo to check for updates. The offline app now refreshes with every release.", "로고를 눌러 업데이트를 확인하세요. 새 버전이 나올 때마다 오프라인 앱도 업데이트됩니다."],
   "Checking for updates…":["更新を確認中…", "正在检查更新…", "正在檢查更新…", "Checking for updates…", "업데이트 확인 중…"],
   "Could not update. Your offline version is still available. Tap the logo to retry.":["更新できませんでした。オフライン版は引き続き使えます。ロゴをタップして再試行してください。", "更新未完成，仍可使用原离线版。点击左上角图标重试。", "更新未完成，仍可使用原離線版。點擊左上角圖示重試。", "Could not update. Your offline version is still available. Tap the logo to retry.", "업데이트하지 못했습니다. 오프라인 버전은 계속 사용할 수 있습니다. 로고를 눌러 다시 시도하세요."],

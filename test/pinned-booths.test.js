@@ -73,3 +73,33 @@ test('rejects unrelated pins, old editions, non-owner posts and COMITIA before u
   for (const profile of [{protected:true},{pinned_tweet_id:null},{username:'qa_other'},{name:'星印@コミティア158'}])
     assert.equal((await lookup({profile})).status,'missing');
 });
+
+test('a bracketed booth in a display name works before creator promotions without a matching post',async t=>{
+  const {lookup}=setup(t);
+  const query=name=>lookup({profile:{name:'星の見本🍀'+name,pinned_tweet_id:null}});
+  for (const suffix of [
+    'C109・3日目【東1・ウ-29ab】🍀FANBOX・fantia更新',
+    'Ｃ１０９・３日目【東１・ウ－２９ａｂ】',
+    'C109 三日目 [東1 ウ29a/b]｜pixiv・BOOTH',
+    'C109 12/31(木) 東1・ウ29ab',
+    'C109 3日目 東1 ウ29ab🍀FANBOX更新中'
+  ]) {
+    const result=await query(suffix);
+    assert.equal(result.status,'found',suffix);
+    assert.deepEqual(result.placement,{day:3,hall:'东1',booth:'ウ-29ab'});
+    assert.equal(result.artist,'星の見本🍀');
+    assert.equal(result.source,'https://x.com/'+account);
+  }
+  for (const suffix of [
+    'C108・1日目【東1・ウ-29ab】🍀FANBOX',
+    'C109・3日目(火)【東1・ウ-29ab】',
+    'C109・3日目【東1・ウ-29ab】🍀FANBOX・コミティア158',
+    'C109・3日目【東1・ウ-29ab】欠席します',
+    'C109・3日目【東1・ウ-29ab】🍀FANBOX・2日目【西2・さ-31a】',
+    '1日目【東1・ウ-29ab】/3日目【西2・さ-31a】',
+    'C109・3日目【東1・ウ-29ab】/東2・ア-49a',
+    'C109・3日目【東1・ウ-29ab】🍀FANBOX・C110'
+  ]) assert.equal((await query(suffix)).status,'missing',suffix);
+  const conflict=await lookup({profile:{name:'星の見本🍀C109・3日目【東1・ウ-29ab】🍀FANBOX更新'}});
+  assert.equal(conflict.status,'ambiguous');
+});

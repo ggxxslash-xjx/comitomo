@@ -41,6 +41,7 @@ for (const engine of [webkit,chromium]) {
       const saved=JSON.parse(localStorage.getItem(key)), base=saved.local.circles[0];
       Object.assign(base,{artist:display,day:0,booth:'',hall:'',mediaNextAt:Date.now()+86400000});
       saved.local.circles.push({...base,id:crypto.randomUUID(),name:'同人サークル',artist:'名義＠Home＠C109三日目 西2さ31a',x:'qa_alias',day:3,hall:'西2',booth:'さ-31a'});
+      saved.local.circles.push({...base,id:crypto.randomUUID(),name:'見本工房',artist:'星の見本🍀C109・3日目【東1・ウ-29ab】🍀FANBOX・fantia更新',x:'qa_bracket'});
       localStorage.setItem(key,JSON.stringify(saved));
     },{key,display});
     await page.reload();
@@ -50,7 +51,9 @@ for (const engine of [webkit,chromium]) {
       return circles[0].day===2 && circles[0].artist==='架空ペン' && circles[1].artist==='名義＠Home';
     },key);
     const circles=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).local.circles,key);
-    assert.deepEqual(circles.map(c=>[c.day,c.hall,c.booth]),[[2,'东7','A-37ab'],[3,'西2','さ-31a']]);
+    assert.deepEqual(circles.map(c=>[c.day,c.hall,c.booth]),[[2,'东7','A-37ab'],[3,'西2','さ-31a'],[3,'东1','ウ-29ab']]);
+    assert.equal(circles[2].artist,'星の見本🍀');
+    assert.equal(circles[2].name,'見本工房');
     assert.equal(circles[1].name,'同人サークル');
     assert.ok(artwork.some(q=>q.account==='fixture_profile' && q.profile));
     assert.ok(!JSON.stringify(artwork).includes('名義'));
