@@ -11,7 +11,7 @@ for (const engine of [webkit,chromium]) {
     const calls=[],errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     await page.addInitScript(({source,url})=>{
-      const circles=[{id:'fixture',day:1,hall:'东1',booth:'ア-01a',products:[],name:'Fixture',x:'mock_shop',
+      const circles=[{id:'fixture',day:1,hall:'东1',booth:'ア-01a',products:[],name:'青空工房',x:'mock_shop',
         menuSource:source,menuArt:{url},analysisPending:true,analysisIssue:'daily',analysisRetryAt:Date.now()+86400000,mediaNextAt:Date.now()+86400000,mediaDownloadRetryAt:Date.now()+86400000}];
       const local={circles,name:'QA',activeDays:[1,2,3],notices:[],checks:{},claims:{},tickets:{},starts:{},completed:[],currentSpot:{},visited:{},shortfalls:[]};
       localStorage.setItem('comike-together-v1',JSON.stringify({day:1,local,token:''}));
@@ -53,11 +53,17 @@ for (const engine of [webkit,chromium]) {
     await dialog.getByText(/单品识别超时/).waitFor();
     await close();
     await page.locator('#rows .media-outcome').filter({hasText:'单品识别超时'}).waitFor();
-    await page.locator('#rows .circle-title .empty-cover').waitFor();
+    const fallback=page.locator('#rows .circle-title .empty-cover');
+    assert.equal(await fallback.textContent(),'青');
+    assert.deepEqual(await page.evaluate(async()=>{
+      const {circleInitial}=await import('./artwork.js');
+      return ['  星の森','👩‍🎨 Studio','𠮷田','<Sample>',''].map(circleInitial);
+    }),['星','👩‍🎨','𠮷','<','']);
     assert.equal(await page.locator('#rows .circle-title [data-action=cover-preview]').count(),0);
     await open();
     await dialog.locator('.menu-pages img').waitFor();
     assert.equal(await dialog.locator('.artwork-editor .detail-cover').count(),0);
+    assert.equal(await dialog.locator('.artwork-editor .empty-cover').textContent(),'青');
     assert.doesNotMatch(await dialog.innerText(),/gpt/i);
     await dialog.getByRole('button',{name:'重新识别单品',exact:true}).click();
     await dialog.getByText(/正在核对 X 原帖/).waitFor();
@@ -71,6 +77,7 @@ for (const engine of [webkit,chromium]) {
     await page.locator('#rows .own-gallery').getByText('架空本').waitFor();
     assert.equal(await page.locator('#rows .media-outcome').count(),0);
     assert.equal(await page.locator('#rows .circle-title img').count(),0);
+    assert.equal(await fallback.textContent(),'青');
     assert.equal(await page.evaluate(async()=>{
       const {sheetThumbnailer}=await import('./day-export.js');
       return sheetThumbnailer(false)('circle',['fixture'],['fixture']);

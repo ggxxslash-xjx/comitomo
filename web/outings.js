@@ -1,4 +1,5 @@
 import {t} from './locale.js';
+import {circleInitial} from './artwork.js';
 import {giftPolicies,scheduleStates,queueStates,queueLifetime,meetingPoints,clockMinutes,publicLink,effectiveBoothInfo,visitPlan,eventClock} from './day-plans.js';
 import {id,person,postUrl,priorityRank} from './core.js';
 import {zoneLabel} from './support.js';
@@ -262,7 +263,7 @@ export function createOutings(app,markup) {
       const badge=personal && group.priority==='must'?t('Must buy'):ownRoute.visits.get(group.key)?.browse?t('Browse only'):'';
       const circles=group.variants.map(v=>v.circle);
       const cover=await thumbnail('circle',circles.filter(c=>!c.bookCover).map(c=>c.id));
-      return {name:group.name,index,booth,badge,cover,items};
+      return {name:group.name,index,booth,badge,cover,initial:cover?'':circleInitial(group.name),items};
     }
     for (const {stop,index,location} of route.mapped) {
       const hall=location?.hall || '';
@@ -290,7 +291,8 @@ export function createOutings(app,markup) {
   }
   function sheetMarkup(plan) {
     const thumb=(src,cls)=>src?'<img class="'+cls+'" src="'+src+'" alt="">':'';
-    const card=c=>'<article class="sheet-card"><header>'+thumb(c.cover,'sheet-cover')+'<div>'+
+    const cover=c=>thumb(c.cover,'sheet-cover') || '<span class="sheet-cover empty-cover" aria-hidden="true"><b>'+esc(c.initial)+'</b></span>';
+    const card=c=>'<article class="sheet-card"><header>'+cover(c)+'<div>'+
       '<small>'+esc([c.booth,c.badge].filter(Boolean).join(' · '))+'</small><h3>'+
       (c.index?'<span class="sheet-index">'+c.index+'</span>':'')+esc(c.name)+'</h3></div></header>'+
       c.items.map(p=>'<div class="sheet-item">'+thumb(p.image,'sheet-thumb')+'<div><b>'+esc(p.name)+'</b>'+

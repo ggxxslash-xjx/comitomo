@@ -1,4 +1,11 @@
 import {t,matchesTranslation} from './locale.js';
+// Display only. A monogram is never a cached image or a completed cover lookup.
+const graphemes=typeof Intl.Segmenter==='function'?new Intl.Segmenter(undefined,{granularity:'grapheme'}):null;
+export function circleInitial(name) {
+  const text=String(name ?? '').trim();
+  return graphemes?.segment(text).containing(0)?.segment ?? Array.from(text)[0] ?? '';
+}
+
 export const xCreditNotice='Live searches are paused because the site has run out of X API credits or usage allowance.';
 export const hasCreditPause=local=>matchesTranslation(local.mediaError,xCreditNotice);
 

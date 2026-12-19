@@ -43,7 +43,14 @@ for(const engine of [webkit,chromium]){
       const rows=JSON.parse(localStorage.getItem('comike-together-v1:C108'))?.local.circles;
       return rows?.length===2 && rows.every(c=>c.mediaDownloadRetryAt>0);
     });
-    await day(p,1);await act(p.locator('#rows'),'circle-open').click();await act(dlg(p),'circle-media').click();
+    await day(p,1);
+    const title=p.locator('#rows .circle-title').first();
+    const initial=title.locator('.empty-cover');
+    await initial.waitFor();
+    assert.equal(await initial.textContent(),Array.from((await title.locator('b').textContent()).trim())[0]);
+    const frame=await initial.boundingBox();
+    assert.equal(await title.locator('[data-action=cover-preview]').count(),0);
+    await initial.click();await act(dlg(p),'circle-media').click();
     await act(dlg(p),'media-online').click();await dlg(p).locator('.menu-sheet').first().waitFor();
     online=true;await act(dlg(p),'media-retry').click();await act(dlg(p),'media-retry').waitFor({state:'detached'});
     await close(p);await act(p,'gallery-inventory').click();await act(dlg(p),'batch-recover').click();
@@ -55,6 +62,14 @@ for(const engine of [webkit,chromium]){
     await close(p);
     for (const eventDay of [1, 2]) {
       await day(p, eventDay);
+      const restored=title.locator('.cover-tile');
+      await restored.locator('img').waitFor();
+      assert.equal(await initial.count(),0);
+      const box=await restored.boundingBox();
+      assert.deepEqual([box.width,box.height],[frame.width,frame.height]);
+      await restored.click();
+      await p.locator('#cover-preview[open] img').waitFor();
+      await p.locator('#cover-preview button').click();
       // A redraw can replace the image while WebKit is decoding the old node.
       const size = await p.waitForFunction(() => {
         const image = document.querySelector('#rows .gallery-image img[src^="blob:"]');

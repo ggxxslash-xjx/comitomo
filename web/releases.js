@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:100, date:'2026-12-07', notes:['Missing circle covers now show the first character of the circle name until a cover is available.']},
   {version:99, date:'2026-12-07', notes:['Circle notes now start at one line so the Save button is easier to reach.']},
   {version:98, date:'2026-12-07', notes:['Menu analysis now reflects the current site limits when you retry.']},
   {version:97, date:'2026-12-07', notes:['Menus are no longer used as circle covers.','Retry item analysis for a saved X menu and see why it failed.']},

@@ -582,8 +582,12 @@ html:not([lang=zh-CN]) .mode-btn{padding-inline:7px;font-size:.76rem}
 
 .artwork-progress,.media-outcome{color:var(--muted);font-size:.82rem}
 .artwork-progress{margin:0;padding:0 16px 12px}
-.circle-title .tile.empty-cover{width:clamp(58px,10vw,92px);height:clamp(65px,11vw,98px);flex:none;background:transparent}
-.circle-title .tile.cover-tile,.inherit-heading .cover-tile{width:clamp(58px,10vw,92px);height:clamp(65px,11vw,98px);flex:none;background:#faf7f2}
+.circle-title .tile:is(.empty-cover,.cover-tile),.inherit-heading .cover-tile{width:clamp(58px,10vw,92px);height:clamp(65px,11vw,98px);flex:none}
+.circle-title .tile.cover-tile,.inherit-heading .cover-tile{background:#faf7f2}
+.tile.empty-cover,.sheet-cover.empty-cover{display:grid;place-items:center;flex:none;overflow:hidden;border:1px solid #dbe0f5;background:#eef1ff;color:#4656a4;line-height:1;font-weight:750}
+.tile.empty-cover{width:56px;height:64px;border-radius:8px;font-size:26px}
+.circle-title .tile.empty-cover{font-size:clamp(26px,4.7vw,40px)}
+.sheet-cover.empty-cover b{font-size:1.55em}
 .inherit-row .own-gallery:empty{display:none}
 
 .circle-title:has(.cover-tile,.empty-cover) b{white-space:normal;overflow-wrap:anywhere;line-height:1.3}

@@ -6,7 +6,7 @@ import {releases} from './releases.js';
 import {t as tr,locale,languages,languageTag,localizedError,matchesTranslation,rememberLanguage} from './locale.js';
 import {defaultEdition,editionExists,editionInfo,editionMap,editionEnded,editions,previousEdition,editionTickets} from './events.js';
 import {c108Samples,c108Artwork} from './c108-samples.js';
-import {dailyXMessages,clearXCreditAlert,hasCreditPause,xCreditNotice,updateArtworkAllowance,loadArtwork,clearArtwork,savedMenuTypes,localArtwork,localArtworkBlob,openArtwork,prepareArtwork,saveArtwork,saveArtworkBatch,backupArtwork,restoreBackupArtwork,catalogPage} from './artwork.js';
+import {circleInitial,dailyXMessages,clearXCreditAlert,hasCreditPause,xCreditNotice,updateArtworkAllowance,loadArtwork,clearArtwork,savedMenuTypes,localArtwork,localArtworkBlob,openArtwork,prepareArtwork,saveArtwork,saveArtworkBatch,backupArtwork,restoreBackupArtwork,catalogPage} from './artwork.js';
 import {floorDistance,floorView,locateBooth} from './venue.js';
 import {venuePanel} from './venue-view.js';
 import {menuPages,xPhotoSize,HALLS,id,yen,integer,price,norm,titleKey,cleanName,xDisplayName,placementSource,handle,postUrl,hallName,boothName,parseCatalog,decodeCatalog,localItems,putProducts,buildBoard,makeRoute,ledger,settlement,person,plannedPurchases,productKey,purchaseTotals,sameCircle,sharedProduct,observedStock,stockLimit,routeRisk,purchaseTaskKey,sharedReceipts,circlePriorities,circlePriority,priorityRank,ticketTypes,entryTickets,entryTicket,activeEntryTickets,sameCircleIdentity,inheritedEdition,inheritCircles,mergeCatalogCircles} from './core.js';
@@ -156,12 +156,16 @@ function productArtwork(p,localId='',allowRemote=false,linked=true,large=false) 
   }
   return linked?'<a class="'+cls+'" href="'+esc(xPhotoSize(art.url) || art.url)+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(tr('View original X image for {name}',{name:p.name}))+'">'+img+'</a>':'<span class="'+cls+'">'+img+'</span>';
 }
+function coverPlaceholder(name) {
+  return '<span class="tile empty-cover" aria-hidden="true">'+esc(circleInitial(name))+'</span>';
+}
 function cover(circle,large=false,useLocal=true) {
   if (!circle) return '';
   const src=useLocal && !circle.bookCover && localArtwork('circle',circle.id);
   const title=circle.name+' · '+tr('Circle cover');
   const art=src?localImage(src,title):
     productArtwork({id:circle.id,name:title,art:circle.cover},'',circle.shared===true,false);
+  if (!art && large) return coverPlaceholder(circle.name);
   return zoomButton(art,title,large?'detail-cover':'tile cover-tile');
 }
 function zoomButton(art,title,classes) {
@@ -940,7 +944,7 @@ function circleList(board) {
       (ui.mode==='prep'?
       '<div class="plan-bar"><span data-plan-count="'+esc(circle.id)+'">'+tr('Selected')+' × '+planCount(products)+'</span></div>':'')+
       (visible.length?'<div class="sample-products own-gallery">'+visible.map(product=>galleryProduct(circle,product,group)).join('')+'</div>':''):'';
-    return '<div class="circle-entry"><div class="circle-row"><span class="circle-title">'+(cover(circle) || '<span class="tile empty-cover" aria-hidden="true"></span>')+'<button type="button" class="grow circle-open" data-action="circle-open" data-id="'+esc(circle.id)+'"'+dayAttribute(circle.day)+'><b>'+esc(circle.name)+'</b><small>'+esc([artist,circle.x && titleKey(circle.name)!==titleKey('@'+circle.x)?'@'+circle.x:'',itemCount].filter(Boolean).join(' · '))+'</small>'+inlineMediaNote(circle)+'</button></span><span class="cell place">'+esc(circle.booth || tr('Not set'))+'<small>'+esc(circle.hall?zoneLabel(circle.hall):tr('Hall not set'))+'</small></span><span class="cell">'+(shared?pill(tr('Group'),'blue','team'):pill(tr('Local'),'gray','lock'))+'</span><span class="cell circle-status">'+status+'</span><span class="cell row-chevron">'+icon('chevron')+'</span></div>'+plan+'</div>';
+    return '<div class="circle-entry"><div class="circle-row"><span class="circle-title">'+(cover(circle) || coverPlaceholder(circle.name))+'<button type="button" class="grow circle-open" data-action="circle-open" data-id="'+esc(circle.id)+'"'+dayAttribute(circle.day)+'><b>'+esc(circle.name)+'</b><small>'+esc([artist,circle.x && titleKey(circle.name)!==titleKey('@'+circle.x)?'@'+circle.x:'',itemCount].filter(Boolean).join(' · '))+'</small>'+inlineMediaNote(circle)+'</button></span><span class="cell place">'+esc(circle.booth || tr('Not set'))+'<small>'+esc(circle.hall?zoneLabel(circle.hall):tr('Hall not set'))+'</small></span><span class="cell">'+(shared?pill(tr('Group'),'blue','team'):pill(tr('Local'),'gray','lock'))+'</span><span class="cell circle-status">'+status+'</span><span class="cell row-chevron">'+icon('chevron')+'</span></div>'+plan+'</div>';
   }).join('');
   const empty=ui.q || ui.visibility!=='all' || ui.stock!=='all' || ui.priority!=='all'?tr('No circles match these filters.'):tr(ui.allCircles?'No circles saved for this edition yet.':'No circles for this day yet.');
   const outside=accountQuery && !ui.allCircles && local.circles.some(c=>c.day!==ui.day && handle(c.x).includes(accountQuery));
@@ -1094,7 +1098,7 @@ function teamCover(group) {
     const art=cover(variant.circle,false,false);
     if (art) return art;
   }
-  return '';
+  return coverPlaceholder(group.name);
 }
 function teamProductThumb(group,product) {
   let localId='';
@@ -1119,7 +1123,7 @@ function teamView(board) {
   const publicVisits=outings.visits(ui.day,board,'');
   const rows=shared.filter(c=>c.products.some(p=>p.lines.length || p.task?.requester)).map(c=>{
     const place=locateBooth(c,EVENT)?.hall || c.hall;
-    return '<article class="stop team-stop"><div class="stop-content">'+(teamCover(c) || '<span class="bubble">'+icon('team')+'</span>')+'<div class="grow"><strong>'+esc(c.name)+'</strong><p>'+esc([place?zoneLabel(place):'',c.booth].filter(Boolean).join(' · '))+'</p></div>'+priorityBadge(c.priority)+'</div>'+outings.queueInTeam(c,board,ui.day,publicVisits.get(c.key))+
+    return '<article class="stop team-stop"><div class="stop-content">'+teamCover(c)+'<div class="grow"><strong>'+esc(c.name)+'</strong><p>'+esc([place?zoneLabel(place):'',c.booth].filter(Boolean).join(' · '))+'</p></div>'+priorityBadge(c.priority)+'</div>'+outings.queueInTeam(c,board,ui.day,publicVisits.get(c.key))+
       c.products.filter(p=>p.lines.length || p.task?.requester).map(p=>{
         const {wanted,bought,remaining}=purchaseTotals(p.lines);
         const close=ui.mode==='day' && p.buyer!==me() && p.stock!=='sold' && remaining && nearby.has(place);
