@@ -101,8 +101,13 @@ for (const engine of [webkit,chromium]) {
     assert.equal(updated.day,3);
     assert.match(await page.locator('#rows').innerText(),/fixture_profile/);
     assert.equal(await page.locator('#active-day-content #rows .circle-entry').count(),1);
+    response={...response,placement:{day:3,hall:'东1',booth:'ク-56ab'},circleName:'見本屋さん'};
     await search('@FIXTURE_PROFILE');
+    assert.equal(await preview.locator('[name=name]').inputValue(),'見本屋さん');
     await confirm();
+    const [renamed]=await saved();
+    assert.equal(renamed.id,original.id);
+    assert.equal(renamed.name,'見本屋さん');
     assert.equal((await saved()).length,1);
     for (const day of [1,2,3]) {
       await page.locator('[data-action=day][data-id="'+day+'"]').click();

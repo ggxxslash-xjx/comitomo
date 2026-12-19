@@ -147,6 +147,46 @@ export function inheritCircles(current,previous,fromEdition) {
   return changed;
 }
 
+const announcedBooth=/([東东西南])\s*(?:地区\s*)?(?:([1237])\s*(?:ホール|館|馆)?)?\s*[-:：・]?\s*["“「『(]?([ァ-ンぁ-んA-Za-z])["”」』)]?\s*(?:ブロック)?\s*[‐‑–—―−-]?\s*(\d{1,2})\s*(ab|a\s*[・/]\s*b|a|b)(?![a-z])/gi;
+
+// A day or hall may be absent from the post or less precise than the saved value.
+export function compatiblePlacement(a,b) {
+  return !a || !b || ((!a.day || !b.day || a.day===b.day) &&
+    (!a.booth || !b.booth || a.booth.toLowerCase()===b.booth.toLowerCase()) &&
+    (!a.hall || !b.hall || a.hall.startsWith(b.hall) || b.hall.startsWith(a.hall)));
+}
+
+// Call only on an eligible announcement. A quoted title on its own can be a book.
+// Require the whole quoted name to follow the confirmed booth on the same line.
+export function announcedCircleName(text,place) {
+  const caption=norm(text);
+  if (mentionsComitia(caption) || /ゲスト参加|一般参加|売り子|お手伝い|落選|今回は欠席|不参加/.test(caption)) return;
+  const names=new Set();
+  for (const line of text.split(/[\r\n]+/)) {
+    const row=line.trim();
+    if (/委託|ゲスト|合同誌|他サークル|欠席/.test(row)) continue;
+    const explicit=row.match(/(?:あなた|貴方)のサークル[「『]([^」』]{1,160})[」』]/) ||
+      row.match(/^サークル(?:名)?\s*[:：]\s*([^、。]{1,160})$/);
+    if (explicit) {
+      const name=explicit[1].trim().replace(/^[「『](.+)[」』]$/,'$1').trim();
+      if (name) names.add(name);
+      continue;
+    }
+    if (!place?.booth || !place.hall || /新刊|既刊|新作|販売|頒布価格/.test(row)) continue;
+    const quoted=row.match(/(?:「([^「」]{1,160})」|『([^『』]{1,160})』)\s*(?:です[。!！]?)?$/);
+    if (!quoted) continue;
+    const prefix=norm(row.slice(0,quoted.index)).replace(/[・:、,]$/,'').trim();
+    const location=[...prefix.matchAll(announcedBooth)].at(-1);
+    if (!location || location.index+location[0].length!==prefix.length) continue;
+    const hall=hallName(location[1]+(location[2] || ''));
+    const booth=boothName(location[3]+location[4]+location[5]);
+    const name=(quoted[1] || quoted[2]).trim();
+    if (name && !/^(?:新刊|既刊|お品書き|おしながき|頒布物|サークルカット)/.test(name) &&
+        hall && (place.hall.startsWith(hall) || hall.startsWith(place.hall)) && booth===place.booth) names.add(name);
+  }
+  if (names.size===1) return [...names][0];
+}
+
 export function announcedPlacement(text,event) {
   const edition=editions[event], caption=norm(text);
   if (mentionsComitia(caption)) return {};
@@ -165,7 +205,7 @@ export function announcedPlacement(text,event) {
     if (index!==-1) days.add(index+1);
   }
   const placements=new Map();
-  for (const match of caption.matchAll(/([東东西南])\s*(?:地区\s*)?(?:([1237])\s*(?:ホール|館|馆)?)?\s*[-:：・]?\s*["“「『(]?([ァ-ンぁ-んA-Za-z])["”」』)]?\s*(?:ブロック)?\s*[‐‑–—―−-]?\s*(\d{1,2})\s*(ab|a\s*[・/]\s*b|a|b)(?![a-z])/gi)) {
+  for (const match of caption.matchAll(announcedBooth)) {
     const tail=caption.slice(match.index+match[0].length).match(/^\s*\(\s*([東东西南])\s*([1237])\s*(?:ホール|館|馆)\s*\)/);
     if (tail && (hallName(tail[1])!==hallName(match[1]) || match[2] && match[2]!==tail[2])) continue;
     const hall=hallName(match[1]+(match[2] || tail?.[2] || ''));

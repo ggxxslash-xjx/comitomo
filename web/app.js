@@ -11,7 +11,7 @@ import {c108Samples,c108Artwork} from './c108-samples.js';
 import {circleInitial,dailyXMessages,clearXCreditAlert,hasCreditPause,xCreditNotice,updateArtworkAllowance,loadArtwork,clearArtwork,savedMenuTypes,localArtwork,localArtworkBlob,openArtwork,prepareArtwork,saveArtwork,saveArtworkBatch,backupArtwork,restoreBackupArtwork,catalogPage} from './artwork.js';
 import {floorDistance,floorView,locateBooth} from './venue.js';
 import {venuePanel} from './venue-view.js';
-import {menuPages,xPhotoSize,HALLS,id,yen,integer,price,norm,titleKey,cleanName,xDisplayName,placementSource,handle,postUrl,hallName,boothName,parseCatalog,decodeCatalog,localItems,putProducts,buildBoard,makeRoute,ledger,settlement,person,plannedPurchases,productKey,purchaseTotals,sameCircle,sharedProduct,pendingRequests,shareRequests,splitPrivateReceipt,observedStock,stockLimit,routeRisk,purchaseTaskKey,sharedReceipts,circlePriorities,circlePriority,priorityRank,ticketTypes,entryTickets,entryTicket,activeEntryTickets,sameCircleIdentity,inheritedEdition,inheritCircles,mergeCatalogCircles} from './core.js';
+import {menuPages,xPhotoSize,HALLS,id,yen,integer,price,norm,titleKey,cleanName,xDisplayName,compatiblePlacement,placementSource,handle,postUrl,hallName,boothName,parseCatalog,decodeCatalog,localItems,putProducts,buildBoard,makeRoute,ledger,settlement,person,plannedPurchases,productKey,purchaseTotals,sameCircle,sharedProduct,pendingRequests,shareRequests,splitPrivateReceipt,observedStock,stockLimit,routeRisk,purchaseTaskKey,sharedReceipts,circlePriorities,circlePriority,priorityRank,ticketTypes,entryTickets,entryTicket,activeEntryTickets,sameCircleIdentity,inheritedEdition,inheritCircles,mergeCatalogCircles} from './core.js';
 import {createOutings,outingNoticeText} from './outings.js';
 import {backupArtworkKeys,exportBackup,importBackup,mergeBackup} from './backup.js';
 import {downloadFile} from './day-export.js';
@@ -2007,7 +2007,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
             }
             const alternate=circle.day && result?.otherMenus?.find(p=>p.day===circle.day);
             if (alternate) {
-              result={...result,analysisIssue:undefined,analysisRetryAt:undefined,menuDay:alternate.day,menuArt:alternate.menuArt,source:alternate.source,items:[],analysisPending:true,unchanged:false};
+              result={...result,circleName:undefined,analysisIssue:undefined,analysisRetryAt:undefined,menuDay:alternate.day,menuArt:alternate.menuArt,source:alternate.source,items:[],analysisPending:true,unchanged:false};
               if (refresh && !needsCrops(circle) && circle.menuAnalyzedPost===alternate.source) { result.unchanged=true; result.analysisPending=false; }
               else try {
                 const analysis=await queryOnce('public-catalog/discover',{account:result.account,event:EVENT,source:alternate.source},current);
@@ -2045,7 +2045,9 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
                 if (circle.shared && status==='found' && before!==[circle.day,circle.hall,circle.booth].join('/')) modify(true,false);
               }
               if (!result.placementConflict && !circle.shared && !circle.day && eventDays.includes(result.menuDay)) circle.day=result.menuDay;
-              if (!circle.shared && circle.name==='@'+result.account && result.circleName) circle.name=result.circleName;
+              if (!circle.shared && !result.placementConflict && result.circleName &&
+                  compatiblePlacement(circle,result.placement) && compatiblePlacement(circle,result.menuPlacement) &&
+                  circle.name.toLowerCase()==='@'+result.account) circle.name=cleanName(result.circleName);
               if (allowMenu && result.menuArt) {
                 note=await saveFoundMenu(circle,result,current);
                 if (refresh && result.items?.length && circle.menuAnalyzedPost===postUrl(result.source)) {
@@ -2320,7 +2322,7 @@ function mergeDiscoveredCircle(planner,draft,{cid,account,result}) {
     planner.circles.push(circle);
   } else if (!circle.shared) {
     circle.x ||= draft.x;
-    if (circle.name==='@'+account && result.circle.name!=='@'+account) circle.name=draft.name;
+    if (circle.name.toLowerCase()==='@'+account && result.circle.name!=='@'+account) circle.name=draft.name;
     if (placementPending(circle)) {
       if (draft.day) circle.day=draft.day;
       if (draft.hall) circle.hall=draft.hall;

@@ -4,7 +4,7 @@ import {conflictsWithComitia,menuEditions,menuScore,menuSources,announcementDay,
 import {sendSiteEmail,emailAuthRoute,emailLoginConfigured,findEmailInvite,emailInviteViewer,activeEmailViewer} from './email-auth.js';
 import {c108Artwork,c108Samples} from '../web/c108-samples.js';
 import {defaultEdition,editions,mentionsComitia,editionExists,editionEnded} from '../web/events.js';
-import {xPhotoSize,buildBoard,ledger,settlement,stockState,stockLimit,observedStock,purchaseTaskKey,purchaseTotals,circlePriority,entryTicket,activeEntryTickets,announcedPlacement,xDisplayName,shortageReasons} from '../web/core.js';
+import {xPhotoSize,buildBoard,ledger,settlement,stockState,stockLimit,observedStock,purchaseTaskKey,purchaseTotals,circlePriority,entryTicket,activeEntryTickets,announcedPlacement,announcedCircleName,compatiblePlacement,xDisplayName,shortageReasons} from '../web/core.js';
 import {queueStates,queueLifetime,meetingPoints,scheduleStates,clockMinutes} from '../web/day-plans.js';
 
 const json = (data, status = 200) => Response.json(data, {status, headers:{'Cache-Control':'no-store'}});
@@ -750,8 +750,7 @@ function withDisplayPlacement(base,display,event,account) {
   const inSeason=now()<last && now()>=last-120*86400000;
   if (!placement || (!explicit && !inSeason)) return result;
   const old=base.placement;
-  if (old && (old.day!==placement.day || old.booth && placement.booth && old.booth.toLowerCase()!==placement.booth.toLowerCase() ||
-      old.hall && placement.hall && !(old.hall.startsWith(placement.hall) || placement.hall.startsWith(old.hall)))) {
+  if (!compatiblePlacement(old,placement)) {
     return {artist,status:'ambiguous',retryAt:base.retryAt};
   }
   if (old && (!placement.booth || old.booth && old.hall?.length>=placement.hall.length)) return result;
@@ -759,7 +758,10 @@ function withDisplayPlacement(base,display,event,account) {
 }
 const otherParticipation=/一般参加|売り子|他サークル.*委託|お手伝い|ゲスト参加/;
 const withdrawn=/落選|参加を見送|欠席(?:します|いたします)|今回は欠席|不参加/;
-const announcedCircle=text=>text.match(/(?:あなた|貴方)のサークル「([^」]{1,160})」/)?.[1]?.trim();
+function uniqueCircleName(entries) {
+  const names=new Set(entries.map(({post,place})=>announcedCircleName(post.text,place)).filter(Boolean));
+  if (names.size===1) return [...names][0];
+}
 
 // Only the formal allocation notice can establish an edition without a number.
 // Read the allocation clause alone so unrelated dates in the rest of the post cannot set the day.
@@ -837,7 +839,8 @@ async function discoverBooth(db,env,input,actor) {
 }
 
 function matchBoothPosts(posts,account,event,start,end,allowDayOnly) {
-  let placement,source,circleName;
+  let placement,source;
+  const confirmed=[];
   const attendance=new Map();
   for (const post of posts) {
     if (post.author!==account || conflictsWithComitia(post,event) || !/^[0-9]{5,24}$/.test(post.id)) continue;
@@ -855,11 +858,10 @@ function matchBoothPosts(posts,account,event,start,end,allowDayOnly) {
       attendance.set(parsed.day,sourceKey(post.id));
     }
     if (!parsed.hall || !parsed.booth) continue;
-    if (placement && (placement.day!==parsed.day || placement.booth.toLowerCase()!==parsed.booth.toLowerCase() ||
-        !(placement.hall.startsWith(parsed.hall) || parsed.hall.startsWith(placement.hall)))) return {status:'ambiguous'};
+    if (!compatiblePlacement(placement,parsed)) return {status:'ambiguous'};
+    confirmed.push({post,place:parsed});
     if (!placement || parsed.hall.length>placement.hall.length) {
       placement=parsed;
-      circleName=announcedCircle(post.text);
       source=sourceKey(post.id);
     }
   }
@@ -868,7 +870,7 @@ function matchBoothPosts(posts,account,event,start,end,allowDayOnly) {
     const [[day,post]]=attendance;
     placement={day}; source=post;
   }
-  return placement?{status:'found',placement,source,circleName}:{status:'missing'};
+  return placement?{status:'found',placement,source,circleName:uniqueCircleName(confirmed)}:{status:'missing'};
 }
 async function findCircleCover(db,env,input) {
   const account=username(input.account), event=requestedEdition(input.event), source=url(input.source);
@@ -910,7 +912,9 @@ async function discoverMenu(db,env,input) {
   const post=candidates[0];
   if (source && post && menuScore(post,event)===0) throw bad('This X post names a different edition.');
   const artist=xDisplayName(post?.authorName,event).artist;
-  const circle={name:artist || '@'+account,artist,...(post?announcedPlacement(post.text,event):{})};
+  const place=post?announcedPlacement(post.text,event):{};
+  const name=post && announcedCircleName(post.text,place);
+  const circle={name:name || artist || '@'+account,artist,...place};
   if (!post) return {circle,items:[]};
   const cached=await readPublicResource(db,publicMenuKey(event,post.id));
   const menuLink=post.menuLinks?.[0];
@@ -1091,7 +1095,7 @@ async function editionArtwork(db,env,input) {
     const {post,place}=confirmed[0];
     result.placement=place;
     result.placementSource=sourceKey(post.id);
-    result.circleName=announcedCircle(post.text);
+    result.circleName=uniqueCircleName(confirmed);
     result.artist=xDisplayName(post.authorName,event).artist;
   }
   if (!exact && input.profile && !liveDisplay && (!result.searchError || profileAfterSearchError)) {
@@ -1118,14 +1122,17 @@ async function editionArtwork(db,env,input) {
   const menu=refresh?menus[0]:menuSources(menus,event,true)[0];
   if (!menu) return result;
   result.menuArt=menuArtwork(menu.images);
-  result.menuDay=announcedPlacement(event+' '+menuCaptionForPlacement(menu.text),event).day;
+  const menuPlace=announcedPlacement(event+' '+menuCaptionForPlacement(menu.text),event);
+  result.menuDay=menuPlace.day;
   result.otherMenus=menus.filter(p=>p.id!==menu.id).map(p=>({
     day:announcedPlacement(event+' '+menuCaptionForPlacement(p.text),event).day,source:sourceKey(p.id),menuArt:menuArtwork(p.images)
   })).filter(p=>p.day && p.day!==result.menuDay);
   result.source=sourceKey(menu.id);
   result.artist ||= xDisplayName(menu.authorName,event).artist;
-  const named=menu.text.normalize('NFKC').match(/サークル(?:名)?\s*[:：]\s*([^\n、。]{1,80})(?:\n|$)/);
-  if (!result.circleName && named) result.circleName=named[1].trim();
+  if (!result.placementConflict && (!confirmed.length || result.placement) && compatiblePlacement(result.placement,menuPlace)) {
+    result.circleName=uniqueCircleName([...confirmed,{post:menu,place:menuPlace}]);
+    if (result.circleName) result.menuPlacement=menuPlace;
+  } else delete result.circleName;
   if (refresh && !exact && !input.retryCrops && url(input.knownSource)===result.source) return {...result,unchanged:true};
   const cached=!exact && await readPublicResource(db,publicMenuKey(event,menu.id));
   if (cached?.items?.length && (!input.retryCrops || cached.items.every(p=>p.art?.box))) return {...result,items:cached.items};

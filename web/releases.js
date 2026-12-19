@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:115, date:'2026-12-20', notes:['X imports now recognize quoted circle names after booth numbers.']},
   {version:114, date:'2026-12-20', notes:['Set your starting hall next to each day’s ticket instead of on the map.']},
   {version:113, date:'2026-12-20', notes:['Routes now use the white cross-aisles between booths to avoid detours.']},
   {version:112, date:'2026-12-20', notes:['Fixed route gaps in narrow aisles in East Halls 1 to 3.']},

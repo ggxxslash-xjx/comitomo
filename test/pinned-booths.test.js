@@ -103,3 +103,29 @@ test('a bracketed booth in a display name works before creator promotions withou
   const conflict=await lookup({profile:{name:'星の見本🍀C109・3日目【東1・ウ-29ab】🍀FANBOX更新'}});
   assert.equal(conflict.status,'ambiguous');
 });
+
+test('X import reads the circle beside a booth in a menu, including a pinned long post',async t=>{
+  const {lookup,calls}=setup(t);
+  const menu='●C109 お品書き●\n\n3日目　12/31(木)\n東1ホール　ク-56ab『見本屋さん』\n\n新刊「架空旅行記」';
+  const other='C109 3日目 東1 ク56ab 参加します';
+  for (const search of [[menu],[other,menu],[menu,other],[]]) {
+    const result=await lookup({search,pin:{text:'…',note_tweet:{text:menu}}});
+    assert.equal(result.circleName,'見本屋さん');
+    assert.equal(result.artist,'星印');
+    assert.deepEqual(result.placement,{day:3,hall:'东1',booth:'ク-56ab'});
+    assert.equal(calls.length,search.length?1:2);
+  }
+  const full=await lookup({search:['Ｃ１０９　３日目 東１ ク－５６ａｂ 「ＱＡ工房」']});
+  assert.equal(full.circleName,'ＱＡ工房');
+  assert.equal((await lookup({search:[menu,menu.replace('見本屋さん','別の工房')]})).circleName,undefined);
+});
+
+test('unrelated quotes and other events cannot name a booth',async t=>{
+  const {lookup}=setup(t);
+  const booth='C109 3日目 東1 ク-56ab';
+  for (const suffix of [' 新刊『見本』','\n「見本」','『見本』 500円',' 委託『見本』','『見本』と「別の名」']) {
+    const r=await lookup({search:[booth+suffix,'C108 3日目 東1 ク-56ab『旧名』','COMITIA C109 3日目 東1 ク-56ab『他展』']});
+    assert.equal(r.status,'found');
+    assert.equal(r.circleName,undefined);
+  }
+});

@@ -137,6 +137,7 @@ function parsePasted(text){
    status.textContent=tr('No details found')
    return
  }
+ if(parsed.day && parsed.booth && parsed.hall)parsed.name=announcedCircleName(text,{...parsed,hall:hallName(parsed.hall)})
  tryReview(parsed)
 }
 function trialConflict(draft){

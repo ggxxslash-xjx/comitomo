@@ -44,7 +44,7 @@ await write('parse.js',await read(profile,'parse.js'));
 
 // Only the shared shell and the enabled UI are sent to this origin.
 const slots=new Map(Object.entries({
-  imports:"import {parseCircleText} from './parse.js';",
+  imports:"import {parseCircleText} from './parse.js';\nimport {announcedCircleName} from './core.js';",
   capabilities:"const localDemo=true, providerAvailable=()=>false, providerHeaders=()=>({}), hasUnlockedProviders=()=>false;",
   help:"const demoApiHelp='Trial import help', providerConfigError=demoApiHelp;\nconst providerCopy={savedPost:demoApiHelp,query:demoApiHelp,setup:demoApiHelp,monitor:demoApiHelp};",
   panel:'let openedTrialLink=false;\nconst example='+JSON.stringify(example)+';\nconst cloudEndpoint='+JSON.stringify(endpoint.href)+';\n'+await read(profile,'panel.js'),

@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "X imports now recognize quoted circle names after booth numbers.": ["Xの告知でスペース番号の直後にある「サークル名」も読み取れるようになりました。","从 X 导入时，也能识别摊位号后用日文引号标出的社团名。","從 X 匯入時，也能識別攤位號後用日文引號標出的社團名。","X imports now recognize quoted circle names after booth numbers.","X에서 가져올 때 부스 번호 뒤에 따옴표로 표시된 서클 이름도 인식합니다."],
   "Set your starting hall next to each day’s ticket instead of on the map.": ["出発地の設定を地図から各日の入場券の横に移しました。","「我的起点」已从地图移至每天的入场票旁。","「我的起點」已從地圖移至每天的入場票旁。","Set your starting hall next to each day’s ticket instead of on the map.","출발 위치 설정을 지도에서 날짜별 입장권 옆으로 옮겼습니다."],
   "Routes now use the white cross-aisles between booths to avoid detours.": ["島の間の白い横通路も使い、遠回りを減らしました。", "路线可穿过摊位间的白色横向通道，减少绕行。", "路線可穿過攤位間的白色橫向通道，減少繞行。", "Routes now use the white cross-aisles between booths to avoid detours.", "부스 사이의 흰색 가로 통로를 이용해 우회 경로를 줄였습니다."],
   "Fixed route gaps in narrow aisles in East Halls 1 to 3.": ["東1〜3ホールの狭い通路で途切れていたルートを修正しました。", "修复了东1至3馆部分狭窄通道的路线中断问题。", "修正了東1至3館部分狹窄通道的路線中斷問題。", "Fixed route gaps in narrow aisles in East Halls 1 to 3.", "동1~3홀의 좁은 통로에서 경로가 끊기는 문제를 수정했습니다."],

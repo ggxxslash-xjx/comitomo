@@ -18,7 +18,7 @@ for (const engine of [webkit,chromium]) {
       if (path==='/api/personal/artwork') {
         const query=request.postDataJSON();
         artwork.push(query);
-        return route.fulfill({json:query.account==='fixture_profile'?{account:query.account,artist:'架空ペン',placement,placementSource:source}:{}});
+        return route.fulfill({json:query.account==='fixture_profile'?{account:query.account,artist:'架空ペン',circleName:'見本スタジオ',placement,placementSource:source}:{}});
       }
       unexpected.push(path);
       return route.abort();
@@ -53,6 +53,7 @@ for (const engine of [webkit,chromium]) {
     const circles=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).local.circles,key);
     assert.deepEqual(circles.map(c=>[c.day,c.hall,c.booth]),[[2,'东7','A-37ab'],[3,'西2','さ-31a'],[3,'东1','ウ-29ab']]);
     assert.equal(circles[2].artist,'星の見本🍀');
+    assert.equal(circles[0].name,'見本スタジオ');
     assert.equal(circles[2].name,'見本工房');
     assert.equal(circles[1].name,'同人サークル');
     assert.ok(artwork.some(q=>q.account==='fixture_profile' && q.profile));

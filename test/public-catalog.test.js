@@ -180,7 +180,7 @@ test('edition artwork verifies the exhibitor and edition, reuses public analysis
         users:[{id:'s',username:'seasonal'}],media:['cut','menu','other'].map(id=>({media_key:id,type:'photo',width:600,height:900,url:photo(id).replace('.jpg','?format=jpg&name=large')}))}});
     }
     const posts=q.startsWith('"')?[['111111','artist','C109 サークル「仮工房」で参加します']]:
-      [['222222','artist','C108 お品書き'],['333333','other','C109 お品書き'],['444444','artist','C109 サークルカット'],['555555','artist','C109 お品書き']];
+      [['222222','artist','C108 お品書き'],['333333','other','C109 お品書き'],['444444','artist','C109 サークルカット'],['555555','artist','C109 お品書き 3日目 東1 ク-56ab『見本屋さん』']];
     if (lateMenu && q.startsWith('from:')) posts.push(['666666','artist','C109 改訂版 お品書き']);
     return Response.json({data:posts.map(([id,author_id,text])=>({id,author_id,text,attachments:{media_keys:[id]}})),
       includes:{users:['artist','other'].map(id=>({id,username:id})),media:posts.map(([id])=>({media_key:id,url:photo(id),width:600,height:800}))}});
@@ -201,6 +201,8 @@ test('edition artwork verifies the exhibitor and edition, reuses public analysis
   assert.deepEqual(cached.items,[{name:'新刊'}]);assert.equal(cached.cover,undefined);
   const same=await call({account:'artist',menu:true,refresh:true,knownSource:'https://x.com/i/web/status/555555'});
   assert.equal(same.unchanged,true);
+  assert.equal(same.circleName,'見本屋さん');
+  assert.deepEqual(same.menuPlacement,{day:3,hall:'东1',booth:'ク-56ab'});
   assert.equal(same.analysisPending,undefined);
   lateMenu=true;
   const revised=await call({account:'artist',menu:true,refresh:true,knownSource:same.source});
