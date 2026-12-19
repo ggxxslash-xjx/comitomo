@@ -528,7 +528,7 @@ async function analyze(env, posts, description, mode, knownItems, event) {
   const input = [{type:'input_text',text:JSON.stringify({event,posts:records,description,knownItems})},
     ...images.flatMap((image,index)=>[{type:'input_text',text:'Attached image index '+index+' from post '+image.postId},{type:'input_image',image_url:image.url,detail:'high'}])];
   await reserveProviderCall(env,'ai');
-  const res = await providerFetch('https://api.openai.com/v1/responses',{
+  const res = await (env.providerTransport || providerFetch)('https://api.openai.com/v1/responses',{
     method:'POST',headers:{Authorization:'Bearer ' + env.OPENAI_API_KEY,'Content-Type':'application/json'},signal:AbortSignal.timeout(50000),
     body:JSON.stringify({
       model:'gpt-6.2-sol',reasoning:{effort:'low'},store:false,max_output_tokens:mode==='watch'?6500:2800,
@@ -580,7 +580,7 @@ async function xResource(env,path,params) {
   const endpoint = new URL('https://api.x.com/2/' + path);
   for (const [key,value] of Object.entries(params)) endpoint.searchParams.set(key,value);
   await reserveProviderCall(env,'x');
-  const res = await providerFetch(endpoint,{headers:{Authorization:'Bearer ' + env.X_BEARER_TOKEN},signal:AbortSignal.timeout(15000)});
+  const res = await (env.providerTransport || providerFetch)(endpoint,{headers:{Authorization:'Bearer ' + env.X_BEARER_TOKEN},signal:AbortSignal.timeout(15000)});
   if ([402,403,429].includes(res.status)) {
     const problem=await res.json().catch(()=>null);
     const reasons=[problem?.type,problem?.title,problem?.reason,...(Array.isArray(problem?.errors)?problem.errors.flatMap(e=>[e?.type,e?.title,e?.reason]):[])];
@@ -639,6 +639,24 @@ async function findCircle(db, teamId, circleId) {
   const {results} = await db.prepare('SELECT doc FROM members WHERE team_id = ?').bind(teamId).all();
   return results.flatMap(x=>JSON.parse(x.doc).circles).find(c => c.id === circleId);
 }
+// A stateless check can also be used by a browser-only planner. The caller owns its cursor.
+export async function observeCircle(env,circle,event,knownItems,cursorBefore,initial) {
+  // Japanese stock shorthand is not reliably tokenized by X search. Filter the
+  // author's recent posts locally and send only relevant ones for analysis.
+  const search={query:'from:'+circle.x+' -is:retweet',max_results:'25'};
+  if (cursorBefore) search.since_id = cursorBefore;
+  else search.start_time = new Date(now() - (initial ? 14400000 : 7200000)).toISOString().replace(/\.\d{3}Z$/,'Z');
+  const fetched=(await remotePosts(env,'tweets/search/recent',search)).filter(p=>p.author===circle.x);
+  if (!fetched.length) return {events:[]};
+  const relevant=/完売|売[り]?切|品切|残[り部少っ]|僅[少か]|少なく|あと少し|限|一人|ひとり|補充|再入荷|復活|欠席|遅刻|遅れ|撤収|離席|不在|戻[りっ]|再開|頒布|販売|開店|閉店|差し入れ|手紙|sold|stock|limit|clos|open|gift|away|back|per person/i;
+  const posts=fetched.filter(post=>announcementDay(post,event,circle.day) && relevant.test(post.text)).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
+  const analysis=posts.length?await analyze(env,posts,event+' day '+circle.day,'watch',knownItems,event):{items:[],booth:[]};
+  const {usage}=analysis;
+  const excluded=new Set(analysis.excludedPostIds);
+  const events=watchObservations(posts.filter(p=>!excluded.has(p.id)),knownItems,analysis.items,analysis.booth,event,circle.day);
+  const cursor=fetched.map(p=>p.id).sort((a,b)=>BigInt(a)>BigInt(b)?-1:1)[0];
+  return {events,cursor,usage};
+}
 async function refreshWatch(db, env, member, input) {
   const circle = await findCircle(db,member.team_id,input.circleId);
   if (!circle?.shared || !circle.x) throw bad('This shared circle has no X account set.');
@@ -652,20 +670,8 @@ async function refreshWatch(db, env, member, input) {
   if (!lock.meta.changes) return {events:oldEvents};
   try {
     await quota(db,member,'watch',70,3600000);
-    // Japanese stock shorthand is not reliably tokenized by X search. Filter the
-    // author's recent posts locally and send only relevant ones for analysis.
-    const search={query:'from:'+circle.x+' -is:retweet',max_results:'25'};
-    if (cached.cursor) search.since_id = cached.cursor;
-    else search.start_time = new Date(now() - (input.initial ? 14400000 : 7200000)).toISOString().replace(/\.\d{3}Z$/,'Z');
-    const fetched=(await remotePosts(env,'tweets/search/recent',search)).filter(p=>p.author===circle.x);
-    if (!fetched.length) return {events:oldEvents};
-    const relevant=/完売|売[り]?切|品切|残[り部少っ]|僅[少か]|少なく|あと少し|限|一人|ひとり|補充|再入荷|復活|欠席|遅刻|遅れ|撤収|離席|不在|戻[りっ]|再開|頒布|販売|開店|閉店|差し入れ|手紙|sold|stock|limit|clos|open|gift|away|back|per person/i;
-    const posts=fetched.filter(post=>announcementDay(post,member.event,circle.day) && relevant.test(post.text)).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
-    const analysis=posts.length?await analyze(env,posts,member.event+' day '+circle.day,'watch',knownItems,member.event):{items:[],booth:[]};
-    const {usage}=analysis;
-    const excluded=new Set(analysis.excludedPostIds);
-    const events=watchObservations(posts.filter(p=>!excluded.has(p.id)),knownItems,analysis.items,analysis.booth,member.event,circle.day);
-    const cursor=fetched.map(p=>p.id).sort((a,b)=>BigInt(a)>BigInt(b)?-1:1)[0];
+    const {events,cursor,usage}=await observeCircle(env,circle,member.event,knownItems,cached.cursor,input.initial);
+    if (!cursor) return {events:oldEvents};
     const merged = [...new Map([...events,...oldEvents].reverse().map(e=>[e.source+':'+(e.type || e.kind+':'+e.name),e])).values()].sort((a,b)=>b.at-a.at).slice(0,80);
     await db.prepare('UPDATE watch SET cursor=?,events=? WHERE team_id=? AND circle_id=? AND run_at=?').bind(cursor,JSON.stringify(merged),member.team_id,circle.id,stamp).run();
     return {events:merged,usage};
@@ -679,6 +685,7 @@ const coverAccountKey = (event,account) => 'cover-account:v2:'+event+':'+account
 const sourceKey = post => 'https://x.com/i/web/status/'+post.split('/').at(-1);
 const publicCacheLifetime = 7*86400000;
 async function readPublicResource(db,key) {
+  if (!db) return null;
   const row=await db.prepare('SELECT payload FROM public_catalog_cache WHERE cache_key=? AND expires_at>?').bind(key,now()).first();
   if (typeof row?.payload==='string') {
     const payload=JSON.parse(row.payload);
@@ -792,7 +799,7 @@ async function boothProfile(env,account,start,end) {
   const [post]=normalizePosts({data:pin,includes:{...includes,users:[data]}});
   return {display,post};
 }
-async function discoverBooth(db,env,input,actor) {
+export async function discoverBooth(db,env,input,actor) {
   if (!actor) throw bad('Sign in to look up booths automatically.',401);
   const account=username(input?.account), event=requestedEdition(input?.event);
   if (!account) throw bad('Enter a valid X handle or profile URL.');
@@ -872,7 +879,7 @@ function matchBoothPosts(posts,account,event,start,end,allowDayOnly) {
   }
   return placement?{status:'found',placement,source,circleName:uniqueCircleName(confirmed)}:{status:'missing'};
 }
-async function findCircleCover(db,env,input) {
+export async function findCircleCover(db,env,input) {
   const account=username(input.account), event=requestedEdition(input.event), source=url(input.source);
   if (!account) throw bad('Enter a valid X handle or profile URL.');
   if (input.source && !source) throw bad('Enter a valid X post URL.');
@@ -888,7 +895,21 @@ async function findCircleCover(db,env,input) {
   return {cover:photoArt(post.images[0]),source:sourceKey(post.id)};
 }
 
-async function discoverMenu(db,env,input) {
+async function analyzeItemList(env,event,posts,source,description,db,member) {
+  if (posts.some(p=>!menuScore(p,event)) || mentionsComitia(description)) throw bad('This X post names a different edition.');
+  if (!posts.length && !description) throw bad('No matching announcement in the last seven days. Paste a post URL or its text.',404);
+  if (!unlimitedMenuAnalysis(env)) await quota(db,member,'import',80,86400000);
+  const {items,usage}=await analyze(env,posts,description,'import',[],event);
+  return publicAnalysisResult(items,posts,source || (posts[0] && sourceKey(posts[0].id)),usage);
+}
+
+export async function analyzePublicItems(env,{account,event,source,description}) {
+  const posts=source?await remotePosts(env,'tweets/'+source.split('/').at(-1),{}):[];
+  if (source && (!posts.length || account && posts[0].author!==account)) throw bad('This X post is from a different account.');
+  return analyzeItemList(env,event,posts,source,description);
+}
+
+export async function discoverMenu(db,env,input) {
   const account=username(input.account), event=requestedEdition(input.event), source=url(input.source);
   if (!account) throw bad('Enter a valid X handle or profile URL.');
   if (input.source && !source) throw bad('Enter a valid X post URL.');
@@ -973,7 +994,7 @@ function menuFailure(error) {
   return {analysisIssue:'failed'};
 }
 
-async function editionArtwork(db,env,input) {
+export async function editionArtwork(db,env,input) {
   const event=requestedEdition(input.event);
   let account=username(input.account);
   const byArtist=!account && !input.circleName && !!input.artistName;
@@ -1460,13 +1481,7 @@ async function handleApi(request, env, pathname, context) {
       if (!circle) throw bad('Share this circle with the group first.',403);
       const source=url(input.source), description=str(input.description,5000);
       if (input.source && !source) throw bad('Provide a valid X post URL.');
-      const analyzeMenu=async(posts)=>{
-        if (posts.some(p=>!menuScore(p,event)) || mentionsComitia(description)) throw bad('This X post names a different edition.');
-        if (!posts.length && !description) throw bad('No matching announcement in the last seven days. Paste a post URL or its text.',404);
-        if (!unlimitedMenuAnalysis(env)) await quota(db,member,'import',80,86400000);
-        const {items,usage}=await analyze(env,posts,description,'import',[],event);
-        return publicAnalysisResult(items,posts,source || (posts[0] && sourceKey(posts[0].id)),usage);
-      };
+      const analyzeMenu=posts=>analyzeItemList(env,event,posts,source,description,db,member);
       if (source && !description) {
         return json(await cachedPublicResource(db,publicMenuKey(event,source),publicCacheLifetime,async()=>
           analyzeMenu(await remotePosts(env,'tweets/'+source.split('/').at(-1),{}))));

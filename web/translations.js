@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "The public trial now supports X searches, menu analysis and stock updates with a shared daily limit.": ["公開体験版でX検索・お品書き解析・在庫確認が使えるようになりました。1日の利用回数は共通です。","公开体验站现已支持 X 查询、品书分析和库存更新，共用每日限额。","公開體驗站現已支援 X 查詢、品書分析和庫存更新，共用每日限額。","The public trial now supports X searches, menu analysis and stock updates with a shared daily limit.","공개 체험판에서 X 검색, 품목표 분석 및 재고 확인이 일일 한도를 공유합니다."],
   "Swipe left on a circle to refresh its details, booth, menu and items from X.": ["サークルの行を左にスワイプすると、Xからサークル情報・スペース・お品書き・商品を更新できます。","左滑社团条目，可从 X 更新社团资料、摊位、品书和商品。","左滑社團條目，可從 X 更新社團資料、攤位、品書和商品。","Swipe left on a circle to refresh its details, booth, menu and items from X.","서클 행을 왼쪽으로 밀어 X에서 서클 정보, 부스, 품목표와 상품을 업데이트하세요."],
   "Update": ["更新","更新","更新","Update","업데이트"],
   "Let go to update": ["離して更新","松手更新","放開更新","Release","놓아서 갱신"],

@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:117, date:'2026-12-20', notes:['The public trial now supports X searches, menu analysis and stock updates with a shared daily limit.']},
   {version:116, date:'2026-12-20', notes:['Swipe left on a circle to refresh its details, booth, menu and items from X.']},
   {version:115, date:'2026-12-20', notes:['X imports now recognize quoted circle names after booth numbers.']},
   {version:114, date:'2026-12-20', notes:['Set your starting hall next to each day’s ticket instead of on the map.']},

@@ -45,20 +45,25 @@ await write('parse.js',await read(profile,'parse.js'));
 // Only the shared shell and the enabled UI are sent to this origin.
 const slots=new Map(Object.entries({
   imports:"import {parseCircleText} from './parse.js';\nimport {announcedCircleName} from './core.js';",
-  capabilities:"const localDemo=true, providerAvailable=()=>false, providerHeaders=()=>({}), hasUnlockedProviders=()=>false;",
-  help:"const demoApiHelp='Trial import help', providerConfigError=demoApiHelp;\nconst providerCopy={savedPost:demoApiHelp,query:demoApiHelp,setup:demoApiHelp,monitor:demoApiHelp};",
-  panel:'let openedTrialLink=false;\nconst example='+JSON.stringify(example)+';\nconst cloudEndpoint='+JSON.stringify(endpoint.href)+';\n'+await read(profile,'panel.js'),
+  capabilities:"const localDemo=true, providerAvailable=()=>liveEdition(), providerHeaders=()=>({}), hasUnlockedProviders=()=>false;",
+  help:"const demoApiHelp='Trial import help', providerConfigError=demoApiHelp;\nconst providerCopy={savedPost:'Live privacy',query:'Live privacy',setup:demoApiHelp,monitor:demoApiHelp};",
+  panel:'let openedTrialLink=false;\nconst example='+JSON.stringify(example)+';\nconst cloudEndpoint='+JSON.stringify(endpoint.href)+';\n'+await read(profile,'panel.js')+'\n'+await read(profile,'live.js'),
   locked:"function renderLocked(){root.textContent='読み込み中…'}",
-  media:"  return tr(autoMediaNote);",
+  media:"  return liveStatus();",
   analysis:"function analysisNote(){return '';}",
   actions:`  if(action==='copy-trial')return copyTrialLink();
   if(action==='try-local')return tryReview();
+  if(action==='trial-auto')return toggleTrialAuto();
+  if(action==='x-discover' && target && liveEdition()){
+    const c=local.circles.find(c=>c.id===target);
+    return trialService.real(c)?xDiscoveryForm(c):flash(tr('Fictional only'));
+  }
   if(action==='try-post'||action==='x-discover')return trialPanel();`,
   submit:`    if(type==='try-save' && formNode.elements.sheet.disabled)return;
     if(type==='example-save')return await saveExample(context);
     if(type==='try-save')return await saveTrial(field,context);
-    if(type==='try-paste')return parsePasted(field('post'));`,
-  start:`    openViewer({id:'pages-try:'+appBase,paid:false});
+    if(type==='try-paste')return await parsePasted(field('post'),context);`,
+  start:`    openViewer({id:'pages-try:'+appBase,paid:liveEdition()});
     if(!returningFromUpdate && !openedTrialLink && EVENT==='C109'){
       openedTrialLink=true;
       if(params.get('import')==='post')trialPanel();
@@ -91,7 +96,7 @@ const log=[...releases.filter(r=>r.version>106),{version:106,date:'2026-12-19',n
 const release='export const releases = '+JSON.stringify(log,null,2)+';\n';
 await write('releases.js',release);
 await write('app.webmanifest',(await read(demo,'app.webmanifest')).replaceAll('コミとも','コミとも 体験版'));
-const csp="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob: "+endpoint.origin+"; worker-src 'self' blob:; base-uri 'none'; object-src 'none'; form-action 'none'";
+const csp="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://pbs.twimg.com; connect-src 'self' blob: https://pbs.twimg.com "+endpoint.origin+"; worker-src 'self' blob:; base-uri 'none'; object-src 'none'; form-action 'none'";
 await write('index.html',replaceOnce(await read(demo,'index.html'),'<title>コミとも · C109</title>',
   '<title>コミとも｜C109 公開体験版（非公式）</title>\n  <meta name="referrer" content="no-referrer">\n  <meta http-equiv="Content-Security-Policy" content="'+csp+'">'));
 const extra=['/parse.js',...files.map(f=>'/fixture/'+f)];

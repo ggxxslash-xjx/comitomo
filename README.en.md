@@ -1,6 +1,8 @@
 # コミとも
 
-**[Try the browser demo](https://ggxxslash-xjx.github.io/comitomo-demo/)**
+**[Try the browser demo](https://ggxxslash-xjx.github.io/comitomo-try/?event=C109)**
+
+The hosted trial supports live X imports, cloud menu analysis and stock checks. These share 10 daily uses per browser and a site-wide limit. Samples and on-device recognition use no quota.
 
 Explore routes and settlement with a sample group of four. Each edition has 36 fictional circles and 72 items. No sign-in required.
 

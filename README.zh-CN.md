@@ -1,6 +1,8 @@
 # コミとも
 
-**[打开浏览器 Demo](https://ggxxslash-xjx.github.io/comitomo-demo/)**
+**[打开浏览器 Demo](https://ggxxslash-xjx.github.io/comitomo-try/?event=C109)**
+
+公开体验站可从真实 X 账号或帖子导入、云端分析品书、查询库存。每个浏览器每天共 10 次，另有全站上限。虚构示例和本机识别不计次。
 
 免登录，用四人示例团体验采购路线和结算。每届含 36 个虚构社团、72 件商品。
 

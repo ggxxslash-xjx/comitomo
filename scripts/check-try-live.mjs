@@ -1,0 +1,108 @@
+// Run after build-try. All provider and remote image responses are synthetic.
+import {strict as assert} from 'node:assert'
+import {readFile} from 'node:fs/promises'
+import {createServer} from 'node:http'
+const {chromium,webkit}=await import(process.env.PLAYWRIGHT_MODULE||'playwright')
+const base=new URL('../dist/try/',import.meta.url)
+const s=createServer(async(req,res)=>{
+ const f=decodeURIComponent(req.url.split('?')[0].replace(/^\//,''))||'index.html'
+ if(!/^[a-zA-Z0-9_./-]+$/.test(f)||f.includes('..'))return res.writeHead(400).end()
+ try{const buf=await readFile(new URL(f,base));res.writeHead(200,{'Content-Type':({html:'text/html',js:'application/javascript',css:'text/css',png:'image/png',svg:'image/svg+xml',webp:'image/webp'})[f.split('.').pop()]||'application/octet-stream'}).end(buf)}catch{res.writeHead(404).end()}
+})
+await new Promise(r=>s.listen(0,'127.0.0.1',r))
+const origin='http://127.0.0.1:'+s.address().port+'/'
+const acct='alice_sample',post='https://x.com/i/web/status/552221'
+const art='https://pbs.twimg.com/media/abc.jpg',second='https://pbs.twimg.com/media/b.jpg'
+const fixture={account:acct,artist:'空色',circleName:'雲の庭',placement:{day:1,hall:'东1',booth:'ア-14a'},placementSource:post,source:post,menuArt:{url:art,pages:[second]},cover:{url:art},coverSource:post,items:[{name:'雲の旅',price:500,kind:'single',stock:'unknown',art:{url:second,box:[5,5,400,400]},source:post}]}
+const png=await readFile(new URL('fixture/moon.png',base))
+try{
+for(const engine of [chromium,webkit]){
+ const browser=await engine.launch()
+ try{
+ const p=await browser.newPage({viewport:{width:390,height:844},locale:'ja-JP',serviceWorkers:'block'})
+ p.setDefaultTimeout(6000)
+ let errors=[],calls=[],imgs=0
+ p.on('pageerror',e=>{errors.push(e.message);console.log('pageerror',e.message)})
+ await p.route('**/*',async r=>{
+   const req=r.request(),u=new URL(req.url())
+   if(u.origin===new URL(origin).origin)return r.continue()
+   if(u.hostname==='pbs.twimg.com'){imgs++;return r.fulfill({body:png,contentType:'image/png',headers:{'access-control-allow-origin':'*'}})}
+   if(u.pathname==='/trial/live'){
+     const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST, GET, OPTIONS'}
+     if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:{...headers,'access-control-allow-headers':'authorization, content-type, x-comitomo, x-operation'}})
+     const body=req.postDataJSON()
+     calls.push(body)
+     assert.ok(!Object.keys(body).some(k=>['memo','qty','buyer','group','products'].includes(k)))
+     const result=body.action==='watch'?{cursor:'552223',events:[{name:'雲の旅',kind:'single',at:Date.now(),source:post,stock:'sold'}]}:fixture
+     if(body.account==='limited')return r.fulfill({status:429,headers,json:{error:'limit'}})
+     return r.fulfill({headers,json:{result,remaining:9}})
+   }
+   errors.push(u.hostname);return r.abort()
+ })
+ const go=async()=>p.goto(origin+'?event=C109&lang=zh',{waitUntil:'domcontentloaded'})
+ const act=k=>p.locator('[data-action="'+k+'"]:visible').first()
+ const submit=()=>p.locator('dialog form [type=submit]').first().click()
+ await go();await p.waitForTimeout(600)
+ await act('try-post').click()
+ await p.locator('dialog [name=post]').fill('@demo_illustrator')
+ await p.locator('[data-form=example-save]').waitFor()
+ assert.equal(calls.length,0)
+ await go();await p.waitForTimeout(600)
+ await act('try-post').click()
+ await p.locator('dialog [name=post]').fill('@'+acct)
+ await submit()
+ await p.waitForTimeout(450)
+ await p.locator('form[data-form=x-discover-confirm]').waitFor()
+ await submit()
+ await p.waitForTimeout(1050)
+ assert.equal(calls.length,1)
+ assert.equal(calls[0].account,acct)
+ assert.ok(imgs>0)
+ assert.match(await p.locator('#rows').innerText(),/雲の旅/)
+ await p.locator('#rows .circle-refresh').first().evaluate(b=>b.click())
+ await p.waitForTimeout(4500)
+ assert.equal(calls.at(-1).action,'artwork')
+ await go();await p.waitForTimeout(600)
+ await act('monitor').click()
+ await act('poll-now').click()
+ await p.waitForTimeout(4500)
+ assert.equal(calls.at(-1).action,'watch')
+ assert.deepEqual(calls.at(-1).items,[{name:'雲の旅',kind:'single'}])
+ await go();await p.waitForTimeout(600)
+ assert.ok(await p.locator("#rows img").count()>=2);assert.match(await p.locator('#rows').innerText(),/售罄|完售|售完|切货/)
+ await act('circle-open').click()
+ await act('x-import').click()
+ await p.locator('dialog [name=method]').selectOption('ai')
+ await p.locator('dialog [name=description]').fill('雲の旅 500円')
+ await submit()
+ await p.locator('form[data-form=x-confirm]').waitFor()
+ assert.equal(calls.at(-1).action,'items')
+ assert.equal(calls.at(-1).description,'雲の旅 500円')
+ await go()
+ await act('x-discover').click()
+ await p.locator('dialog [name=post]').fill('https://x.com/'+acct+'/status/552221')
+ await submit()
+ await p.locator('form[data-form=x-discover-confirm]').waitFor()
+ assert.equal(calls.at(-1).source,post)
+ await go()
+ await act('x-discover').click()
+ await p.locator('dialog [name=post]').fill('@limited')
+ await submit()
+ await p.waitForTimeout(400)
+
+ assert.match(await p.locator('dialog .form-error').innerText(),/10/)
+ const total=calls.length
+ await p.locator('dialog [name=post]').fill('@demo_illustrator')
+ await p.locator('[data-form=example-save]').waitFor()
+ assert.equal(total,calls.length)
+ await p.goto(origin+'?event=C108&lang=ja')
+ await act('x-discover').click()
+ await p.locator('dialog [name=account]').fill('@'+acct)
+ await submit()
+ await p.locator('form[data-form=x-discover-confirm]').waitFor()
+ assert.equal(calls.at(-1).event,'C108')
+ assert.deepEqual(errors,[])
+ console.log(engine.name(),'OK')
+ }finally{await browser.close()}
+}
+}finally{s.close()}

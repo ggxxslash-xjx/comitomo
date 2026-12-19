@@ -28,18 +28,11 @@
     "@demo_illustrator 입력 또는 게시물 본문 붙여넣기"
   ],
   "Example or post": [
-    "デモ用アカウントまたは投稿の本文",
-    "演示账号或帖子正文",
-    "示範帳號或貼文內文",
-    "Demo handle or post text",
-    "데모 계정 또는 게시물 본문"
-  ],
-  "Other handle": [
-    "実際のアカウント検索は停止中です。投稿の本文を貼り付けてください。",
-    "真实账号搜索已暂停，请粘贴帖文正文。",
-    "實際帳號搜尋已暫停，請貼上貼文內文。",
-    "Live account search is paused. Paste the post text instead.",
-    "실제 계정 검색이 중지되었습니다. 본문을 붙여 넣으세요."
+    "Xアカウント・投稿リンク・投稿本文",
+    "X 账号、帖子链接或正文",
+    "X 帳號、貼文連結或內文",
+    "X handle, post link or pasted text",
+    "X 계정, 게시물 링크 또는 본문"
   ],
   "Example menu": [
     "デモ用のお品書きを選ぶ",
@@ -126,25 +119,25 @@
     "전송할 품목표 한 장 선택"
   ],
   "Cloud policy": [
-    "このブラウザのランダムなIDで1日10回まで。日本時間0時にリセット。失敗時も回数に含む場合があります。",
-    "按浏览器随机 ID 每天最多 10 次，日本时间零点重置。失败也可能计次。",
-    "依瀏覽器隨機 ID 每天最多 10 次，日本時間零點重設。失敗也可能計次。",
-    "Up to 10 scans a day per random browser ID. Resets at midnight in Japan. Failed scans may count.",
-    "브라우저의 무작위 ID 기준 하루 10회까지이며 일본 시간 자정에 초기화됩니다. 실패해도 횟수가 차감될 수 있습니다."
+    "X検索・クラウド読み取りは合計1日10回まで。更新は1サークルごとに1回、日本時間0時にリセット。",
+    "X 查询与云端识别合计每天 10 次，更新按社团逐个计次，日本时间零点重置。",
+    "X 查詢與雲端辨識合計每天 10 次，更新依社團逐一計次，日本時間零點重設。",
+    "10 searches or cloud scans per day in total. Each circle refresh counts separately. Resets at midnight in Japan.",
+    "X 검색과 클라우드 인식은 하루 합계 10회입니다. 갱신은 서클별로 계산되며 일본 시간 자정에 초기화됩니다."
   ],
   "Cloud remaining": [
     "本日あと{count}回",
-    "今天还可识别 {count} 次",
-    "今天還能辨識 {count} 次",
+    "今天还可使用 {count} 次",
+    "今天還可使用 {count} 次",
     "{count} left today",
     "오늘 {count}회 남음"
   ],
   "Cloud paused": [
-    "本日のクラウド受付は終了しました。端末での読み取りや手入力は引き続き使えます。",
-    "今日云端识别已暂停，仍可在本机识别或手动录入。",
-    "今日雲端辨識已暫停，仍可在本機辨識或手動輸入。",
-    "Cloud scans are paused for today. Scan locally or enter items manually.",
-    "오늘 클라우드 인식이 마감되었습니다. 기기 인식이나 직접 입력은 가능합니다."
+    "本日のオンライン受付は終了しました。端末での読み取りや手入力は引き続き使えます。",
+    "今日在线查询和识别已暂停，仍可在本机识别或手动录入。",
+    "今日線上查詢與辨識已暫停，仍可在本機辨識或手動輸入。",
+    "Online lookups and scans are paused for today. Scan locally or enter details manually.",
+    "오늘 온라인 조회 및 인식이 마감되었습니다. 기기 인식이나 직접 입력은 가능합니다."
   ],
   "Cloud wait": [
     "処理中です。少し待ってからお試しください。",
@@ -229,13 +222,6 @@
     "確認匯入第一個社團後，會自動清除 C108 和 C109 的示範資料。",
     "Confirming your first circle import clears the C108 and C109 demo data.",
     "첫 서클 가져오기를 확정하면 C108과 C109의 예시 데이터가 삭제됩니다."
-  ],
-  "Paste a public post": [
-    "Xの公開ポストの本文を貼り付けてください。端末内で読み取ります。現在、アカウントやURLからの自動取得は停止中です。",
-    "请粘贴 X 公开帖文的正文，内容只在本机识别。目前暂不支持直接输入账号或链接自动获取。",
-    "請貼上 X 公開貼文的內文，僅在本機辨識。目前暫不支援透過帳號或連結自動擷取。",
-    "Paste the text of a public X post. Your device reads it locally. Automatic lookup by account or URL is currently off.",
-    "X 공개 게시물 본문을 붙여 넣으세요. 이 기기에서만 읽습니다. 현재 계정이나 URL로 자동 조회할 수 없습니다."
   ],
   "Post body": [
     "投稿の本文",
@@ -399,11 +385,11 @@
     "{name} 저장 완료"
   ],
   "Trial import help": [
-    "この体験版では、公開ポストの本文かお品書き画像を使って追加できます。",
-    "体验版支持通过公开帖文正文或品书图片导入。",
-    "體驗版支援透過公開貼文內文或品書圖片匯入。",
-    "Import public post text or a menu image in this trial.",
-    "체험판에서는 공개 게시물 본문 또는 품목표 이미지로 가져올 수 있습니다."
+    "Xアカウント・投稿リンク・投稿本文",
+    "X 账号、帖子链接或正文",
+    "X 帳號、貼文連結或內文",
+    "X handle, post link or pasted text",
+    "X 계정, 게시물 링크 또는 본문"
   ],
   "Remove trial samples": [
     "デモデータを削除",
@@ -481,5 +467,89 @@
     "用虛構帳號或品書範例，一次填好社團和商品。",
     "Try importing a fictional circle and its items from a sample handle or menu.",
     "가상 계정이나 예시 품목표에서 서클과 상품을 한 번에 입력할 수 있습니다."
+  ],
+  "Live privacy": [
+    "公開名、アカウント、投稿リンクでXを検索します。必要な公開情報はオンラインで読み取ります。例と貼り付けた本文は端末内で処理します。",
+    "使用公开名称、账号或帖子链接查询 X，按需在线识别公开内容。示例和粘贴的文字在本机处理。",
+    "以公開名稱、帳號或貼文連結查詢 X，按需在線上辨識公開內容。範例和貼上的文字在本機處理。",
+    "Search X by public name, account or post link. Public content may be analyzed online. Examples and pasted text stay on this device.",
+    "공개 이름, 계정 또는 게시물 링크로 X를 검색합니다. 필요한 공개 정보는 온라인에서 읽고 예시와 붙여 넣은 글은 기기에서 처리합니다."
+  ],
+  "Live quota": [
+    "X検索・クラウド読み取りは合計1日10回まで。更新は1サークルごとに1回、日本時間0時にリセット。",
+    "X 查询与云端识别合计每天 10 次，更新按社团逐个计次，日本时间零点重置。",
+    "X 查詢與雲端辨識合計每天 10 次，更新依社團逐一計次，日本時間零點重設。",
+    "10 searches or cloud scans per day in total. Each circle refresh counts separately. Resets at midnight in Japan.",
+    "X 검색과 클라우드 인식은 하루 합계 10회입니다. 갱신은 서클별로 계산되며 일본 시간 자정에 초기화됩니다."
+  ],
+  "Live review": [
+    "サークル名・参加日・ホール・スペースを確認して保存してください。",
+    "请核对社团名称、参展日期、展馆和摊位后再保存。",
+    "請核對社團名稱、參展日期、展館和攤位後再儲存。",
+    "Check the circle name, day, hall and booth before saving.",
+    "서클 이름, 참가일, 전시장과 부스를 확인한 후 저장하세요."
+  ],
+  "Live unavailable": [
+    "Xの確認が完了しませんでした。投稿本文を貼り付けるか、手入力してください。",
+    "X 查询未完成，可粘贴帖子正文或手动录入。",
+    "X 查詢未完成，可貼上貼文內文或手動輸入。",
+    "Could not complete the X lookup. Paste the post text or enter details manually.",
+    "X 조회를 완료하지 못했습니다. 본문을 붙여 넣거나 직접 입력하세요."
+  ],
+  "Live missing": [
+    "今回の参加情報が見つかりません。投稿本文を貼り付けるか、手入力してください。",
+    "未查到本届信息，可粘贴帖子正文或手动录入。",
+    "未查到本屆資訊，可貼上貼文內文或手動輸入。",
+    "No event information found. Paste the post text or enter details manually.",
+    "이번 행사 정보가 없습니다. 본문을 붙여 넣거나 직접 입력하세요."
+  ],
+  "Live empty": [
+    "この日にXアカウントのあるサークルがありません。",
+    "当天没有设定 X 账号的社团。",
+    "當日沒有設定 X 帳號的社團。",
+    "No circles with X accounts for this day.",
+    "해당 날짜에 X 계정이 있는 서클이 없습니다."
+  ],
+  "Auto on": [
+    "自動補完をオンにする",
+    "开启自动补全",
+    "開啟自動補全",
+    "Enable automatic lookup",
+    "자동 검색 켜기"
+  ],
+  "Auto off": [
+    "自動補完をオフにする",
+    "关闭自动补全",
+    "關閉自動補全",
+    "Disable automatic lookup",
+    "자동 검색 끄기"
+  ],
+  "Trial watch": [
+    "当日モードを表示中、登録したXアカウントの告知を定期確認します。照合には公開商品名を使用します。1サークルごとに1回分を使います。",
+    "当日模式在前台时，定期查询已登记账号的公告，并用公开商品名匹配库存。每查一个社团计一次。",
+    "當日模式在前景時，定期查詢已登記帳號的公告，並用公開商品名比對庫存。每查一個社團計一次。",
+    "While event mode is visible, checks announcements for saved X accounts using public item names. Each circle checked uses one lookup.",
+    "당일 모드가 보이는 동안 등록된 X 계정의 공지를 확인하고 공개 상품명으로 재고를 대조합니다. 서클마다 1회 차감됩니다."
+  ],
+  "Trial items": [
+    "クラウド解析を選ぶと、入力した公開投稿の本文・リンク・画像を処理します。非公開情報は入力しないでください。",
+    "仅选择云端分析时才会处理所填公开帖文的正文、链接和图片。请勿填写私人信息。",
+    "選擇雲端分析時才會處理所填公開貼文的內文、連結和圖片。請勿填寫私人資訊。",
+    "Cloud analysis processes the public post text, link and images you provide. Do not include private details.",
+    "클라우드 분석은 입력한 공개 게시물의 본문, 링크와 이미지를 처리합니다. 개인정보를 입력하지 마세요."
+  ],
+  "Trial analyze": [
+    "リンク・本文をクラウド解析",
+    "云端分析链接或正文",
+    "雲端分析連結或內文",
+    "Analyze link or text in the cloud",
+    "클라우드로 링크 또는 본문 분석"
+  ],
+  "Personal paused": [
+    "本日の10回を使い切りました。日本時間0時にリセットされます。手入力は引き続き使えます。",
+    "今天的 10 次名额已用完，日本时间零点重置。仍可手动录入。",
+    "今天的 10 次名額已用完，日本時間零點重設。仍可手動輸入。",
+    "You’ve used all 10 lookups for today. They reset at midnight in Japan. Manual entry is still available.",
+    "오늘 10회를 모두 사용했습니다. 일본 시간 자정에 초기화됩니다. 직접 입력은 가능합니다."
   ]
 }

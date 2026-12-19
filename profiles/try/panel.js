@@ -45,7 +45,7 @@ function demoNotice(){
  const add=button(tr('Import from X'),'try-post',{class:'primary'+(guide?' trial-start':''),icon:'x'})
  return '<section class="try-panel"><div>'+'<strong>'+esc(tr('Trial title'))+'</strong> '+pill(tr('Unofficial trial'),'blue')+
  (sample?'<p>'+esc(tr('Sample group preview'))+'</p>':'')+'</div>'+browserNotice()+
- '<div class="trial-entry">'+help+'<div class="actions">'+(EVENT==='C109'?(guide?add.replace('<button ','<button aria-describedby="first-import" '):add)+button(tr('Scan a menu'),'try-local',{icon:'plus'}):'')+side+'</div></div></section>'
+ '<div class="trial-entry">'+help+'<div class="actions">'+(EVENT==='C109'?(guide?add.replace('<button ','<button aria-describedby="first-import" '):add)+button(tr('Scan a menu'),'try-local',{icon:'plus'}):add)+side+'</div></div></section>'
 }
 const photos=example.files.map(({name})=>new URL('./fixture/'+name,import.meta.url).href)
 const demoId='demo-c109-example'
@@ -55,8 +55,10 @@ const exampleAccount='@'+example.handle
 const exampleLabel=c=>c.id===demoId?exampleTag():''
 const editedHandle=(c,value)=>c?.id===demoId&&value===exampleAccount?example.handle:circleAccount(value)
 const settingsLink=()=>''
-const importXButton=()=>EVENT==='C109'?button(tr('Import from X'),'x-discover',{class:'primary',icon:'x'}):''
-const scanButton=()=>EVENT==='C109'?button(tr('Scan a menu'),'try-local',{icon:'plus'}):''
+const importXButton=()=>button(tr('Import from X'),'x-discover',{class:'primary',icon:'x'})
+const scanButton=()=>(EVENT==='C109'?button(tr('Scan a menu'),'try-local',{icon:'plus'}):'')+
+ (local.circles.some(trialService.real)?button(tr(batchTitle),'batch-open',{icon:'search'})+
+ button(tr(trialService.auto()?'Auto off':'Auto on'),'trial-auto')+(editionEnded(EVENT)?'':button(tr('Manage X sync'),'monitor',{icon:'x'})):'')
 function sampleMenuReview(){
  const image=(idx,name,css)=>zoomButton(localImage(photos[idx],name),name,css)
  const items=example.items.map((p,i)=>'<li>'+image(i+2,p.name,'example-thumb')+'<b>'+esc(p.name)+'</b><strong>'+yen(p.price)+'</strong></li>').join('')
@@ -111,9 +113,9 @@ async function saveExample(ctx){
 }
 
 function trialPanel(){
- if(!exampleEnabled())return
+ if(!exampleEnabled())return xDiscoveryForm()
  modal(tr('Import from X'),form('try-paste',cleanupPreview()+
- exampleTag()+'<p class="form-note">'+esc(tr('Example account hint'))+'</p>'+
+ '<p class="form-note">'+esc(liveStatus())+'</p>'+exampleTag()+'<p class="form-note">'+esc(tr('Example account hint'))+'</p>'+
  textArea(tr('Example or post'),'post','','required autocapitalize="none" spellcheck="false" maxlength="12000" rows="3" placeholder="@demo_illustrator"')+
  '<p role="status" class="try-progress" hidden></p>',tr('Check import'))+button(tr('Use image or enter manually'),'try-local'),{trial:true})
  const entry=dialog.querySelector('[name=post]')
@@ -127,9 +129,12 @@ function trialPanel(){
  }
  entry.focus()
 }
-function parsePasted(text){
+async function parsePasted(text,context){
  if(exampleEnabled() && text===exampleAccount)return sampleMenuReview()
- if(/^@\S+$/.test(text))return formError(dialog.querySelector('form'),tr('Other handle'))
+ const link=postUrl(text)
+ const artist=link?handle(text.match(/^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/(\w{1,15})\/status\//i)?.[1]):handle(text)
+ if(artist&& !/\s/.test(text)&&(!text.includes('/')||link||/^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/\w{1,15}\/?(?:[?#].*)?$/i.test(text)))return trialService.preview(artist,link,context)
+ if(/^@\S+$/.test(text))throw Error(tr('Enter a valid X handle or profile URL.'))
  const parsed=parseCircleText(text)
  if(!parsed.day&&!parsed.hall&&!parsed.booth&&!parsed.items.length){
    const status=dialog.querySelector('.try-progress')
@@ -200,20 +205,24 @@ function reviewArtist(node,match){
  }
 }
 
-async function cloudRequest(blob,matchArtist=false){
+function trialHeaders(){
  const key='comitomo-try:scan-id'
  let id=localStorage.getItem(key)
  if(!/^[0-9a-f]{64}$/.test(id||'')){
    id=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('')
    localStorage.setItem(key,id)
  }
- const headers={Authorization:'Bearer '+id}
+ return {Authorization:'Bearer '+id}
+}
+async function cloudRequest(blob,matchArtist=false){
+ const headers=trialHeaders()
  if(blob)Object.assign(headers,{'Content-Type':'image/jpeg','X-Operation':crypto.randomUUID(),'X-Comitomo':matchArtist?'menu-artist-v1':'menu-v1'})
  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),blob?82000:9000)
  try{
    const r=await fetch(cloudEndpoint,{method:blob?'POST':'GET',body:blob?await blob.arrayBuffer():undefined,credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',cache:'no-store',signal:abort.signal,headers})
    const data=await r.json()
    if(!r.ok&&!data.error)throw Error()
+   trackTrialQuota(data)
    return data
  }finally{clearTimeout(timer)}
 }
@@ -226,7 +235,7 @@ function bindScan(node,ctx){
  function report(data){
    if(Number.isInteger(data.remaining))counter.textContent=tr('Cloud remaining',{count:data.remaining})
    blocked=data.remaining===0||['full','limit'].includes(data.error)
-   if(data.error||data.remaining===0)status.textContent=tr(blocked?'Cloud paused':({wait:'Cloud wait',none:'Cloud none',invalid:'Invalid menu image'})[data.error]||'Cloud down')
+   if(data.error||data.remaining===0)status.textContent=tr(data.error==='limit'||data.remaining===0?'Personal paused':blocked?'Cloud paused':({wait:'Cloud wait',none:'Cloud none',invalid:'Invalid menu image'})[data.error]||'Cloud down')
  }
  f.cloudFile.onchange=()=>{sync()}
  f.matchArtist.onchange=()=>{sync()}
