@@ -373,7 +373,17 @@ body:has(.map-return) .toast{bottom:calc(72px + env(safe-area-inset-bottom))}
 }
 .venue-marker:focus circle{stroke:var(--ink);stroke-width:3}
 .route-checklist .stop-content{display:grid;grid-template-columns:auto minmax(0,1fr) auto}
-.route-checklist .stop-content > [data-action="outing-circle"]{grid-column:2 / -1;justify-self:start;margin-bottom:4px}
+.route-checklist .stop-tools{grid-column:2 / -1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:4px}
+.locate-stop.icon-btn{width:44px;min-height:44px;color:var(--blue-dark);background:var(--pale);border-color:#d9dffb}
+.locate-stop.icon-btn:hover{background:#dfe5ff}
+.venue-marker.located circle{stroke:#ffcf39;stroke-width:3;fill:#192353}
+.venue-marker.located{transform-box:fill-box;transform-origin:center;transform:scale(1.35)}
+@media (prefers-reduced-motion:no-preference){
+  .venue-marker.located{animation:locate-booth .8s ease-in-out 3}
+  .venue-marker.located text{animation:locate-number .8s ease-in-out 3}
+}
+@keyframes locate-booth{50%{transform:scale(1.7)}}
+@keyframes locate-number{50%{fill:#ffdc48;opacity:.78}}
 .route-checklist .stop{scroll-margin-block:85px}
 .route-checklist .stop:focus{outline:2px solid var(--blue);outline-offset:1px}
 .cover-button,.tile.empty-cover,.sheet-cover{border:1px solid var(--line);border-radius:8px;background:#faf7f2}

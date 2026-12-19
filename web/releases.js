@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:119, date:'2026-12-20', notes:['Tap the map icon at a stop to highlight its number on the hall map, then jump back to the list.']},
   {version:118, date:'2026-12-20', notes:['The map area menu now stays closed after you select a hall.']},
   {version:117, date:'2026-12-20', notes:['The public trial now supports X searches, menu analysis and stock updates with a shared daily limit.']},
   {version:116, date:'2026-12-20', notes:['Swipe left on a circle to refresh its details, booth, menu and items from X.']},

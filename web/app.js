@@ -222,6 +222,8 @@ const symbols = {
   plus:'<path d="M12 5v14M5 12h14"/>',
   search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>',
   chevron:'<path d="m9 5 7 7-7 7"/>',
+  map:'<path d="M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17m6-14v17"/>',
+  list:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1"/>',
   pin:'<path d="M20 10c0 5-8 11-8 11s-8-6-8-11a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>',
   bolt:'<path d="m13 2-9 12h7l-1 8 10-12h-7l1-8Z"/>',
   clip:'<rect x="6" y="5" width="13" height="16" rx="2"/><path d="M9 5V3h7v2m-6 7h5m-5 4h5"/>',
@@ -1029,11 +1031,15 @@ function routeDayChecklist(route) {
   const myRoute=buyer===me();
   const stops=(items,skipped=false)=>items.map((c,i)=>{
     const pending=c.products.filter(p=>p.stock!=='sold').map(p=>({p,lines:p.lines.filter(l=>l.buyer===buyer && l.bought<l.qty)})).filter(entry=>entry.lines.length);
-    const place=locateBooth(c,EVENT)?.hall || c.hall;
+    const location=locateBooth(c,EVENT);
+    const place=location?.hall || c.hall;
+    const mapLabel=esc(tr('Show stop {number} on map',{number:i+1})+' · '+c.name);
+    const mapButton=!skipped && location?'<button type="button" class="icon-btn locate-stop" data-action="locate-stop" data-id="'+esc(c.key)+'"'+dayAttribute(day)+' aria-label="'+mapLabel+'" title="'+mapLabel+'">'+icon('map')+'</button>':'';
+    const tools=myRoute?'<div class="stop-tools">'+outings.circleButton(c.key,day)+mapButton+'</div>':mapButton;
     const urgent=routeRisk(c,buyer);
     const stopId=skipped?'':' id="route-stop-'+day+'-'+(i+1)+'" tabindex="-1"';
     const browse=visits.get(c.key)?.browse?pill(tr('Browse only'),'gray'):'';
-    const head='<div class="stop-content"><span class="stop-index '+(!i&&!skipped?'next':'')+'">'+(skipped?'✓':i+1)+'</span><div class="grow"><strong>'+esc(c.name)+'</strong>'+'<div class="route-priority">'+priorityBadge(c.priority)+browse+(!skipped && urgent?pill(tr('Visit sooner')+' · '+stockLabels[urgent],stockColors[urgent]):'')+'</div>'+'<p>'+esc([place?zoneLabel(place):'',c.booth].filter(Boolean).join(' · ') || tr('Booth not set'))+(pending.length?' · '+purchaseTotals(pending.flatMap(e=>e.lines)).remaining+' '+tr('left to buy'):'')+'</p></div>'+(myRoute?mini(tr(skipped?'Restore stop':'Skip stop'),'visit',c.key,day)+outings.circleButton(c.key,day):'')+'</div>';
+    const head='<div class="stop-content"><span class="stop-index '+(!i&&!skipped?'next':'')+'">'+(skipped?'✓':i+1)+'</span><div class="grow"><strong>'+esc(c.name)+'</strong>'+'<div class="route-priority">'+priorityBadge(c.priority)+browse+(!skipped && urgent?pill(tr('Visit sooner')+' · '+stockLabels[urgent],stockColors[urgent]):'')+'</div>'+'<p>'+esc([place?zoneLabel(place):'',c.booth].filter(Boolean).join(' · ') || tr('Booth not set'))+(pending.length?' · '+purchaseTotals(pending.flatMap(e=>e.lines)).remaining+' '+tr('left to buy'):'')+'</p></div>'+(myRoute?mini(tr(skipped?'Restore stop':'Skip stop'),'visit',c.key,day):'')+tools+'</div>';
     const products=pending.map(({p,lines})=>{
       const owners=lines.map(l=>'<div class="purchase-person"><div class="grow"><p>'+esc(person(board.people,l.owner))+' × '+(l.qty-l.bought)+(l.bought?' · '+tr('Bought')+' × '+l.bought:'')+'</p>'+(l.owner===me() && l.product.memo?'<p class="private-memo">'+esc(l.product.memo)+'</p>':'')+'</div>'+(myRoute && !c.shared?mini(tr('Record purchase'),'buy',l.id,day):'')+'</div>').join('');
       return '<div class="purchase purchase-group">'+productArtwork(p,lines.find(l=>l.owner===me())?.product.id,c.shared)+'<div class="grow"><strong>'+esc(p.name)+' × '+purchaseTotals(lines).remaining+'</strong>'+stockInfo(p,purchaseTotals(lines).remaining)+owners+
@@ -1063,10 +1069,13 @@ function routeDayChecklist(route) {
 function routeView(board) {
   const buyer=board.people.some(p=>p.id===ui.buyer)?ui.buyer:me();
   if (mapReturn && (mapReturn.day!==ui.day || mapReturn.buyer!==buyer || mapReturn.mode!==ui.mode)) mapReturn=null;
-  const returnButton=mapReturn?button(tr('Back to route map'),'route-map-return',{id:mapReturn.key,day:ui.day,icon:'pin',class:'map-return'}):'';
   const route=routeForDate(ui.day,board,buyer);
   const {open,start,visits}=route;
   activeRoute=open;
+  const returnIndex=mapReturn?open.findIndex(stop=>stop.key===mapReturn.key):-1;
+  if (returnIndex<0) mapReturn=null;
+  const returnButton=mapReturn?button(mapReturn.toList?tr('Back to stop {number}',{number:returnIndex+1}):tr('Back to route map'),
+    'route-map-return',{id:mapReturn.key,day:ui.day,icon:mapReturn.toList?'list':'pin',class:'map-return'}):'';
   const selectors='<div class="toolbar"><label>'+tr('View member')+'<select id="buyer">'+board.people.map(p=>option(p.id,p.name,buyer)).join('')+'</select></label></div>';
   const map=venuePanel(open,start,{hall:ui.mapHall,zoom:ui.mapZoom,pin:ui.mapPin,event:EVENT,browse:stop=>visits.get(stop.key)?.browse,meetingPoint:ui.meetingPin?.day===ui.day?ui.meetingPin.point:'',risk:stop=>routeRisk(stop,buyer)},esc);
   return '<div class="stack"><section class="card"><div class="card-head"><div><h2>'+tr('Event route')+'</h2><p>'+esc(dateLabel())+'</p></div><div class="actions">'+outings.actionBar()+'</div></div><div class="panel">'+selectors+
@@ -3104,6 +3113,40 @@ function focusRouteDay(day,point,buyer=ui.buyer) {
   runWatch();
   root.querySelector('.route-map')?.scrollIntoView({block:'start'});
 }
+// Route positions can change between the jump and the return. Keep the circle key.
+function jumpRouteStop(key,toMap,returning=false) {
+  const stop=activeRoute.find(c=>c.key===key);
+  if (!stop || ui.tab!=='route') return;
+  mapReturn=returning?null:{key,day:ui.day,buyer:root.querySelector('#buyer').value,mode:ui.mode,toList:toMap};
+  const location=toMap && locateBooth(stop,EVENT);
+  if (location) {
+    ui.mapHall=location.hall;
+    ui.mapPin=null;
+    ui.mapZoom=Math.max(ui.mapZoom,2);
+    ui.mapFocus=location.point;
+  }
+  render();
+  const number=activeRoute.findIndex(c=>c.key===key)+1;
+  if (!number) return;
+  if (!toMap) {
+    const row=root.querySelector('#route-stop-'+ui.day+'-'+number);
+    row?.focus({preventScroll:true});
+    row?.scrollIntoView({block:'start'});
+    return;
+  }
+  const map=root.querySelector('.route-map');
+  const id='[data-id="'+number+'"]';
+  const marker=map.querySelector('.venue-marker'+id);
+  const dest=marker || map.querySelector('.venue-stop-chip'+id) || map;
+  if (marker) {
+    // Paint above adjacent or overlapping booth markers.
+    marker.parentNode.append(marker);
+    marker.classList.add('located');
+    setTimeout(()=>marker.classList.remove('located'),2700);
+  }
+  dest.focus({preventScroll:true});
+  dest.scrollIntoView({block:dest===map?'start':'center',inline:'center'});
+}
 async function act(action,target,day=ui.day) {
   if (action==='changelog') return showChangelog();
   if (action==='close') return requestDialogClose();
@@ -3181,29 +3224,12 @@ async function act(action,target,day=ui.day) {
     if (!viewport && location) {
       ui.mapHall=location.hall; ui.mapZoom=2; ui.mapFocus=location.point; render();
     } else {
-      if (!activeRoute[index-1]) return;
-      mapReturn={key:activeRoute[index-1].key,day:ui.day,buyer:root.querySelector('#buyer').value,mode:ui.mode};
-      render();
-      const stop=root.querySelector('#route-stop-'+ui.day+'-'+index);
-      stop?.focus({preventScroll:true}); stop?.scrollIntoView({block:'start'});
+      jumpRouteStop(activeRoute[index-1]?.key,false);
     }
   }
-  else if (action==='route-map-return') {
-    if (day!==ui.day || ui.tab!=='route' || mapReturn?.key!==target) return;
-    mapReturn=null;
-    const index=activeRoute.findIndex(stop=>stop.key===target);
-    const point=locateBooth(activeRoute[index],EVENT);
-    if (point && root.querySelector('.venue-viewport')?.dataset.hall!==point.hall) {
-      ui.mapHall=point.hall;
-      ui.mapPin=null;
-      ui.mapFocus=point.point;
-    }
-    render();
-    const map=root.querySelector('.route-map');
-    const number='[data-id="'+(index+1)+'"]';
-    const dest=map.querySelector('.venue-marker'+number) || map.querySelector('.venue-stop-chip'+number) || map;
-    dest.focus({preventScroll:true});
-    dest.scrollIntoView({block:dest===map?'start':'center',inline:'nearest'});
+  else if (action==='locate-stop' && day===ui.day) jumpRouteStop(target,true);
+  else if (action==='route-map-return' && day===ui.day && mapReturn?.key===target) {
+    jumpRouteStop(target,!mapReturn.toList,true);
   }
   else if (action.startsWith('task-') && action!=='task-day') purchaseTaskForm(action.slice(5),target,day);
   else if (action==='task-day') {

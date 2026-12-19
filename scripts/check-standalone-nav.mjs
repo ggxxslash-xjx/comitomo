@@ -49,27 +49,27 @@ for (const engine of [webkit,chromium]) {
     // Model a root offset left behind by the keyboard or the OS when resuming.
     // The list intentionally scrolls inside main; its position must survive recovery.
     const listPosition=await main.evaluate(el=>{ el.scrollTop=180; return el.scrollTop; });
-    const displaced=await page.evaluate(()=>{
+    const offsets=await page.evaluate(async ()=>{
       const spacer=document.createElement('div');
       spacer.id='viewport-test-spacer';
       spacer.style.cssText='position:absolute;top:calc(100% + 80px);height:1px;width:1px;pointer-events:none';
       document.documentElement.append(spacer);
-      window.scrollTo(0,54);
-      return window.scrollY;
-    });
-    assert.equal(displaced,54,'fixture displaces the root independently of the list');
-    // A smaller visual viewport belongs to the keyboard; a zoomed one can pan.
-    for (const [field,value] of [['height',480],['scale',1.5]]) {
-      const offset=await page.evaluate(async ([field,value])=>{
+      // Keep the simulated keyboard/zoom active before scroll or focusout can
+      // schedule a normal-viewport reset between Playwright calls.
+      const offsets=[];
+      for (const [field,value] of [['height',480],['scale',1.5]]) {
         Object.defineProperty(visualViewport,field,{value,configurable:true});
+        window.scrollTo(0,54);
+        offsets.push(window.scrollY);
         visualViewport.dispatchEvent(new Event('resize'));
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        offsets.push(window.scrollY);
         delete visualViewport[field];
-        return window.scrollY;
-      },[field,value]);
-      assert.equal(offset,displaced);
-    }
-    await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+      }
+      window.dispatchEvent(new Event('pageshow'));
+      return offsets;
+    });
+    assert.deepEqual(offsets,[54,54,54,54],'keyboard and zoom preserve the independently displaced root');
     await page.waitForFunction(()=>window.scrollY===0,null,{timeout:2000});
     assert.equal(await main.evaluate(el=>el.scrollTop),listPosition);
     await page.evaluate(()=>document.querySelector('#viewport-test-spacer').remove());

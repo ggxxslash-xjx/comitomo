@@ -146,6 +146,43 @@ try {
         assert.ok(Math.abs(info.x-button.x)<1 && button.y>=info.y+info.height-1,'notes align below booth at '+width);
       }
       await page.setViewportSize({width:390,height:844});
+      // Jump across halls, return to the same row, then try the reverse direction.
+      const jumps=page.locator('.route-checklist [data-action=locate-stop]');
+      const back=page.locator('[data-action=route-map-return]');
+      const destinations=new Set();
+      for (const origin of ['东1','西1']) {
+        await picker.selectOption(origin);
+        const jump=jumps.first();
+        const row=jump.locator('xpath=ancestor::article[1]');
+        const id=await row.getAttribute('id');
+        const number=await row.locator('.stop-index').innerText();
+        assert.ok((await jump.getAttribute('aria-label')).includes(number));
+        await jump.click();
+        const marker=page.locator('.venue-marker.located');
+        assert.equal(await marker.getAttribute('data-id'),number);
+        assert.equal(await marker.locator('text').textContent(),number);
+        assert.equal(await marker.evaluate(el=>document.activeElement===el),true);
+        assert.equal(await marker.evaluate(el=>el.getAnimations().length>0),true);
+        const hall=await picker.inputValue();
+        destinations.add(hall);
+        assert.notEqual(hall,'all');
+        assert.equal(await page.locator('.venue-viewport').getAttribute('data-hall'),hall);
+        assert.ok((await back.innerText()).includes(number));
+        await back.click();
+        assert.equal(await back.count(),0);
+        assert.equal(await page.evaluate(()=>document.activeElement.id),id);
+        assert.ok((await row.boundingBox()).y>=60);
+      }
+      assert.equal(destinations.size,1);
+      await page.emulateMedia({reducedMotion:'reduce'});
+      await jumps.first().click();
+      const selected=page.locator('.venue-marker.located');
+      assert.equal(await selected.evaluate(el=>el.getAnimations({subtree:true}).length),0);
+      await selected.click();
+      assert.equal(await page.evaluate(()=>document.activeElement.id),await jumps.first().locator('xpath=ancestor::article[1]').getAttribute('id'));
+      await back.click();
+      assert.equal(await back.count(),0);
+      await page.emulateMedia({reducedMotion:'no-preference'});
       const circleName=await stop.locator('.stop-content strong').innerText();
       await notes.click();
       assert.ok((await modal.innerText()).includes(circleName));
