@@ -3720,7 +3720,13 @@ root.addEventListener('change',e=>{
     location.assign(url);
   }
   if (target.id==='event-selection' && editionExists(target.value) && target.value!==EVENT) location.assign(editionPath(target.value));
-  if (target.id==='venue-hall') { ui.mapHall=target.value; ui.mapZoom=1; render(); root.querySelector('#venue-hall')?.focus({preventScroll:true}); }
+  if (target.id==='venue-hall') {
+    ui.mapHall=target.value;
+    ui.mapZoom=1;
+    render();
+    // Focusing the replacement select can reopen the native picker on iOS.
+    root.querySelector('.route-map')?.focus({preventScroll:true});
+  }
   if (target.id==='buyer') { ui.buyer=target.value; ui.mapHall=''; ui.mapZoom=1; ui.mapPin=null; render(); }
   if (target.dataset.action==='handoff') {
     if (target.checked) local.checks[target.dataset.id]=true; else delete local.checks[target.dataset.id];

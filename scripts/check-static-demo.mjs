@@ -122,6 +122,17 @@ try {
         }
       }
       await nav('route');
+      const picker=page.locator('#venue-hall');
+      for (const hall of ['all','东1','东2','all']) {
+        if (await picker.inputValue()===hall) continue;
+        await picker.focus();
+        await picker.selectOption(hall);
+        assert.equal(await picker.inputValue(),hall);
+        assert.equal(await picker.evaluate(el=>document.activeElement===el),false,
+          'Do not refocus the hall picker when the map changes');
+        if (hall==='all') assert.equal(await page.locator('.venue-overview').count(),1);
+        else assert.equal(await page.locator('.venue-viewport').getAttribute('data-hall'),hall);
+      }
       assert.equal(await page.locator('#buyer option').count(),4);
       await page.locator('#buyer').selectOption('sora');
       assert.equal(await page.locator('.route-checklist [data-action=outing-circle]').count(),0);
