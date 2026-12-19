@@ -693,7 +693,9 @@ function galleryProduct(circle,p,group,key=p.id) {
   const art=galleryArtwork(p,circle,sample);
   const sheet=!art && matchingMenu(circle,p);
   const label=tr(sheet?fullMenuLabel:'View item image')+' · '+p.name;
-  const photo=art || sheet?'<button class="gallery-image'+(sheet?' gallery-sheet':'')+'" type="button" data-action="gallery-preview" data-id="'+esc(key)+'" aria-label="'+esc(label)+'">'+(art || tr('Menu sheet'))+'</button>':'<div class="gallery-image gallery-placeholder" role="img" aria-label="'+esc(tr('No item image'))+'">—</div>';
+  const thumbnail=art || (sheet?'<span class="artwork-frame">'+localImage(sheet,tr('Menu sheet'))+'</span>':'');
+  const photo=thumbnail?'<button class="gallery-image'+(sheet?' gallery-sheet':'')+'" type="button" data-action="gallery-preview" data-id="'+esc(key)+'" aria-label="'+esc(label)+'" title="'+esc(label)+'">'+thumbnail+'</button>':
+    '<div class="gallery-image gallery-placeholder" role="img" aria-label="'+esc(tr('No item image'))+'">—</div>';
   return '<article class="sample-product gallery-product'+(p.qty?' selected':'')+'" data-plan-product="'+esc(key)+'">'+photo+
     '<div class="gallery-product-body">'+toggle+'<div class="gallery-controls"><div class="gallery-price"><span>'+esc(p.price==null?tr('Price to confirm'):yen(p.price))+'</span>'+(p.adult?pill('18+','gray'):'')+cardStatus+'</div>'+
     '<button class="gallery-memo" type="button" data-action="gallery-memo" data-id="'+esc(key)+'">'+tr(p.memo?'Edit note':'Add note')+'</button>'+quantity+'</div>'+

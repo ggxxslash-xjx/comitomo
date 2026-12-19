@@ -124,7 +124,7 @@ for (const engine of [webkit,chromium]) {
           const img=el.querySelector('img');
           await img.decode();
           return [el.offsetWidth,el.offsetHeight,img.width,img.height,img.naturalWidth,img.naturalHeight,el.closest('article').scrollWidth<=el.closest('article').clientWidth];
-        }),[48,54,48,54,240,640,true]);
+        }),[56,62,56,62,240,640,true]);
       }
     }
     if (process.env.TEST_RESULTS) await page.locator('.own-gallery').first().screenshot({path:process.env.TEST_RESULTS+'/'+engine.name()+'-items.png'});
@@ -141,8 +141,20 @@ for (const engine of [webkit,chromium]) {
       localStorage.setItem(key,JSON.stringify(data));
     });
     await page.reload();
-    await page.locator('#rows [data-plan-product=no-box] .gallery-sheet').click();
-    assert.equal(await dialog.locator('.menu-sheet img').getAttribute('src'),(await saved())[0]);
+    const checkSheet=async (id,width)=>{
+      const tile=page.locator('#rows [data-plan-product="'+id+'"] .gallery-sheet');
+      const image=tile.locator('img');
+      await image.scrollIntoViewIfNeeded();
+      await page.waitForFunction(({id,width})=>document.querySelector('#rows [data-plan-product="'+id+'"] .gallery-sheet img')?.naturalWidth===width,{id,width});
+      assert.deepEqual(await image.evaluate(img=>[img.width,img.height,getComputedStyle(img).objectFit]),[56,62,'contain']);
+      const src=await image.getAttribute('src');
+      assert.match(src,/^blob:/);
+      await tile.click();
+      assert.equal(await dialog.locator('.menu-sheet img').getAttribute('src'),src);
+      return src;
+    };
+    const firstSheet=await checkSheet('no-box',2400);
+    assert.equal(firstSheet,(await saved())[0]);
     assert.equal(await page.locator('#rows [data-plan-product=unrelated] button.gallery-image').count(),0);
     assert.deepEqual(writes,['/api/personal/photo']);
     assert.deepEqual(errors,[]);
@@ -160,7 +172,7 @@ for (const engine of [webkit,chromium]) {
       const [one,two]=circle.products;
       one.source=two.source=circle.menuSource;
       two.art.url=url;
-      circle.products=[one,two];
+      circle.products=[one,two,{...two,id:'second-no-box',name:'Sample card',art:{url}}];
       localStorage.setItem(key,JSON.stringify(data));
     },second);
     await page.reload();
@@ -189,8 +201,12 @@ for (const engine of [webkit,chromium]) {
     await recovered.scrollIntoViewIfNeeded();
     await page.waitForFunction(()=>document.querySelector('#rows [data-plan-product=p1] .gallery-image img')?.naturalWidth>0);
     assert.deepEqual(await recovered.evaluate(img=>[img.naturalWidth,img.naturalHeight]),[30,30]);
+    if (process.env.TEST_RESULTS) await page.locator('.own-gallery').first().screenshot({path:process.env.TEST_RESULTS+'/'+engine.name()+'-fallback.png'});
+    const secondSheet=await checkSheet('second-no-box',300);
+    await close();
     await openMedia();
     await sheets.nth(1).waitFor();
+    assert.equal(await sheets.nth(1).getAttribute('src'),secondSheet);
     assert.equal(await sheets.count(),2);
     await close();
     const card=page.locator('#rows [data-plan-product=p0]');
