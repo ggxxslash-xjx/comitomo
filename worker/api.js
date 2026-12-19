@@ -486,14 +486,15 @@ function analysisUsage(usage) {
   return {inputTokens,outputTokens,cachedTokens,writtenTokens,estimatedUsd};
 }
 const paidRoutes=new Set(['/api/personal/artwork','/api/personal/placement','/api/team/placement','/api/public-catalog/discover','/api/public-catalog/find-cover','/api/public-catalog/cover','/api/import-x','/api/watch']);
+const manualAnalysisLimits=[3,30], menuAnalysisLimit=60;
 const dailyXLimits={manual:[300,900],watch:[600,1800]};
 async function reserveProviderCall(env,provider) {
   if (!env.paidViewer) return; // The local runtime uses its own development credentials.
   const {DB:db,paidViewer,liveWatch}=env;
-  const limits=provider==='ai'?(liveWatch?[18,60]:[3,30]):dailyXLimits[liveWatch?'watch':'manual'];
+  const limits=provider==='ai'?(liveWatch?[18,60]:manualAnalysisLimits):dailyXLimits[liveWatch?'watch':'manual'];
   const category='provider:'+provider+(liveWatch?':watch':':manual');
-  await quota(db,{team_id:'site-viewer:'+paidViewer},category,limits[0],86400000,provider==='x'?'This account has reached the site’s daily X allowance.':'This account has reached the site’s daily GPT allowance.');
-  await quota(db,{team_id:'site-wide'},category,limits[1],86400000,provider==='x'?'The site has reached its daily X allowance.':'The site has reached its daily GPT allowance.');
+  await quota(db,{team_id:'site-viewer:'+paidViewer},category,limits[0],86400000,provider==='x'?'This account has reached the site’s daily X allowance.':'This account has reached the site’s daily analysis allowance.');
+  await quota(db,{team_id:'site-wide'},category,limits[1],86400000,provider==='x'?'The site has reached its daily X allowance.':'The site has reached its daily analysis allowance.');
 }
 // Some Workers reject redirect: 'error' before sending the request. Never
 // follow redirects with credentials, even when the target looks familiar.
@@ -911,7 +912,7 @@ async function discoverMenu(db,env,input) {
     candidates=menuSources([post,...related.filter(p=>p.id!==post.id)],event);
     if (!candidates.some(p=>p.id===post.id)) candidates.unshift(post);
   }
-  await quota(db,scope,'menu-analysis',60,86400000);
+  await quota(db,scope,'menu-analysis',menuAnalysisLimit,86400000);
   const {items,usage}=await analyze(env,candidates,'','import',[],event);
   return {...publicAnalysisResult(items,candidates,source || sourceKey(post.id),usage),circle,menuArt,menuLink};
 }
@@ -947,12 +948,38 @@ function artworkMenu(post) {
   return menuWords.test(text) && !/今夜公開予定|後日公開|作成中|準備中|後日.{0,6}公開/.test(text);
 }
 
+// Preserve the photo even on failure. Never forward raw provider errors.
+function menuFailure(error) {
+  const message=error?.message;
+  if (error?.retryAt) return {analysisIssue:'daily',analysisRetryAt:error.retryAt};
+  if (message==='An OpenAI API key has not been configured.') return {analysisIssue:'config'};
+  if (message==='The external service timed out.') return {analysisIssue:'timeout'};
+  if (error?.status===429) return {analysisIssue:'busy'};
+  if ([...openAIThrottleMessages.values()].some(text=>message?.startsWith(text))) return {analysisIssue:'billing'};
+  if (message?.startsWith('OpenAI returned 40')) return {analysisIssue:'rejected'};
+  return {analysisIssue:'failed'};
+}
+
 async function editionArtwork(db,env,input) {
   const event=requestedEdition(input.event);
   let account=username(input.account);
   const name=str(input.circleName,160).normalize('NFKC');
   if (!account && (!name || /["\\\r\n]/.test(name))) return {unresolved:true};
   const wantCover=input.cover===true, wantMenu=input.menu===true, refresh=input.refresh===true;
+  const exact=input.retryMenu===true;
+  // Recheck the saved public post only. Never silently substitute a search hit.
+  if (exact && (!account || !wantMenu || wantCover || !refresh || !url(input.source))) throw bad('Invalid post URL.');
+  if (exact) {
+    if (!env.OPENAI_API_KEY) return {account,analysisPending:true,analysisIssue:'config'};
+    // Avoid an X read when analysis is already blocked. The atomic limits
+    // are still enforced at the point of use, including for concurrent calls.
+    const slot=Math.floor(now()/86400000);
+    const blocked=await db.prepare(`SELECT 1 AS hit FROM ai_quota WHERE slot=? AND
+      ((key='public-catalog-discovery:menu-analysis' AND count>=?) OR
+       (key=? AND count>=?) OR (key='site-wide:provider:ai:manual' AND count>=?)) LIMIT 1`)
+      .bind(slot,menuAnalysisLimit,'site-viewer:'+env.paidViewer+':provider:ai:manual',...manualAnalysisLimits).first();
+    if (blocked?.hit) return {account,analysisPending:true,analysisIssue:'daily',analysisRetryAt:(slot+1)*86400000};
+  }
   if (!wantCover && !wantMenu) {
     if (!input.profile || !account) return {};
     const profile=withDisplayPlacement({status:'missing'},await accountDisplayName(env,account),event,account);
@@ -1005,6 +1032,9 @@ async function editionArtwork(db,env,input) {
     const [post]=await remotePosts(env,'tweets/'+supplied.split('/').at(-1),{});
     if (post?.author===account) liveDisplay ||= post.authorName;
     result.checkedSource=supplied;
+    if (exact && (!post || sourceKey(post.id)!==supplied || !eligible(post) || !post.images?.length || !artworkMenu(post))) {
+      return {account,checkedSource:supplied,analysisIssue:'source',analysisPending:true};
+    }
     if (post && eligible(post)) prior.unshift(post);
   }
   const isCut=p=>cutWords.test(p.text.normalize('NFKC')) && !artworkMenu(p);
@@ -1047,7 +1077,7 @@ async function editionArtwork(db,env,input) {
     result.circleName=announcedCircle(post.text);
     result.artist=xDisplayName(post.authorName,event).artist;
   }
-  if (input.profile && !liveDisplay && (!result.searchError || profileAfterSearchError)) {
+  if (!exact && input.profile && !liveDisplay && (!result.searchError || profileAfterSearchError)) {
     try { liveDisplay=await accountDisplayName(env,account); }
     catch (error) {
       result.searchError=error.message; result.providerIssue=error.providerIssue; result.retryAt=error.retryAt;
@@ -1079,22 +1109,23 @@ async function editionArtwork(db,env,input) {
   result.artist ||= xDisplayName(menu.authorName,event).artist;
   const named=menu.text.normalize('NFKC').match(/サークル(?:名)?\s*[:：]\s*([^\n、。]{1,80})(?:\n|$)/);
   if (!result.circleName && named) result.circleName=named[1].trim();
-  if (refresh && url(input.knownSource)===result.source) return {...result,unchanged:true};
-  const cached=await readPublicResource(db,publicMenuKey(event,menu.id));
+  if (refresh && !exact && !input.retryCrops && url(input.knownSource)===result.source) return {...result,unchanged:true};
+  const cached=!exact && await readPublicResource(db,publicMenuKey(event,menu.id));
   if (cached?.items?.length && (!input.retryCrops || cached.items.every(p=>p.art?.box))) return {...result,items:cached.items};
   try {
-    await quota(db,scope,'menu-analysis',60,86400000);
+    await quota(db,scope,'menu-analysis',menuAnalysisLimit,86400000);
     const {items,usage,newBookCover}=await analyze(env,[menu],'','import',[],event);
     if (wantCover && !result.cover && newBookCover) {
       result.cover=newBookCover;
       result.coverSource=result.source;
       result.bookCover=true;
     }
+    if (!items.length) return {...result,items,usage,analysisPending:true,analysisIssue:'empty'};
     return {...result,...publicAnalysisResult(items,[menu],result.source,usage)};
   } catch (error) {
     if (error.message==='This X post names a different edition.') throw error;
     // Keep the original poster usable even if analysis has exhausted its allowance.
-    return {...result,analysisPending:true};
+    return {...result,analysisPending:true,...menuFailure(error)};
   }
 }
 

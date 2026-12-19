@@ -261,8 +261,7 @@ export function createOutings(app,markup) {
       const booth=[hall?zoneLabel(hall):'',group.booth].filter(Boolean).join(' · ') || t('Booth not set');
       const badge=personal && group.priority==='must'?t('Must buy'):ownRoute.visits.get(group.key)?.browse?t('Browse only'):'';
       const circles=group.variants.map(v=>v.circle);
-      const menuIds=circles.filter(c=>!c.products.some(p=>p.adult)).map(c=>c.id);
-      const cover=await thumbnail('circle',circles.map(c=>c.id),menuIds);
+      const cover=await thumbnail('circle',circles.filter(c=>!c.bookCover).map(c=>c.id));
       return {name:group.name,index,booth,badge,cover,items};
     }
     for (const {stop,index,location} of route.mapped) {

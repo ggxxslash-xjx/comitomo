@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:97, date:'2026-12-07', notes:['Menus are no longer used as circle covers.','Retry item analysis for a saved X menu and see why it failed.']},
   {version:96, date:'2026-12-19', notes:['Slightly larger item thumbnails. When there is no individual crop, the list shows a preview of the matching menu page.']},
   {version:95, date:'2026-12-19', notes:['More compact item names and quantity controls. Cover & menu now shows all pages of the same X menu post.']},
   {version:94, date:'2026-12-19', notes:['Items marked 18+ now show their thumbnails directly. Tap to enlarge. Missing crops can be restored from saved menus offline.']},
@@ -39,7 +40,7 @@ export const releases = [
   {version:60, date:'2026-12-05', notes:['The Home Screen app checks where the bottom edge can receive taps. Change the screen fit and view window dimensions in the changelog.']},
   {version:59, date:'2026-12-05', notes:['Adjusted Home Screen spacing around the status bar and bottom tabs. The four tabs now extend to the bottom of the app window.']},
   {version:58, date:'2026-12-05', notes:['After topping up, retry immediately. A successful live X read clears the old credit alert.']},
-  {version:57, date:'2026-12-05', notes:['After signing in with ChatGPT from the Home Screen, close the sign-in window to return to your list.']},
+  {version:57, date:'2026-12-05', notes:['After signing in with OpenAI from the Home Screen, close the sign-in window to return to your list.']},
   {version:56, date:'2026-12-05', notes:['The Home Screen header background reaches the top edge, and controls adapt to the system’s side insets.']},
   {version:55, date:'2026-12-05', notes:['When opened from the Home Screen, only the page content scrolls. The bottom navigation stays at the bottom of the screen.']},
   {version:54, date:'2026-12-04', notes:['Select a cover in the circle list or details to enlarge it. Circle details show the entire cover at its original aspect ratio.']},

@@ -40,3 +40,13 @@ test('resolves legacy quota messages in the selected language', async () => {
   assert.ok(matchesTranslation(previous, key));
   assert.equal(localizedError(previous), t(key));
 });
+
+test('keeps model branding out of app copy in all languages and release notes', async () => {
+  const {releases}=await import('../web/releases.js');
+  for (const [key, labels] of Object.entries(translations)) {
+    for (const text of [key,...labels]) assert.doesNotMatch(text,/gpt/i);
+  }
+  for (const release of releases) {
+    for (const note of release.notes) assert.doesNotMatch(note,/gpt/i);
+  }
+});

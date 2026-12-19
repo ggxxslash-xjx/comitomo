@@ -29,8 +29,8 @@ export function sheetThumbnailer(demo) {
     canvas.getContext('2d').drawImage(image,tile?tile.column*w:0,tile?tile.row*h:0,w,h,0,0,canvas.width,canvas.height);
     return canvas.toDataURL('image/png');
   }
-  return (type,ids,menuIds=[])=>{
-    const src=ids.map(id=>localArtwork(type,id)).find(Boolean) || menuIds.map(id=>localArtwork('menu',id)).find(Boolean);
+  return (type,ids)=>{
+    const src=ids.map(id=>localArtwork(type,id)).find(Boolean);
     const tile=!src && demo && ids.map(demoArtwork).find(Boolean);
     if (!src && !tile) return '';
     const key=src || [tile.file,tile.column,tile.row].join(':');

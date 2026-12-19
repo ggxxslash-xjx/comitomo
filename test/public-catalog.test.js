@@ -381,3 +381,62 @@ test('X lookup works on manual-only Workers and refuses redirects without a seco
   }
   assert.deepEqual(calls,Array(6).fill(['api.x.com','manual']));
 });
+
+test('retry verifies only the saved post and distinguishes no items, timeouts and daily limits',async t=>{
+  const sqlite=new DatabaseSync(':memory:');
+  t.after(()=>sqlite.close());
+  const migrations=new URL('../drizzle/',import.meta.url);
+  for (const file of (await readdir(migrations)).filter(f=>f.endsWith('.sql')).sort()) {
+    sqlite.exec(await readFile(new URL(file,migrations),'utf8'));
+  }
+  const db={prepare(query){
+    const stmt=sqlite.prepare(query);
+    return {bind:(...args)=>({first:()=>stmt.get(...args),run:()=>({meta:stmt.run(...args)})})};
+  }};
+  const email='owner@example.invalid',path='/api/personal/artwork';
+  const env={DB:db,COMITOMO_LEGACY_OWNER_EMAIL:email,X_BEARER_TOKEN:'test',OPENAI_API_KEY:'test'};
+  const source='https://x.com/i/web/status/778899';
+  const call=async()=>{
+    const response=await api(new Request('https://example.test'+path,{method:'POST',
+      headers:{'Content-Type':'application/json','oai-authenticated-user-id':'qa','oai-authenticated-user-email':email},
+      body:JSON.stringify({event:'C109',account:'mock_shop',menu:true,refresh:true,retryMenu:true,source,knownSource:source})}),env,path);
+    assert.equal(response.status,200);
+    return response.json();
+  };
+  let mode='other',ai=0;
+  const reads=[];
+  sqlite.prepare('INSERT INTO public_catalog_cache(cache_key,payload,expires_at) VALUES(?,?,?)')
+    .run('menu:v2:C109:778899',JSON.stringify({items:[{name:'old'}]}),Date.now()+60000);
+  t.mock.method(globalThis,'fetch',async address=>{
+    const target=new URL(address);
+    if (target.hostname==='api.x.com') {
+      reads.push(target.pathname);
+      return Response.json({data:{id:'778899',text:mode==='wrong'?'COMITIA お品書き':'C109 お品書き',author_id:'5',attachments:{media_keys:['m']}},
+        includes:{users:[{id:'5',username:mode==='other'?'someone':'mock_shop'}],media:[{media_key:'m',url:'https://pbs.twimg.com/media/demo.jpg'}]}});
+    }
+    ai++;
+    if (mode==='timeout') throw new DOMException('private details','TimeoutError');
+    const items=mode==='empty'?[]:[{name:'架空本',purchasable:true,price:500,kind:'single',imageIndex:0,imageBox:[40,50,200,300]}];
+    return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({items})}]}]});
+  });
+  assert.equal((await call()).analysisIssue,'source');
+  mode='wrong';
+  assert.equal((await call()).analysisIssue,'source');
+  assert.equal(ai,0);
+  mode='timeout';
+  const timeout=await call();
+  assert.equal(timeout.analysisIssue,'timeout');
+  assert.ok(timeout.menuArt && timeout.analysisPending);
+  assert.doesNotMatch(JSON.stringify(timeout),/private details/);
+  mode='empty';
+  assert.equal((await call()).analysisIssue,'empty');
+  mode='ok';
+  const result=await call();
+  assert.equal(result.items[0].name,'架空本');
+  assert.deepEqual(result.items[0].art.box,[40,50,200,300]);
+  const limit=await call();
+  assert.equal(limit.analysisIssue,'daily');
+  assert.ok(limit.analysisRetryAt>Date.now());
+  assert.equal(ai,3);
+  assert.deepEqual(reads,Array(5).fill('/2/tweets/778899'));
+});
