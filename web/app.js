@@ -2495,8 +2495,8 @@ function circleForm(c) {
     (providerAvailable('x') && viewer.paid!==false && !c.shared && needsPersonalPlacement(c)?button(tr('Look up this booth'),'personal-booth',{id:c.id,icon:'x'}):'')+'</div>'+boothLookupNote(c):'';
   modal(c?.name || tr('Add circle'),form('circle',
     detailsActions+'<div class="artwork-editor">'+cover(c,true)+'<div class="grow">'+officialCatalogLink(c)+(c?.shared && token && viewer.paid!==false?button(tr('Import a public X cover'),'public-cover',{icon:'x'}):'')+(placementSource(c?.boothSource,c?.x)?'<a class="artwork-source" href="'+esc(placementSource(c.boothSource,c.x))+'" target="_blank" rel="noopener noreferrer">'+tr(postUrl(c.boothSource)?'View the X booth announcement':'View X profile')+' ↗</a>':'')+(c?.coverSource?'<a class="artwork-source" href="'+esc(c.coverSource)+'" target="_blank" rel="noopener noreferrer">'+tr('Original post ↗')+'</a>':'')+imageFile(tr('Circle cover · On this device'),'cover')+(localArtwork('circle',c?.id)?check(tr('Remove cover'),'remove-cover'):'')+'</div></div>'+
-    input(tr('Circle name'),'name',c?.name,'required maxlength="160"')+
-    input(tr('Lead creator (pen name)'),'artist',c && circleArtist(c),'maxlength="160"')+
+    '<div class="fields circle-names">'+input(tr('Circle name'),'name',c?.name,'required maxlength="160"')+
+    input(tr('Lead creator (pen name)'),'artist',c && circleArtist(c),'maxlength="160"')+'</div>'+
     '<div class="fields triple">'+select(tr('Date'),'day',option(0,tr('Date unconfirmed'),c?.day??ui.day)+DAYS.map((d,i)=>option(i+1,d,c?.day??ui.day)).join(''))+
     select(tr('Hall'),'hall',hallOptions(c?.hall))+input(tr('Booth number'),'booth',c?.booth,'placeholder="ア-14a" maxlength="16"')+'</div>'+
     '<div class="fields">'+input(tr('Circle\'s X account'),'x',c?.x?'@'+c.x:'',('placeholder="'+tr('@handle or profile URL')+'" maxlength="110"'))+
@@ -2504,7 +2504,7 @@ function circleForm(c) {
     (hasPlanningGroup()?check(tr('Share this circle’s details with the group'),'shared',c?.shared):'')+
     (board.people.length>1?select(tr('Buyer (when shared)'),'assignee',option('',tr('Assign automatically'),c?.assignee)+board.people.map(p=>option(p.id,p.name,c?.assignee)).join('')):'')+
     input(tr('Official catalog URL · On this device'),'catalog',catalogPage(c?.catalog),'type="url" placeholder="https://webcatalog.circle.ms/…" maxlength="250"')+
-    textArea(tr('Private notes'),'memo',c?.memo,'maxlength="1000"')+
+    textArea(tr('Private notes'),'memo',c?.memo,'rows="1" maxlength="1000"')+
     ('<p class="form-note">'+tr('Imports and new circles are private by default. Unsharing stops future access; members can retain copies they already saved.')+'</p>'),
   c?tr('Save circle'):tr('Add circle'))+products+(c?'<div class="dialog-actions">'+(locateBooth(c,EVENT)?button(tr('View booth map'),'map-circle',{id:c.id,day:c.day,icon:'pin'}):'')+(locked?'':button(tr('Delete circle'),'circle-delete',{id:c.id,class:'danger'}))+'</div>':''),{cid:c?.id});
 }
@@ -3112,6 +3112,13 @@ dialog.addEventListener('change',event=>{
     field.querySelector('input').required=event.target.checked;
   }
   const target=event.target;
+  if (target.name==='priority' && target.form?.dataset.form==='circle') {
+    // Reveal Save on shorter screens only if the priority label can stay in view.
+    const save=target.form.querySelector('[type=submit]');
+    const overflow=save.getBoundingClientRect().bottom+12-dialog.getBoundingClientRect().bottom;
+    const room=target.closest('label').getBoundingClientRect().top-dialog.querySelector('.dialog-head').getBoundingClientRect().bottom;
+    if (overflow>0 && overflow<room) save.scrollIntoView({block:'nearest'});
+  }
   if (standalone && target.name==='screen-fit') setFit(target.value==='auto'?'auto':'cover');
   if (target.dataset.planChange) planChange(target,qty=>target.type==='checkbox'?(target.checked?Math.max(1,qty):0):target.value);
   if (event.target.name==='zone') chooseSupportZone(event.target.value,'map');

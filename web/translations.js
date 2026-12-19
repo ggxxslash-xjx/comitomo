@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Circle notes now start at one line so the Save button is easier to reach.":["サークルのメモ欄を初期表示で1行にし、保存ボタンを押しやすくしました。","社团备注栏默认显示一行，保存按钮更容易看到。","社團備註欄預設顯示一行，儲存按鈕更容易看到。","Circle notes now start at one line so the Save button is easier to reach.","서클 메모란을 기본 한 줄로 줄여 저장 버튼을 더 쉽게 찾을 수 있게 했습니다."],
   "Menu analysis now reflects the current site limits when you retry.":["お品書きの再解析時に、サイトの最新の利用上限を反映します。","重新识别品书时，按站点当前设置判断是否可以重试。","重新辨識品書時，依網站目前的設定判斷是否可以重試。","Menu analysis now reflects the current site limits when you retry.","품목표를 다시 분석할 때 사이트의 최신 이용 한도를 적용합니다."],
   "Menus are no longer used as circle covers.":["サークルカットがない場合は空欄にし、お品書きは別に表示します。","没有社团封面时留空，品书原图单独保留。","沒有社團封面時留空，品書原圖單獨保留。","Menus are no longer used as circle covers.","서클 표지가 없으면 빈칸으로 두고 품목표 원본은 따로 보관합니다."],
   "Menu analysis":["お品書き解析","品书识别","品書辨識","Menu analysis","품목표 분석"],

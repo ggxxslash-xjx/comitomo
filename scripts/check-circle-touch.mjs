@@ -12,7 +12,8 @@ for (const engine of [webkit,chromium]) {
       await page.addInitScript(installed=>{
         Object.defineProperty(navigator,'standalone',{value:installed});
         const circles=Array.from({length:16},(_,i)=>({id:'fixture-'+i,name:'Fixture '+i,artist:'Test',day:2,
-          hall:'东1',booth:'ア-01a',products:[],priority:i===0?'high':'want'}));
+          hall:'东1',booth:'ア-01a',x:'fixture_user',boothSource:'https://x.com/fixture_user/status/1234567890',
+          products:[],priority:i===0?'high':'want'}));
         localStorage.setItem('comike-together-v1',JSON.stringify({local:{circles,name:'Test',activeDays:[1,2,3],
           notices:[],checks:{},claims:{},tickets:{},starts:{},completed:[],currentSpot:{},visited:{},shortfalls:[]},token:''}));
       },standalone);
@@ -67,8 +68,40 @@ for (const engine of [webkit,chromium]) {
       await page.locator('#dialog[open] .release-history').waitFor();
       await tap(page.locator('#dialog [data-action=close]'));
       await page.locator('#dialog[open]').waitFor({state:'hidden'});
+      // A priority change should reveal Save even on a short phone viewport.
+      await rows.first().evaluate(el=>el.scrollIntoView({block:'center'}));
+      await tap(rows.first().locator('b'));
+      const editor=page.locator('#dialog[open] [data-form=circle]');
+      const save=editor.locator('[type=submit]'),memo=editor.locator('textarea[name=memo]');
+      await editor.waitFor();
+      const name=await editor.locator('[name=name]').inputValue();
+      assert.equal(await memo.getAttribute('rows'),'1');
+      assert.ok((await memo.boundingBox()).height<50);
+      const priority=editor.locator('[name=priority]');
+      await priority.selectOption('optional');
+      assert.ok(await save.evaluate(el=>{
+        const b=el.getBoundingClientRect(), box=el.closest('dialog').getBoundingClientRect();
+        return b.bottom<=Math.min(box.bottom,innerHeight) && b.right<=box.right && b.left>=box.left;
+      }),'the entire Save button is visible after changing priority');
+      assert.equal(await editor.locator('.product-list').count(),0);
+      assert.ok(await priority.evaluate(el=>el.getBoundingClientRect().top>=
+        document.querySelector('#dialog .dialog-head').getBoundingClientRect().bottom),'the selected priority remains visible');
+      await tap(save);
+      await editor.waitFor({state:'hidden'});
+      const saved=()=>page.evaluate(n=>JSON.parse(localStorage.getItem('comike-together-v1')).local.circles.find(c=>c.name===n),name);
+      assert.equal((await saved()).priority,'optional');
+      await rows.getByText(name,{exact:true}).click();
+      assert.equal(await priority.inputValue(),'optional');
+      await page.setViewportSize({width:844,height:390});
+      const note='First line\nSecond line\n'+'A'.repeat(500);
+      await memo.fill(note);
+      assert.ok(await editor.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'notes wrap within the form');
+      await save.scrollIntoViewIfNeeded();
+      await tap(save);
+      await editor.waitFor({state:'hidden'});
+      assert.equal((await saved()).memo,note);
       await page.close();
     }
-    console.log(engine.name()+': coordinate taps on neighboring rows, booth cells and dialog close passed');
+    console.log(engine.name()+': coordinate taps, priority save and multiline notes passed');
   } finally { await browser.close(); }
 }
