@@ -6,10 +6,10 @@ import {releases} from './releases.js';
 import {t as tr,locale,languages,languageTag,localizedError,matchesTranslation,rememberLanguage} from './locale.js';
 import {defaultEdition,editionExists,editionInfo,editionMap,editionEnded,editions,previousEdition,editionTickets} from './events.js';
 import {c108Samples,c108Artwork} from './c108-samples.js';
-import {dailyXMessages,clearXCreditAlert,hasCreditPause,xCreditNotice,updateArtworkAllowance,loadArtwork,clearArtwork,localArtwork,localArtworkBlob,openArtwork,prepareArtwork,saveArtwork,saveArtworkBatch,backupArtwork,restoreBackupArtwork,catalogPage} from './artwork.js';
+import {dailyXMessages,clearXCreditAlert,hasCreditPause,xCreditNotice,updateArtworkAllowance,loadArtwork,clearArtwork,savedMenuTypes,localArtwork,localArtworkBlob,openArtwork,prepareArtwork,saveArtwork,saveArtworkBatch,backupArtwork,restoreBackupArtwork,catalogPage} from './artwork.js';
 import {floorDistance,floorView,locateBooth} from './venue.js';
 import {venuePanel} from './venue-view.js';
-import {xPhotoSize,HALLS,id,yen,integer,price,norm,titleKey,cleanName,xDisplayName,placementSource,handle,postUrl,hallName,boothName,parseCatalog,decodeCatalog,localItems,putProducts,buildBoard,makeRoute,ledger,settlement,person,plannedPurchases,productKey,purchaseTotals,sameCircle,sharedProduct,observedStock,stockLimit,routeRisk,purchaseTaskKey,sharedReceipts,circlePriorities,circlePriority,priorityRank,ticketTypes,entryTickets,entryTicket,activeEntryTickets,sameCircleIdentity,inheritedEdition,inheritCircles,mergeCatalogCircles} from './core.js';
+import {menuPages,xPhotoSize,HALLS,id,yen,integer,price,norm,titleKey,cleanName,xDisplayName,placementSource,handle,postUrl,hallName,boothName,parseCatalog,decodeCatalog,localItems,putProducts,buildBoard,makeRoute,ledger,settlement,person,plannedPurchases,productKey,purchaseTotals,sameCircle,sharedProduct,observedStock,stockLimit,routeRisk,purchaseTaskKey,sharedReceipts,circlePriorities,circlePriority,priorityRank,ticketTypes,entryTickets,entryTicket,activeEntryTickets,sameCircleIdentity,inheritedEdition,inheritCircles,mergeCatalogCircles} from './core.js';
 import {createOutings,outingNoticeText} from './outings.js';
 import {backupArtworkKeys,exportBackup,importBackup,mergeBackup} from './backup.js';
 import {downloadFile} from './day-export.js';
@@ -678,9 +678,11 @@ function planningFields(p,key=p.id) {
 const stockFor=(p,group)=>group?.products.find(item=>item.key===productKey(p)) || p;
 function matchingMenu(circle,p) {
   if (!circle || p.privateHistory) return '';
-  const sameSheet=p.art?.url ? p.art.url===circle.menuArt?.url :
-    postUrl(p.source) && postUrl(p.source)===postUrl(circle.menuSource);
-  return sameSheet?localArtwork('menu',circle.id):'';
+  if (p.art?.url) {
+    const page=menuPages(circle).find(page=>page.url===p.art.url);
+    return page?localArtwork(page.type,circle.id):'';
+  }
+  return postUrl(p.source) && postUrl(p.source)===postUrl(circle.menuSource)?localArtwork('menu',circle.id):'';
 }
 function galleryProduct(circle,p,group,key=p.id) {
   const sample=key.startsWith('sample:');
@@ -693,8 +695,9 @@ function galleryProduct(circle,p,group,key=p.id) {
   const label=tr(sheet?fullMenuLabel:'View item image')+' · '+p.name;
   const photo=art || sheet?'<button class="gallery-image'+(sheet?' gallery-sheet':'')+'" type="button" data-action="gallery-preview" data-id="'+esc(key)+'" aria-label="'+esc(label)+'">'+(art || tr('Menu sheet'))+'</button>':'<div class="gallery-image gallery-placeholder" role="img" aria-label="'+esc(tr('No item image'))+'">—</div>';
   return '<article class="sample-product gallery-product'+(p.qty?' selected':'')+'" data-plan-product="'+esc(key)+'">'+photo+
-    '<div class="gallery-product-body">'+toggle+'<div class="gallery-price"><span>'+esc(p.price==null?tr('Price to confirm'):yen(p.price))+'</span>'+(p.adult?pill('18+','gray'):'')+cardStatus+'</div>'+(stock.limit?'<p class="stock-hint">'+esc(limitNote(stock))+'</p>':'')+
-    '<div class="gallery-controls"><button class="gallery-memo" type="button" data-action="gallery-memo" data-id="'+esc(key)+'">'+tr(p.memo?'Edit note':'Add note')+'</button>'+quantity+'</div>'+
+    '<div class="gallery-product-body">'+toggle+'<div class="gallery-controls"><div class="gallery-price"><span>'+esc(p.price==null?tr('Price to confirm'):yen(p.price))+'</span>'+(p.adult?pill('18+','gray'):'')+cardStatus+'</div>'+
+    '<button class="gallery-memo" type="button" data-action="gallery-memo" data-id="'+esc(key)+'">'+tr(p.memo?'Edit note':'Add note')+'</button>'+quantity+'</div>'+
+    (stock.limit?'<p class="stock-hint">'+esc(limitNote(stock))+'</p>':'')+
     (p.memo?'<p class="gallery-note">'+esc(p.memo)+'</p>':'')+'</div></article>';
 }
 function planProducts(circle,products,group,{edit=false}={}) {
@@ -1758,18 +1761,18 @@ async function automaticArtwork(force=false) {
 
 function missingArtwork(circle) {
   return {cover:!localArtwork('circle',circle.id) && !(circle.shared && circle.cover?.url),
-    menu:!localArtwork('menu',circle.id)};
+    menu:!localArtwork('menu',circle.id) || pendingMenu(circle)};
 }
 function artworkInventory(circles) {
   let covers=0,menus=0,crops=0,pending=0;
   const cards=[];
   for (const circle of circles) {
     const savedCover=localArtwork('circle',circle.id), savedMenu=localArtwork('menu',circle.id);
-    const coverRef=circle.personalCover || circle.cover, menuRef=menuReference(circle);
+    const coverRef=circle.personalCover || circle.cover;
     crops+=circle.products.filter(p=>!p.privateHistory && localArtwork('product',p.id)).length;
     if (savedCover) covers++;
     if (savedMenu) menus++;
-    const missingCover=!savedCover && !!coverRef?.url, missingMenu=!savedMenu && !!menuRef?.url;
+    const missingCover=!savedCover && !!coverRef?.url, missingMenu=pendingMenu(circle);
     pending+=Number(missingCover)+Number(missingMenu);
     if (!savedCover && !savedMenu && !missingCover && !missingMenu) continue;
     const image=(src,label,waiting)=>src || waiting?'<span class="inventory-image">'+
@@ -1782,9 +1785,13 @@ function artworkInventory(circles) {
   return '<section class="inventory"><p>'+esc(tr('On this device: {covers} covers, {menus} menus. Another {pending} image links are known but not yet saved.',{covers,menus,pending}))+'</p>'+
     '<p>'+esc(tr('Item crops saved: {count}',{count:crops}))+'</p>'+(cards.length?'<div class="inventory-grid">'+cards.join('')+'</div>':'')+'</section>';
 }
+function pendingMenu(circle) {
+  return (!localArtwork('menu',circle.id) && !!menuReference(circle)?.url) ||
+    menuPages(circle).some(page=>!localArtwork(page.type,circle.id));
+}
 function pendingPhoto(circle) {
   return (!localArtwork('circle',circle.id) && (circle.personalCover || circle.cover)?.url) ||
-    (!localArtwork('menu',circle.id) && menuReference(circle)?.url);
+    pendingMenu(circle);
 }
 
 function resetTimeText(timestamp) {
@@ -2030,12 +2037,12 @@ async function refreshSheet(circle,fields,context) {
   if (localDemo || !circle || context.sheet!==circle.menuArt?.url) return;
   // A post may have several pages. Always use each item's own source and box.
   const products=recropProducts(circle).filter(p=>fields.has('recrop-'+p.id)).map(p=>({p,art:p.art,src:localArtwork('product',p.id)}));
-  const menu=localArtwork('menu',circle.id);
+  const pages=menuPages(circle).map(page=>({...page,src:localArtwork(page.type,circle.id)}));
   const current=()=>dialog.open && currentModal===context && local.circles.includes(circle) &&
-    context.sheet===circle.menuArt?.url && localArtwork('menu',circle.id)===menu &&
+    context.sheet===circle.menuArt?.url && pages.every(page=>localArtwork(page.type,circle.id)===page.src) &&
     products.every(({p,art,src})=>circle.products.includes(p) && !p.privateHistory && p.art===art && localArtwork('product',p.id)===src);
   const urls=new Set(products.map(({art})=>art.url));
-  if (xPhotoSize(context.sheet)) urls.add(context.sheet);
+  for (const page of pages) urls.add(page.url);
   if (!urls.size) throw Error(tr('Choose an image.'));
   const files=new Map();
   for (const url of urls) {
@@ -2043,16 +2050,17 @@ async function refreshSheet(circle,fields,context) {
     const image=await openArtwork(await readPublicPhoto(artworkUrl(url)));
     try {
       if (!current()) return;
-      if (url===context.sheet) {
-        if (menu) {
+      const page=pages.find(page=>page.url===url);
+      if (page) {
+        if (page.src) {
           const previous=new Image();
-          previous.src=menu;
+          previous.src=page.src;
           await previous.decode().catch(()=>{}); // A corrupt previous image can still be replaced.
           if (previous.naturalWidth>image.width || previous.naturalHeight>image.height) {
             throw Error(tr('The downloaded menu is smaller. Your saved images were kept.'));
           }
         }
-        files.set('menu:'+circle.id,await image.menu());
+        files.set(page.type+':'+circle.id,await image.menu());
       }
       for (const {p,art} of products) {
         if (art.url!==url) continue;
@@ -2065,16 +2073,28 @@ async function refreshSheet(circle,fields,context) {
   artworkRedrawPending=true;
   if (currentModal===context && dialog.open) { circleMediaForm(circle); flash(tr('Saved on this device.')); }
 }
+function menuGallery(circle,online=false) {
+  const pages=menuPages(circle);
+  if (!pages.length) pages.push({type:'menu',url:menuReference(circle)?.url});
+  return pages.map(({type,url},index)=>{
+    const src=localArtwork(type,circle.id);
+    const number=(index+1)+' / '+pages.length;
+    const label=tr(fullMenuLabel)+(pages.length>1?' · '+number:'');
+    const image=src?'<a class="menu-sheet" href="'+esc(src)+'" target="_blank" rel="noopener" aria-label="'+esc(label)+'">'+localImage(src,label)+'</a>':
+      online && url?'<div class="menu-sheet">'+productArtwork({name:label,art:{url}},'',true,true,true)+'</div>':'';
+    if (pages.length===1) return image;
+    return '<figure><figcaption>'+number+'</figcaption>'+(image || '<small>'+tr('Download pending')+'</small>')+'</figure>';
+  }).join('');
+}
 function circleMediaForm(circle,onlinePreview=false) {
-  const menu=localArtwork('menu',circle.id), sample=knownArtwork(circle);
-  const preview=menu?'<a class="menu-sheet" href="'+esc(menu)+'" target="_blank" rel="noopener" aria-label="'+esc(tr(fullMenuLabel))+'">'+localImage(menu,tr(fullMenuLabel))+'</a>':'';
-  const online=(type,art,label)=>onlinePreview && !localArtwork(type,circle.id) && art?.url?
-    '<div class="menu-sheet">'+productArtwork({name:label,art},'',true,true,true)+'</div>':'';
-  const onlineImages=online('circle',circle.personalCover || circle.cover,tr(circle.bookCover?'New book cover':circle.placementImage?'Booth announcement image':'Circle cover'))+
-    online('menu',menuReference(circle),tr(fullMenuLabel));
+  const sample=knownArtwork(circle);
+  const preview='<div class="menu-pages">'+menuGallery(circle,onlinePreview)+'</div>';
+  const coverArt=circle.personalCover || circle.cover;
+  const onlineImages=onlinePreview && !localArtwork('circle',circle.id) && coverArt?.url?
+    '<div class="menu-sheet">'+productArtwork({name:tr(circle.bookCover?'New book cover':circle.placementImage?'Booth announcement image':'Circle cover'),art:coverArt},'',true,true,true)+'</div>':'';
   const sources=[[circle.personalCoverSource,tr('Original X post')],[circle.linkedMenuPost,tr('Open the artist’s linked menu')]].filter(([src])=>postUrl(src))
     .map(([src,label])=>'<a class="artwork-source" target="_blank" rel="noopener noreferrer" href="'+esc(postUrl(src))+'">'+esc(label)+' ↗</a>').join('');
-  const pending=(!menu && menuReference(circle)) || (!localArtwork('circle',circle.id) && (circle.personalCover || circle.cover)) ||
+  const pending=pendingMenu(circle) || (!localArtwork('circle',circle.id) && (circle.personalCover || circle.cover)) ||
     pendingCrops(circle);
   modal(circle.name+' · '+tr(mediaLabel),'<p class="form-note">'+esc(EVENT+' · '+tr('Add images from this device or look up this circle’s public artwork on X.'))+'</p>'+
     (matchMessages[circle.artworkMatch]?'<p class="form-note">'+tr(matchMessages[circle.artworkMatch])+'</p>':'')+
@@ -2084,7 +2104,7 @@ function circleMediaForm(circle,onlinePreview=false) {
     (pending?button(tr('Retry image downloads'),'media-retry',{id:circle.id}):'')+
     (pendingPhoto(circle) && !onlinePreview?button(tr('View identified images online'),'media-online',{id:circle.id}):'')+onlineImages+sources+
     recropOptions(circle)+form('circle-media','<div class="artwork-editor">'+cover(circle,true)+'<div class="grow">'+imageFile(tr('Circle cover · On this device'),'cover')+officialCatalogLink(circle)+'</div></div>'+
-      preview+(postUrl(circle.latestMenuSource || circle.menuSource)?'<a class="artwork-source" href="'+esc(postUrl(circle.latestMenuSource || circle.menuSource))+'" target="_blank" rel="noopener noreferrer">'+tr('Original X post')+' ↗</a>':'')+imageFile(tr(fullMenuLabel),'menu'),tr('Save on this device')),{cid:circle.id,sheet:circle.menuArt?.url});
+      preview+(postUrl(circle.latestMenuSource || circle.menuSource)?'<a class="artwork-source" href="'+esc(postUrl(circle.latestMenuSource || circle.menuSource))+'" target="_blank" rel="noopener noreferrer">'+tr('Original X post')+' ↗</a>':'')+imageFile(tr(fullMenuLabel),'menu'),tr('Save on this device')),{cid:circle.id,sheet:circle.menuArt?.url,onlinePreview});
 }
 const demoXHint='Paste an X handle, profile URL or post link to save the circle on this device. In the public demo, enter the day and booth yourself.';
 function xDiscoveryForm(circle,account='') {
@@ -2106,7 +2126,7 @@ function discoveryPreview(account,result,circle,placementMessage='') {
   const note=localDemo?'':result.items.length?tr('Check the items, event day, and booth. After saving, pick items and set quantities in prep mode.'):result.accountOnly?tr(autoMediaNote):tr('No items were found. Save the account to search again later or paste a link to the original post.');
   modal(tr('Review X import'),form('x-discover-confirm',
     (placementMessage?'<p class="form-note placement-result" role="status">'+esc(placementMessage)+(result.placementSource?' · <a href="'+esc(result.placementSource)+'" target="_blank" rel="noopener noreferrer">'+tr(postUrl(result.placementSource)?'Original X post':'View X profile')+'</a>':'')+'</p>':'')+(note?'<p class="form-note">'+esc(note)+'</p>':'')+cleanupPreview()+
-    (result.menuArt?'<div class="menu-sheet">'+productArtwork({name:tr(fullMenuLabel),art:result.menuArt},'',true,false,true)+'</div>':'')+
+    (result.menuArt?'<div class="menu-pages">'+menuGallery({menuArt:result.menuArt,products:result.items},true)+'</div>':'')+
     (profile.cover?productArtwork({name:profile.name,art:profile.cover},'',true,false,true):'')+
     (circle?'':input(tr('Circle name'),'name',profile.name,'required maxlength="160"'))+
     (needsLocation?'<div class="fields triple">'+select(tr('Date'),'day',option(0,tr('Date unconfirmed'),day)+DAYS.map((d,i)=>option(i+1,d,day)).join(''))+
@@ -2144,7 +2164,7 @@ function mergeDiscoveredCircle(planner,draft,{cid,account,result}) {
   }
   const items=result.items.filter(item=>!circle.products.some(p=>sharedProduct(circle,p) && productKey(p)===productKey(item)));
   putProducts(circle,items,result.source,false);
-  if (result.menuArt && !localArtwork('menu',circle.id)) { circle.menuArt=result.menuArt; circle.menuSource=postUrl(result.source); }
+  if (result.menuArt && (!localArtwork('menu',circle.id) || circle.menuArt?.url===result.menuArt.url && result.menuArt.pages?.length)) { circle.menuArt=result.menuArt; circle.menuSource=postUrl(result.source); }
   if (result.menuArt && result.items.length) { circle.menuAnalyzedPost=postUrl(result.source); circle.analysisPending=result.items.some(p=>!artworkCrop(p.art)); }
   if (result.pendingSource) { circle.pendingArtworkPost=result.pendingSource; delete circle.mediaNextAt; }
   if (result.circle.artist && (!circle.artist || circle.artist==='@'+account)) circle.artist=xDisplayName(result.circle.artist,EVENT).artist;
@@ -2186,8 +2206,9 @@ async function saveFoundMenu(circle,result,current) {
     let blob;
     try { blob=await image.menu(); } finally { image.close(); }
     if (!current()) return '';
-    await saveArtwork('menu',circle.id,blob);
-    if (!current()) return '';
+    const files=new Map([['menu:'+circle.id,blob]]);
+    for (const type of savedMenuTypes(circle.id)) files.set(type+':'+circle.id,null);
+    if (!await saveArtworkBatch(files,current) || !current()) return '';
   }
   if (!manual) { circle.menuArt=result.menuArt; circle.menuSource=source; }
   if (source) circle.latestMenuSource=source;
@@ -2214,10 +2235,11 @@ async function cacheDiscoveryArtwork(circle,items,quiet=false) {
   return failed;
 }
 async function downloadMissingArtwork(circle,items,localOnly=false) {
-  const assets=new Map();
+  const assets=new Map(),pages=menuPages(circle);
   const queue=(type,key,art)=>{
     if (!xPhotoSize(art?.url) || localArtwork(type,key)) return;
-    const sheet=type==='product' && circle.menuArt?.url===art.url && localArtworkBlob('menu',circle.id);
+    const page=type==='product' && pages.find(page=>page.url===art.url);
+    const sheet=page && localArtworkBlob(page.type,circle.id);
     if (localOnly && !sheet) return;
     const input=sheet || artworkUrl(art.url);
     if (!assets.has(input)) assets.set(input,[]);
@@ -2225,6 +2247,7 @@ async function downloadMissingArtwork(circle,items,localOnly=false) {
   };
   queue('circle',circle.id,circle.personalCover || circle.cover);
   queue('menu',circle.id,menuReference(circle));
+  for (const page of pages.slice(1)) queue(page.type,circle.id,page);
   for (const p of items) if (!p.privateHistory && artworkCrop(p.art)) queue('product',p.id,p.art);
   // Share a single decode and crop sequentially to bound mobile canvas memory.
   const results=await Promise.allSettled(Array.from(assets,async ([input,jobs])=>{
@@ -2232,13 +2255,18 @@ async function downloadMissingArtwork(circle,items,localOnly=false) {
     try {
       for (const {type,key,art} of jobs) {
         if (!local.circles.includes(circle)) return;
-        const image=await (type==='menu'?source.menu():type==='product'?source.product(art.box):source.crop(art.box));
+        const image=await (type.startsWith('menu')?source.menu():type==='product'?source.product(art.box):source.crop(art.box));
+        if (type.startsWith('menu_') && !menuPages(circle).some(p=>p.type===type)) continue;
         if (!localArtwork(type,key) && local.circles.includes(circle) && (type!=='product' || circle.products.some(p=>p.id===key && p.art===art))) await saveArtwork(type,key,image);
       }
     } finally { source.close(); }
   }));
   if (!local.circles.includes(circle)) return;
   if (assets.size && !localOnly) {
+    if (dialog.open && currentModal.cid===circle.id) {
+      const gallery=dialog.querySelector('[data-form=circle-media] .menu-pages');
+      if (gallery) gallery.innerHTML=menuGallery(circle,currentModal.onlinePreview);
+    }
     artworkRedrawPending=true;
     redrawSavedArtwork();
   }
@@ -2933,7 +2961,7 @@ async function act(action,target,day=ui.day) {
   } else if (action==='circle-delete') {
     const c=local.circles.find(c=>c.id===target);
     if (c && confirm(tr('Delete “')+c.name+tr('” and its items?'))) {
-      const removing=[['circle',c.id],['menu',c.id],...c.products.map(p=>['product',p.id])].filter(([type,key])=>localArtwork(type,key));
+      const removing=[['circle',c.id],['menu',c.id],...savedMenuTypes(c.id).map(type=>[type,c.id]),...c.products.map(p=>['product',p.id])].filter(([type,key])=>localArtwork(type,key));
       await Promise.all(removing.map(([type,key])=>saveArtwork(type,key,null)));
       local.circles=local.circles.filter(c=>c.id!==target); finish(tr('Circle deleted.'),c.shared);
     }
@@ -3324,7 +3352,13 @@ dialog.addEventListener('submit',async event=>{
       if (!fields.get('cover')?.size && !fields.get('menu')?.size) throw Error(tr('Choose an image.'));
       const [coverFile,menuFile]=await Promise.all([prepareArtwork(fields.get('cover')),prepareArtwork(fields.get('menu'),undefined,3200)]);
       if (currentModal!==context || !local.circles.includes(circle)) return;
-      await Promise.all([saveArtwork('circle',circle.id,coverFile),saveArtwork('menu',circle.id,menuFile)]);
+      const files=new Map();
+      if (coverFile) files.set('circle:'+circle.id,coverFile);
+      if (menuFile) {
+        files.set('menu:'+circle.id,menuFile);
+        for (const type of savedMenuTypes(circle.id)) files.set(type+':'+circle.id,null);
+      }
+      await saveArtworkBatch(files);
       if (menuFile) { delete circle.menuSource; delete circle.menuArt; }
       if (currentModal===context) finish(tr('Saved on this device.'));
     } else if (type==='x-cover-confirm') {

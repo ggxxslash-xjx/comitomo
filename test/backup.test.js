@@ -72,3 +72,17 @@ test('rejects corrupt ZIP archives, unrelated files and unsafe paths',async()=>{
   files.set('artwork/circle/other-owners-circle.jpg',cover);
   await assert.rejects(async()=>importBackup(await writeZip(files)),/コミとも/);
 });
+
+test('retains additional menu pages in order and recovers same-post pages from legacy crops',async()=>{
+  const first='https://pbs.twimg.com/media/first.png',next='https://pbs.twimg.com/media/second.jpg';
+  const post='https://x.com/i/web/status/1234567',prior='https://x.com/i/web/status/1234566';
+  const sample=(id,url,source)=>({...goods,id,source,art:{url,width:500,height:700,box:[0,0,200,400]}});
+  const products=[sample('a',first,post),sample('b',next,post),sample('c',next,post),sample('d','https://pbs.twimg.com/media/old.jpg',prior)];
+  for (const menuArt of [{url:first},{url:first,pages:[next,next,'https://example.test/invalid.png']}]) {
+    const event={day:1,local:{circles:[{...circle,menuArt,menuSource:post,products}]}};
+    const images=new Map(['menu','menu_second','menu_old'].map(k=>[k+':'+circle.id,cover]));
+    const restored=await importBackup(await exportBackup({C109:event},images));
+    assert.deepEqual(restored.editions.C109.local.circles[0].menuArt,{url:first,pages:[next]});
+    assert.deepEqual([...restored.artwork.keys()],['menu:'+circle.id,'menu_second:'+circle.id]);
+  }
+});

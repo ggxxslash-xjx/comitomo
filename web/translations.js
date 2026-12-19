@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "More compact item names and quantity controls. Cover & menu now shows all pages of the same X menu post.":["商品名と数量ボタンをコンパクトにしました。「表紙とお品書き」で同じX投稿のお品書きを全ページ確認できます。","缩小商品名称和数量控件。「封面和品书」可查看同一条 X 帖子中的多页品书。","縮小商品名稱和數量控制項。「封面和品書」可查看同一則 X 貼文中的多頁品書。","More compact item names and quantity controls. Cover & menu now shows all pages of the same X menu post.","상품명과 수량 조절 버튼을 작게 조정했습니다. 표지와 메뉴에서 같은 X 게시물의 모든 메뉴 페이지를 볼 수 있습니다."],
   "Items marked 18+ now show their thumbnails directly. Tap to enlarge. Missing crops can be restored from saved menus offline.":["18+の商品の画像もそのまま表示し、タップで拡大できます。保存済みのお品書きから、オフラインでも不足している商品画像を復元します。","标注 18+ 的商品也会直接显示缩略图，点击即可放大。离线时也能从已保存的品书补回缺图。","標示 18+ 的商品也會直接顯示縮圖，點擊即可放大。離線時也能從已儲存的品書補回缺圖。","Items marked 18+ now show their thumbnails directly. Tap to enlarge. Missing crops can be restored from saved menus offline.","18+ 표시가 있는 상품도 썸네일이 바로 표시되며 누르면 확대됩니다. 저장한 메뉴에서 오프라인으로 누락된 이미지를 복원합니다."],
   "Menu sheet":["お品書き","品书","品書","Menu","메뉴"],
   "The downloaded menu is smaller. Your saved images were kept.":["取得したお品書きの解像度が低いため、保存済みの画像を残しました。","下载到的品书分辨率更低，已保留本机图片。","下載到的品書解析度較低，已保留本機圖片。","The downloaded menu is smaller. Your saved images were kept.","다운로드한 메뉴의 해상도가 더 낮아 저장된 이미지를 유지했습니다."],

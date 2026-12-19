@@ -43,6 +43,10 @@ function xPhotoUrl(value) {
   if (format && !/^(jpe?g|png|webp)$/i.test(format)) return '';
   return 'https://pbs.twimg.com/media/'+match[1]+(format?'.'+format.toLowerCase():'');
 }
+function menuArtwork(images) {
+  const urls=[...new Set(images.map(image=>xPhotoUrl(image.url)).filter(Boolean))].slice(0,4);
+  return urls.length?{url:urls[0],...(urls.length>1?{pages:urls.slice(1)}:{})}:undefined;
+}
 function photoArt(photo,box) {
   if (!photo || !xPhotoUrl(photo.url)) return undefined;
   const width=int(photo.width,20000), height=int(photo.height,20000);
@@ -900,7 +904,7 @@ async function discoverMenu(db,env,input) {
   if (!post) return {circle,items:[]};
   const cached=await readPublicResource(db,publicMenuKey(event,post.id));
   const menuLink=post.menuLinks?.[0];
-  const menuArt=/お品書き|おしながき|頒布物一覧/.test(post.text)?photoArt(post.images[0]):undefined;
+  const menuArt=/お品書き|おしながき|頒布物一覧/.test(post.text)?menuArtwork(post.images):undefined;
   if (cached?.items?.length) return {...cached,circle,menuArt,menuLink,cached:true};
   if (source && !post.images.length && menuLink) {
     const related=await searchMenuPosts(env,account,event);
@@ -1066,10 +1070,10 @@ async function editionArtwork(db,env,input) {
   menus.sort((a,b)=>b.id.length-a.id.length || b.id.localeCompare(a.id));
   const menu=refresh?menus[0]:menuSources(menus,event,true)[0];
   if (!menu) return result;
-  result.menuArt=photoArt(menu.images[0]);
+  result.menuArt=menuArtwork(menu.images);
   result.menuDay=announcedPlacement(event+' '+menuCaptionForPlacement(menu.text),event).day;
   result.otherMenus=menus.filter(p=>p.id!==menu.id).map(p=>({
-    day:announcedPlacement(event+' '+menuCaptionForPlacement(p.text),event).day,source:sourceKey(p.id),menuArt:photoArt(p.images[0])
+    day:announcedPlacement(event+' '+menuCaptionForPlacement(p.text),event).day,source:sourceKey(p.id),menuArt:menuArtwork(p.images)
   })).filter(p=>p.day && p.day!==result.menuDay);
   result.source=sourceKey(menu.id);
   result.artist ||= xDisplayName(menu.authorName,event).artist;

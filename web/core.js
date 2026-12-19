@@ -18,6 +18,32 @@ export function xPhotoSize(url,size='orig') {
   const format=match[2]==='jpeg'?'jpg':match[2] || 'jpg';
   return match[1]+'?format='+format+'&name='+size;
 }
+// Keep page one under the original storage key. Additional keys follow the photo,
+// not its position, so an updated announcement cannot reuse an old page by index.
+export function menuPages(circle) {
+  const first=circle.menuArt?.url;
+  if (!xPhotoSize(first)) return [];
+  const pages=[],seen=new Set();
+  const add=url=>{
+    if (pages.length>=4 || !xPhotoSize(url)) return;
+    const media=url.split('/').pop().split('.')[0];
+    if (seen.has(media)) return;
+    seen.add(media);
+    pages.push({url,type:pages.length?'menu_'+media:'menu'});
+  };
+  add(first);
+  if (Array.isArray(circle.menuArt.pages)) {
+    circle.menuArt.pages.forEach(add);
+  } else {
+    // Legacy imports retained the source photo on each crop, but only one sheet.
+    const source=postUrl(circle.menuSource || circle.menuAnalyzedPost);
+    for (const p of circle.products || []) {
+      if (!p || p.privateHistory || !p.art?.box || (p.source && postUrl(p.source)!==source)) continue;
+      add(p.art.url);
+    }
+  }
+  return pages;
+}
 export function postUrl(value) {
   const match = norm(value).match(/^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/(?:[\w]{1,15}\/status|i\/web\/status)\/(\d{5,24})(?:[/?#]|$)/i);
   return match ? 'https://x.com/i/web/status/' + match[1] : '';

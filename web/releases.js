@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:95, date:'2026-12-19', notes:['More compact item names and quantity controls. Cover & menu now shows all pages of the same X menu post.']},
   {version:94, date:'2026-12-19', notes:['Items marked 18+ now show their thumbnails directly. Tap to enlarge. Missing crops can be restored from saved menus offline.']},
   {version:93, date:'2026-12-19', notes:['Item thumbnails now fit beside the title. Tap to enlarge, or refresh saved crops from the original X menu image.']},
   {version:92, date:'2026-12-18', notes:['X imports recognize bracketed booths and creator links after the placement in display names.']},

@@ -16,13 +16,19 @@ for (const engine of [webkit,chromium]) {
       const canvas=document.createElement('canvas');
       canvas.width=2400; canvas.height=3200;
       const ctx=canvas.getContext('2d');
+      ctx.fillStyle='#f4ebe4'; ctx.fillRect(0,0,2400,3200);
       for (const [i,tone] of ['#a12230','#26469d','#ecdacf','#d5dfef'].entries()) {
         ctx.fillStyle=tone; ctx.fillRect(i*240,0,240,3200);
         ctx.fillStyle='#fafafa'; ctx.fillRect(i*240+25,38,190,16);
       }
       return canvas.toDataURL().split(',')[1];
     }),'base64');
-    const tiny=Buffer.from(await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1]),'base64');
+    const tiny=Buffer.from(await page.evaluate(()=>{
+      const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+      ctx.fillStyle='#386459';ctx.fillRect(0,0,300,150);
+      ctx.fillStyle='#e5eee6';ctx.fillRect(40,24,220,102);
+      return canvas.toDataURL().split(',')[1];
+    }),'base64');
     await page.route('**/*',async r=>{
       const url=new URL(r.request().url());
       if (url.hostname==='pbs.twimg.com') {
@@ -102,7 +108,7 @@ for (const engine of [webkit,chromium]) {
     await close();
     // Simulate an older installation with the sheet but no crop for a flagged item.
     await page.evaluate(async ()=>(await import('./artwork.js')).saveArtwork('product','p0',null));
-    await page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{value:false}));
+    await page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{get:()=>sessionStorage.getItem('qa-online')==='1'}));
     await page.reload();
     const tiles=page.locator('#rows button.gallery-image');
     await tiles.first().locator('img').waitFor();
@@ -142,5 +148,64 @@ for (const engine of [webkit,chromium]) {
     assert.deepEqual(errors,[]);
     assert.deepEqual(requests,[full,full,full,full]);
     console.log(engine.name()+': original bytes, shared decode, selective recrop, failed download, reload, 18+ offline recovery, preview and fallback passed');
+    await close();
+    // A v94 install already has page one and all crops, but no second sheet.
+    const second='https://pbs.twimg.com/media/second.png';
+    await page.evaluate(url=>{
+      const key='comike-together-v1',data=JSON.parse(localStorage.getItem(key));
+      const [circle]=data.local.circles;
+      delete circle.mediaDownloadRetryAt;
+      circle.mediaNextAt=Date.now()+60000;
+      circle.menuSource='https://x.com/i/web/status/1234567';
+      const [one,two]=circle.products;
+      one.source=two.source=circle.menuSource;
+      two.art.url=url;
+      circle.products=[one,two];
+      localStorage.setItem(key,JSON.stringify(data));
+    },second);
+    await page.reload();
+    await openMedia();
+    const sheets=dialog.locator('.menu-pages .menu-sheet img');
+    await sheets.first().waitFor();
+    assert.deepEqual(await dialog.locator('.menu-pages figcaption').allTextContents(),['1 / 2','2 / 2']);
+    assert.equal(await sheets.count(),1);
+    offline=false;
+    small=true;
+    await page.evaluate(()=>{sessionStorage.setItem('qa-online','1');window.dispatchEvent(new Event('online'));});
+    await sheets.nth(1).waitFor();
+    await page.evaluate(()=>sessionStorage.removeItem('qa-online'));
+    assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    assert.deepEqual(requests.slice(4),['https://pbs.twimg.com/media/second?format=png&name=orig']);
+    assert.deepEqual(await sheets.evaluateAll(list=>Promise.all(list.map(async img=>{
+      img.loading='eager';await img.decode();
+      return [img.naturalWidth,img.closest('a').href===img.src];
+    }))),[[2400,true],[300,true]]);
+    if (process.env.TEST_RESULTS) await dialog.locator('.menu-pages').screenshot({path:process.env.TEST_RESULTS+'/'+engine.name()+'-pages.png'});
+    await close();
+    offline=true;
+    await page.evaluate(async ()=>(await import('./artwork.js')).saveArtwork('product','p1',null));
+    await page.reload();
+    const recovered=page.locator('#rows [data-plan-product=p1] .gallery-image img');
+    await recovered.scrollIntoViewIfNeeded();
+    await page.waitForFunction(()=>document.querySelector('#rows [data-plan-product=p1] .gallery-image img')?.naturalWidth>0);
+    assert.deepEqual(await recovered.evaluate(img=>[img.naturalWidth,img.naturalHeight]),[30,30]);
+    await openMedia();
+    await sheets.nth(1).waitFor();
+    assert.equal(await sheets.count(),2);
+    await close();
+    const card=page.locator('#rows [data-plan-product=p0]');
+    const qty=card.locator('.plan-qty input');
+    await card.locator('[data-delta="1"]').click();
+    assert.equal(await qty.inputValue(),'1');
+    await card.locator('[data-delta="-1"]').click();
+    assert.equal(await qty.inputValue(),'0');
+    assert.ok(await card.evaluate(el=>{
+      const controls=el.querySelector('.plan-qty');
+      return controls.offsetHeight<=36 && controls.offsetWidth<=112 && parseFloat(getComputedStyle(el.querySelector('strong')).fontSize)<13.5;
+    }));
+    assert.equal(requests.length,5);
+    assert.deepEqual(writes,['/api/personal/photo']);
+    assert.deepEqual(errors,[]);
+    console.log(engine.name()+': legacy second page, offline restore, page-specific crop, compact quantity controls passed');
   } finally { await browser.close(); }
 }

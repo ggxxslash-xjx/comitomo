@@ -56,6 +56,9 @@ function updateUrl(key,blob) {
 }
 export const localArtwork = (type,id) => artworks.get(type+':'+id)?.url || '';
 export const localArtworkBlob = (type,id) => artworks.get(type+':'+id)?.blob;
+export function savedMenuTypes(id) {
+  return [...artworks.keys()].filter(key=>key.startsWith('menu_') && key.endsWith(':'+id)).map(key=>key.split(':')[0]);
+}
 export function clearArtwork() {
   for (const {url} of artworks.values()) URL.revokeObjectURL(url);
   artworks.clear();
@@ -75,7 +78,7 @@ export async function loadArtwork(viewer) {
       const cursor=request.result;
       if (!cursor) return;
       const key=cursor.key;
-      const legacy=typeof key==='string' && /^(circle|product|menu):/.test(key);
+      const legacy=typeof key==='string' && /^(circle|product|menu(?:_[\w-]+)?):/.test(key);
       const scoped=typeof key==='string' && !!prefix && key.startsWith(prefix);
       if ((legacy && (!prefix || migrate)) || scoped) {
         const value=cursor.value;

@@ -215,8 +215,9 @@ test('recovers a C109 menu, its new-book cover and item crop from a caption that
     if (endpoint.hostname==='api.x.com') {
       x++;
       return Response.json({data:[{id:'123456789',author_id:'1',text:'Ｃ１０９コミケ１日目 お品書き 新刊「例示本」500円。C108の既刊もあります。',
-        attachments:{media_keys:['m']}}],includes:{users:[{id:'1',username:'sample_artist'}],
-        media:[{media_key:'m',type:'photo',url:photo}]}});
+        attachments:{media_keys:['m','b','c']}}],includes:{users:[{id:'1',username:'sample_artist'}],
+        media:[{media_key:'b',type:'photo',url:'https://pbs.twimg.com/media/second.png'},
+          {media_key:'m',type:'photo',url:photo},{media_key:'c',type:'photo',url:photo}]}});
     }
     assert.equal(endpoint.href,'https://api.openai.com/v1/responses');
     const input=JSON.parse(init.body);
@@ -232,7 +233,7 @@ test('recovers a C109 menu, its new-book cover and item crop from a caption that
     {DB:db,COMITOMO_LOCAL_DEVELOPMENT:true,X_BEARER_TOKEN:'test',OPENAI_API_KEY:'test'},path);
   const result=await response.json();
   assert.equal(response.status,200);
-  assert.deepEqual(result.menuArt,{url:photo});
+  assert.deepEqual(result.menuArt,{url:photo,pages:['https://pbs.twimg.com/media/second.png']});
   assert.equal(result.bookCover,true);
   assert.deepEqual(result.cover,{url:photo,box});assert.deepEqual(result.items[0].art,{url:photo,box});
   assert.equal(result.menuDay,1);assert.equal(ai,1);assert.equal(x,1);

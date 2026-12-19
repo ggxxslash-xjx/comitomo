@@ -1,4 +1,4 @@
-import {boothName,circlePriority,entryTicket,hallName,handle,postUrl,stockLimit,stockState} from './core.js';
+import {menuPages,boothName,circlePriority,entryTicket,hallName,handle,postUrl,stockLimit,stockState} from './core.js';
 import {publicLink,giftPolicies,scheduleStates,clockMinutes} from './day-plans.js';
 import {editions,editionExists} from './events.js';
 import {readZip,writeZip} from './zip.js';
@@ -6,7 +6,7 @@ import {readZip,writeZip} from './zip.js';
 const manifestPath='comitomo-backup.json';
 const manifestLimit=5*1024*1024;
 const mediaTypes={jpg:'image/jpeg',png:'image/png',webp:'image/webp'};
-const imagePath=/^artwork\/(circle|product|menu)\/([a-z0-9][a-z0-9_-]{0,79})\.(jpg|png|webp)$/i;
+const imagePath=/^artwork\/(circle|product|menu(?:_[\w-]+)?)\/([a-z0-9][a-z0-9_-]{0,79})\.(jpg|png|webp)$/i;
 const idPattern=/^[a-z0-9][a-z0-9_-]{0,79}$/i;
 const invalid=()=>Error('Choose a valid コミとも backup.');
 const object=value=>!!value && typeof value==='object' && !Array.isArray(value);
@@ -32,6 +32,11 @@ function imageMetadata(value) {
     box[2] && box[3] && box[0]+box[2]<=1000 && box[1]+box[3]<=1000;
   return {url:value.url,...(cropped?{width,height,box:[...box]}:{})};
 }
+function menuMetadata(circle) {
+  const pages=menuPages(circle);
+  if (!pages.length) return {};
+  return {menuArt:{url:pages[0].url,...(pages.length>1?{pages:pages.slice(1).map(p=>p.url)}:{})}};
+}
 function itemRecord(source,claim) {
   if (!object(source) || !validId(source.id) || !text(source.name).trim()) throw invalid();
   const bought=number(source.bought,99) || 0;
@@ -56,7 +61,7 @@ function circleRecord(source,days,receiptFor) {
     boothSource:postUrl(source.boothSource),menuSource:postUrl(source.menuSource),
     personalCoverSource:postUrl(source.personalCoverSource),linkedMenuPost:postUrl(source.linkedMenuPost),placementImage:bool(source.placementImage),
     latestMenuSource:postUrl(source.latestMenuSource),menuAnalyzedPost:postUrl(source.menuAnalyzedPost),artworkCheckedAt:number(source.artworkCheckedAt) || 0,
-    ...(imageMetadata(source.menuArt)?{menuArt:imageMetadata(source.menuArt)}:{}),
+    ...menuMetadata(source),
     ...(imageMetadata(source.personalCover)?{personalCover:imageMetadata(source.personalCover)}:{}),
     ...(cover?{cover,coverSource:postUrl(source.coverSource)}:{}),...(inherited?{inheritedFrom:inherited}:{}),...(carried?{carriedFrom:carried}:{}),
     products:source.products.map(product=>itemRecord(product,source.shared && product?.shared!==false?receiptFor(product?.id):null))};
@@ -103,7 +108,7 @@ export function backupEdition(event,saved) {
 }
 export function backupArtworkKeys(editions) {
   return [...new Set(Object.values(editions).flatMap(entry=>entry.local.circles.flatMap(circle=>
-    ['circle:'+circle.id,'menu:'+circle.id,...circle.products.map(product=>'product:'+product.id)])))];
+    ['circle:'+circle.id,'menu:'+circle.id,...menuPages(circle).slice(1).map(p=>p.type+':'+circle.id),...circle.products.map(product=>'product:'+product.id)])))];
 }
 export async function exportBackup(source,artwork) {
   const chapters=Object.fromEntries(pairs(source).map(([event,state])=>[event,backupEdition(event,state)]));
