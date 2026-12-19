@@ -37,9 +37,16 @@ for (const engine of [webkit,chromium]) {
     const cards=row.locator('.gallery-product'), item=n=>cards.nth(n).locator('[data-plan-change=select]');
     for (const n of [1,2,5,6]) await item(n).uncheck();
     await edit();await field(a,'shared').check();
+    await field(a,'shared').uncheck();await close(a);await dlg(a).waitFor({state:'hidden'});
+    await edit();await field(a,'shared').check();
+    const choice=field(a,'request-item').first();
+    await choice.uncheck();await close(a);
+    await a.locator('#circle-confirm [value=edit]').click();
+    assert.equal(await choice.isChecked(),false);await choice.check();
     assert.equal(await field(a,'request-item').count(),4);
     assert.equal(await dlg(a).locator('[name=request-item]:checked').count(),4);
-    await submit(a,'circle');await dlg(a).waitFor({state:'hidden'});
+    await close(a);await a.locator('#circle-confirm [value=save]').click();
+    await dlg(a).waitFor({state:'hidden'});
     const team=p=>p.locator('#team-tasks .team-product');
     const check=async(p,n)=>{
       await sync(p);await day(p,3);
@@ -67,9 +74,33 @@ for (const engine of [webkit,chromium]) {
     await act(a,'share-requests').click();
     assert.equal(await field(a,'request-item').first().isChecked(),false);
     await close(a);
+    // Following a circle copies its menu privately. The assigned buyer and
+    // the members requesting copies are different roles.
+    const book=(p,index=3)=>team(p).filter({hasText:names[index]});
+    assert.match(await book(b).innerText(),/Suggested buyer (Owner|Peer)/);
+    assert.deepEqual(await book(b).locator('.team-demand').allInnerTexts(),['Owner · To buy × 1']);
+    await act(b.locator('.team-circle-row'),'circle-open').click();await act(dlg(b),'follow').click();
+    for (const n of [3,4]) await dlg(b).locator('.plan-item').filter({hasText:names[n]}).locator('[data-plan-change=select]').check();
+    await close(b);await check(b,4);
+    const review=()=>act(book(b),'share-item').click();
+    await review();assert.equal(await field(b,'request-item').count(),1);
+    assert.match(await dlg(b).innerText(),/will also share this circle/);await close(b);
+    await check(a,4);
+    assert.equal(await team(a).locator('[data-action=share-item]').count(),0);
+    assert.deepEqual(await book(a).locator('.team-demand').allInnerTexts(),['Owner · To buy × 1']);
+    await review();await submit(b,'share-requests');await dlg(b).waitFor({state:'hidden'});
+    await check(b,4);await check(a,4);
+    for (const page of [a,b]) {
+      assert.equal(await book(page).count(),1);
+      assert.match(await book(page).innerText(),/Group total · To buy × 2/);
+      assert.deepEqual((await book(page).locator('.team-demand').allInnerTexts()).sort(),['Owner · To buy × 1','Peer · To buy × 1']);
+      assert.deepEqual(await book(page,4).locator('.team-demand').allInnerTexts(),['Owner · To buy × 1']);
+    }
+    assert.equal(await book(b).locator('[data-action=share-item]').count(),0);
+    assert.equal(await book(b,4).locator('[data-action=share-item]').count(),1);
     const sent=JSON.stringify(server.writes);
     for(const text of ['secret-circle-note',names[2],names[5],names[6]]) assert.ok(!sent.includes(text));
     assert.deepEqual(errors,[]);assert.deepEqual(server.errors,[]);
-    console.log(engine.name()+': C109 day 3, four of eight selected, peer counts, cancel, add and edit quantities passed');
+    console.log(engine.name()+': C109 day 3, four of eight selected, peer counts, cancel, add, edit, same-item requests and private opt-in passed');
   } finally { await browser.close();await server.close(); }
 }

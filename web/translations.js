@@ -1,5 +1,15 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Group total": ["グループ合計","全团合计","全團合計","Group total","그룹 합계"],
+  "Sharing this request will also share this circle’s details with the group.": ["この購入希望を共有すると、サークル情報もグループに共有されます。","共享这件商品的需求时，也会向拼团共享该社团的资料。","分享這件商品的需求時，也會向團員分享該社團的資料。","Sharing this request will also share this circle’s details with the group.","이 구매 요청을 공유하면 서클 정보도 그룹에 공유됩니다."],
+  "Buyer {name}": ["購入担当 {name}", "代买人 {name}", "代購人 {name}", "Buyer {name}", "구매 담당 {name}"],
+  "Suggested buyer {name}": ["購入担当候補 {name}", "建议代买人 {name}", "建議代購人 {name}", "Suggested buyer {name}", "추천 구매 담당 {name}"],
+  "Not shared \u00d7 {qty} \u00b7 Review sharing": ["未共有 × {qty} · 共有を確認", "我有 {qty} 件未共享 · 确认共享", "我有 {qty} 件未分享 · 確認分享", "Not shared × {qty} · Review sharing", "미공유 × {qty} · 공유 확인"],
+  "Save changes to this circle?": ["サークルの変更を保存しますか？", "要保存对社团的修改吗？", "要儲存對社團的修改嗎？", "Save changes to this circle?", "서클 변경 사항을 저장할까요?"],
+  "Close without saving": ["保存せずに閉じる", "不保存并关闭", "不儲存並關閉", "Close without saving", "저장하지 않고 닫기"],
+  "Continue editing": ["編集を続ける", "继续编辑", "繼續編輯", "Continue editing", "계속 편집"],
+  "Group assignments now show the buyer separately from each member’s pending and purchased quantities.": ["購入担当とメンバーごとの未購入数・購入済み数を分けて表示します。", "拼团分工会分别列出代买人和每位成员的待买、已购数量。", "團購分工會分別列出代購人和每位成員的待買、已購數量。", "Group assignments now show the buyer separately from each member’s pending and purchased quantities.", "그룹 구매 담당자와 각 멤버의 구매 예정 수량 및 구매 완료 수량을 구분해 표시합니다."],
+  "The app now asks before closing a circle with unsaved changes.": ["サークルの変更を保存せずに閉じるとき、確認するようになりました。", "关闭社团详情时，如有未保存的修改，会先询问是否保存。", "關閉社團詳情時，如有未儲存的修改，會先詢問是否儲存。", "The app now asks before closing a circle with unsaved changes.", "저장하지 않은 변경 사항이 있는 서클을 닫을 때 저장할지 묻습니다."],
   "Group total {total} · My requests {mine}": ["合計 {total} 点 · 自分 {mine} 点","拼团共 {total} 件 · 我选了 {mine} 件","團購共 {total} 件 · 我選了 {mine} 件","Group total {total} · My requests {mine}","그룹 총 {total}개 · 내 요청 {mine}개"],
   "Review selected items when sharing a circle. You can also add requests to a circle already shared.": ["サークル共有時に選択済みの商品を確認できます。共有済みのサークルにも購入希望を追加できます。", "共享社团时可核对已选商品，也可为已共享的社团补充待购需求。", "共享社團時可以核對已選商品，也可為已共享的社團補充待購需求。", "Review selected items when sharing a circle. You can also add requests to a circle already shared.", "서클을 공유할 때 선택한 상품을 확인하고 이미 공유한 서클에도 구매 요청을 추가할 수 있습니다."],
   "Share selected items": ["選択した商品を共有", "共享已选商品", "共享已選商品", "Share selected items", "선택한 상품 공유"],
@@ -631,7 +641,6 @@ export const translations = {
   "Purchase quantities and allocation recorded.": ["購入実績と配分を記録しました。","实购数量和分配已登记。","實購數量和分配已登記。","Purchase quantities and allocation recorded.","실제 구매 수량과 배분을 기록했습니다."],
   "Group still needs {qty}": ["グループであと {qty} 点必要","拼单还缺 {qty} 件","團購還缺 {qty} 件","Group still needs {qty}","그룹에 {qty}개 더 필요합니다"],
   "You still need {qty}": ["あなたはあと {qty} 点必要","你还缺 {qty} 件","你還缺 {qty} 件","You still need {qty}","내게 {qty}개 더 필요합니다"],
-  "Bought {bought} / {wanted}": ["購入済み {bought} / {wanted}","已购 {bought} / {wanted}","已購 {bought} / {wanted}","Bought {bought} / {wanted}","구매 완료 {bought} / {wanted}"],
   "Available for follow-up": ["追加購入できます","可补购","可補購","Available for follow-up","추가 구매 가능"],
   "Claim remaining purchase": ["追加購入を引き受ける","领取补购","接下補購","Claim remaining purchase","추가 구매 맡기"],
   "View group assignments": ["共同購入の分担を見る","查看拼团分工","查看團購分工","View group assignments","그룹 분담 보기"],
