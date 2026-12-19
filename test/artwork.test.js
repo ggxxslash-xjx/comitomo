@@ -21,6 +21,7 @@ test('imports cropped X art for purchase options while excluding bundle componen
     assert.equal(payload.model,'gpt-6.2-sol');
     assert.deepEqual(payload.reasoning,{effort:'low'});
     assert.equal(payload.input[0].content.at(-1).image_url,photo);
+    assert.equal(payload.input[0].content.at(-1).detail,'high');
     const items=[
       {name:'新刊セット',kind:'set',price:1500,stock:'unknown',evidence:'',purchasable:true,imageIndex:0,imageBox:[50,70,700,500]},
       {name:'セット内のしおり',kind:'single',price:null,stock:'unknown',evidence:'',purchasable:false,imageIndex:0,imageBox:[55,72,150,240]}

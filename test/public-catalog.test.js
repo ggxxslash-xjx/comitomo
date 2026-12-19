@@ -254,7 +254,7 @@ test('serves public artwork on the same origin when a browser cannot read the CD
   assert.equal((await api(request('https://example.test/not-an-image'),env,path)).status,400);
   assert.deepEqual(calls,[]);
   const response=await api(request(remote),env,path);
-  assert.deepEqual(calls,[remote+'?name=orig',remote+'?name=large']);
+  assert.deepEqual(calls,['orig','large'].map(size=>'https://pbs.twimg.com/media/public-image?format=jpg&name='+size));
   assert.equal(response.headers.get('Content-Type'),'image/jpeg');
   assert.match(response.headers.get('Cache-Control'),/no-store/);
   assert.equal((await response.arrayBuffer()).byteLength,3);

@@ -11,6 +11,13 @@ export const norm = value => String(value ?? '').normalize('NFKC').trim();
 export const titleKey = value => norm(value).toLowerCase().replace(/\s+/g, '');
 export const cleanName = value => String(value ?? '').trim().slice(0, 160);
 export const handle = value => norm(value).replace(/^https?:\/\/(?:www\.)?(?:x|twitter)\.com\//i, '').replace(/^@/, '').split(/[/?#]/)[0].match(/^[a-z0-9_]{1,15}$/i)?.[0]?.toLowerCase() || '';
+// Keep stable source URLs in backups and shared records. Select the rendition only at read time.
+export function xPhotoSize(url,size='orig') {
+  const match=typeof url==='string' && url.match(/^(https:\/\/pbs\.twimg\.com\/media\/[\w-]+)(?:\.(jpe?g|png|webp))?$/);
+  if (!match || !['orig','large'].includes(size)) return '';
+  const format=match[2]==='jpeg'?'jpg':match[2] || 'jpg';
+  return match[1]+'?format='+format+'&name='+size;
+}
 export function postUrl(value) {
   const match = norm(value).match(/^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/(?:[\w]{1,15}\/status|i\/web\/status)\/(\d{5,24})(?:[/?#]|$)/i);
   return match ? 'https://x.com/i/web/status/' + match[1] : '';

@@ -50,13 +50,14 @@ function database() {
 }
 function updateUrl(key,blob) {
   const previous=artworks.get(key);
-  if (previous) URL.revokeObjectURL(previous);
-  if (blob) artworks.set(key,URL.createObjectURL(blob));
+  if (previous) URL.revokeObjectURL(previous.url);
+  if (blob) artworks.set(key,{url:URL.createObjectURL(blob),blob});
   else artworks.delete(key);
 }
-export const localArtwork = (type,id) => artworks.get(type+':'+id) || '';
+export const localArtwork = (type,id) => artworks.get(type+':'+id)?.url || '';
+export const localArtworkBlob = (type,id) => artworks.get(type+':'+id)?.blob;
 export function clearArtwork() {
-  for (const url of artworks.values()) URL.revokeObjectURL(url);
+  for (const {url} of artworks.values()) URL.revokeObjectURL(url);
   artworks.clear();
   profilePrefix='';
 }
@@ -99,47 +100,73 @@ export async function loadArtwork(viewer) {
   });
 }
 
-export async function prepareArtwork(file,box,maxSide=1000) {
-  if (!file?.size) return undefined;
-  if (file.size>20_000_000 || !/^image\/(?:png|jpe?g|webp|heic|heif|avif)$/.test(file.type)) {
+// Decode a sheet once. Normalized boxes are always applied to the source pixels.
+export async function openArtwork(file) {
+  if (!file?.size || file.size>20_000_000 || !/^image\/(?:png|jpe?g|webp|heic|heif|avif)$/.test(file.type)) {
     throw Error(t('Choose a supported image smaller than 20 MB.'));
   }
   const source=URL.createObjectURL(file);
-  try {
-    const img=new Image();
-    img.src=source;
-    try { await img.decode(); }
-    catch { throw Error(t('Could not open this image. Try JPEG or PNG.')); }
-    const width=img.naturalWidth, height=img.naturalHeight;
+  const img=new Image();
+  img.src=source;
+  try { await img.decode(); }
+  catch { URL.revokeObjectURL(source); throw Error(t('Could not open this image. Try JPEG or PNG.')); }
+  const width=img.naturalWidth, height=img.naturalHeight;
+  async function crop(box,maxSide=1000,quality=0.86) {
     const [left,top,cropWidth,cropHeight]=box ? box.map((edge,index)=>edge*(index%2?height:width)/1000) : [0,0,width,height];
     const scale=Math.min(1,maxSide/Math.max(cropWidth,cropHeight));
     const canvas=document.createElement('canvas');
     canvas.width=Math.max(1,Math.round(cropWidth*scale));
     canvas.height=Math.max(1,Math.round(cropHeight*scale));
-    const context=canvas.getContext('2d');
-    context.fillStyle='#fff';
-    context.fillRect(0,0,canvas.width,canvas.height);
-    context.drawImage(img,left,top,cropWidth,cropHeight,0,0,canvas.width,canvas.height);
-    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.86));
-    if (!blob) throw Error(t('Could not process this image. Choose a different one.'));
-    return blob;
-  } finally { URL.revokeObjectURL(source); }
+    try {
+      const context=canvas.getContext('2d');
+      context.imageSmoothingQuality='high';
+      context.fillStyle='#fff';
+      context.fillRect(0,0,canvas.width,canvas.height);
+      context.drawImage(img,left,top,cropWidth,cropHeight,0,0,canvas.width,canvas.height);
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
+      if (!blob || blob.size>20_000_000) throw Error(t('Could not process this image. Choose a different one.'));
+      return blob;
+    } finally { canvas.width=canvas.height=0; }
+  }
+  return {
+    width,height,crop,
+    // Only keep original bytes for public sheets. Local uploads are re-encoded.
+    menu:()=>Math.max(width,height)<=4096 && /^image\/(?:png|jpeg|webp)$/.test(file.type)?file:crop(null,4096,0.95),
+    product:box=>crop(box,1600,0.95),
+    close:()=>URL.revokeObjectURL(source)
+  };
+}
+export async function prepareArtwork(file,box,maxSide=1000) {
+  if (!file?.size) return undefined;
+  const image=await openArtwork(file);
+  try { return await image.crop(box,maxSide); }
+  finally { image.close(); }
 }
 
 export async function saveArtwork(type,id,blob) {
-  if (blob===undefined) return;
-  const key=type+':'+id, prefix=profilePrefix;
+  if (blob!==undefined) await saveArtworkBatch(new Map([[type+':'+id,blob]]));
+}
+
+// One transaction keeps the previous sheet and all its crops intact on storage failure.
+export async function saveArtworkBatch(files,current=()=>true) {
+  const prefix=profilePrefix;
   const db=await database();
-  const value=blob && {bytes:await blob.arrayBuffer(),type:blob.type};
+  const entries=[];
+  for (const [key,blob] of files) entries.push({key,blob,value:blob && {bytes:await blob.arrayBuffer(),type:blob.type}});
+  if (profilePrefix!==prefix || !current()) return false;
   await new Promise((resolve,reject)=>{
     const transaction=db.transaction('art','readwrite');
     const store=transaction.objectStore('art');
-    if (value) store.put(value,prefix+key);
-    else store.delete(prefix+key);
+    for (const {key,value} of entries) {
+      if (value) store.put(value,prefix+key);
+      else store.delete(prefix+key);
+    }
     transaction.oncomplete=resolve;
     transaction.onabort=transaction.onerror=()=>reject(Error(t('Could not save the image on this device.')));
   });
-  if (profilePrefix===prefix) updateUrl(key,blob);
+  if (profilePrefix!==prefix) return false;
+  for (const {key,blob} of entries) updateUrl(key,blob);
+  return true;
 }
 
 export async function backupArtwork(viewer,keys) {

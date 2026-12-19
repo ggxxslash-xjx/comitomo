@@ -4,7 +4,7 @@ import {conflictsWithComitia,menuEditions,menuScore,menuSources,announcementDay,
 import {sendSiteEmail,emailAuthRoute,emailLoginConfigured,findEmailInvite,emailInviteViewer,activeEmailViewer} from './email-auth.js';
 import {c108Artwork,c108Samples} from '../web/c108-samples.js';
 import {defaultEdition,editions,mentionsComitia,editionExists,editionEnded} from '../web/events.js';
-import {buildBoard,ledger,settlement,stockState,stockLimit,observedStock,purchaseTaskKey,purchaseTotals,circlePriority,entryTicket,activeEntryTickets,announcedPlacement,xDisplayName,shortageReasons} from '../web/core.js';
+import {xPhotoSize,buildBoard,ledger,settlement,stockState,stockLimit,observedStock,purchaseTaskKey,purchaseTotals,circlePriority,entryTicket,activeEntryTickets,announcedPlacement,xDisplayName,shortageReasons} from '../web/core.js';
 import {queueStates,queueLifetime,meetingPoints,scheduleStates,clockMinutes} from '../web/day-plans.js';
 
 const json = (data, status = 200) => Response.json(data, {status, headers:{'Cache-Control':'no-store'}});
@@ -1097,7 +1097,7 @@ async function editionArtwork(db,env,input) {
 async function servePublicPhoto(remote,cacheControl) {
   for (const size of ['orig','large']) {
     try {
-      const photo=await providerFetch(remote+'?name='+size,{signal:AbortSignal.timeout(10000)});
+      const photo=await providerFetch(xPhotoSize(remote,size),{signal:AbortSignal.timeout(10000)});
       const type=photo.headers.get('Content-Type')?.split(';')[0];
       if (photo.ok && ['image/jpeg','image/png','image/webp'].includes(type) && Number(photo.headers.get('Content-Length'))<=20000000) {
         return new Response(photo.body,{headers:{'Content-Type':type,'Cache-Control':cacheControl,'X-Content-Type-Options':'nosniff'}});
