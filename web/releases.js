@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:107, date:'2026-12-19', notes:['Updates are checked on launch, on return and every 30 minutes. The app reloads when idle.']},
   {version:106, date:'2026-12-19', notes:['One release across editions, with separate settings for each site.']},
   {version:104, date:'2026-12-19', notes:['Removed the built-in C108 examples. Your saved circles and images are unchanged.']},
   {version:103, date:'2026-12-19', notes:['Open the X profile next to the circle’s account, even before saving edits.']},

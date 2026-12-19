@@ -45,9 +45,9 @@ await write('parse.js',await read(profile,'parse.js'));
 // Only the shared shell and the enabled UI are sent to this origin.
 const slots=new Map(Object.entries({
   imports:"import {parseCircleText} from './parse.js';",
-  capabilities:"const localDemo=true, providerAvailable=()=>false, providerHeaders=()=>({});",
+  capabilities:"const localDemo=true, providerAvailable=()=>false, providerHeaders=()=>({}), hasUnlockedProviders=()=>false;",
   help:"const demoApiHelp='Trial import help', providerConfigError=demoApiHelp;\nconst providerCopy={savedPost:demoApiHelp,query:demoApiHelp,setup:demoApiHelp,monitor:demoApiHelp};",
-  panel:'const example='+JSON.stringify(example)+';\nconst cloudEndpoint='+JSON.stringify(endpoint.href)+';\n'+await read(profile,'panel.js'),
+  panel:'let openedTrialLink=false;\nconst example='+JSON.stringify(example)+';\nconst cloudEndpoint='+JSON.stringify(endpoint.href)+';\n'+await read(profile,'panel.js'),
   locked:"function renderLocked(){root.textContent='読み込み中…'}",
   media:"  return tr(autoMediaNote);",
   analysis:"function analysisNote(){return '';}",
@@ -59,8 +59,11 @@ const slots=new Map(Object.entries({
     if(type==='try-save')return await saveTrial(field,context);
     if(type==='try-paste')return parsePasted(field('post'));`,
   start:`    openViewer({id:'pages-try:'+appBase,paid:false});
-    if(EVENT==='C109'&&params.get('import')==='post')trialPanel();
-    if(EVENT==='C109'&&params.get('import')==='menu')tryReview();`
+    if(!returningFromUpdate && !openedTrialLink && EVENT==='C109'){
+      openedTrialLink=true;
+      if(params.get('import')==='post')trialPanel();
+      if(params.get('import')==='menu')tryReview();
+    }`
 }));
 const app=(await read(demo,'app.js')).replace(/^\/\/ @standard(?: (\w+))?\n[\s\S]*?^\/\/ @endstandard$/gm,(_,key)=>{
   if(!key)return '';
@@ -81,7 +84,7 @@ const labels=JSON.parse(await read(profile,'labels.json'));
 const hidden=/gpt|openai|api settings|provider key|api key|bearer token|x_bearer_token|api prepaid|api credits|api token|billing limit|project quota|usage limit|remaining budget|estimated analysis cost|US\$|^· Input$|^\/ output$/i;
 const shared=Object.fromEntries(Object.entries(translations).filter(([key])=>!hidden.test(key)));
 await write('translations.js','export const translations = '+JSON.stringify({...shared,...labels},null,2)+';\n');
-const log=[{...releases[0],notes:['Sample release']},
+const log=[...releases.filter(r=>r.version>106),{version:106,date:'2026-12-19',notes:['Sample release']},
   {version:105,date:'2026-12-19',notes:['Match creator','Match privacy']},
   {version:104,date:'2026-12-19',notes:['Cloud scan','Cloud policy','Cloud review']},
   {version:103,date:'2026-12-19',notes:['Open in Safari or Chrome before you start','First import warning','Trial import help']}];

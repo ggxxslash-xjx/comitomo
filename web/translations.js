@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Updates are checked on launch, on return and every 30 minutes. The app reloads when idle.":["起動時・画面に戻った時と30分ごとに更新を確認し、操作が落ち着いたら自動で再読み込みします。", "启动、返回前台及每隔 30 分钟自动检查更新，空闲时自动刷新。", "啟動、回到前景及每隔 30 分鐘自動檢查更新，閒置時自動重新載入。", "Updates are checked on launch, on return and every 30 minutes. The app reloads when idle.", "시작할 때, 앱으로 돌아올 때, 30분마다 업데이트를 확인하고 대기 중에 새로고침합니다."],
   "One release across editions, with separate settings for each site.":["各サイトの設定を保ったまま、アプリのバージョンを統一しました。", "各站统一使用同一版本，保留各自的功能与设置。", "各站統一使用相同版本，保留各自的功能與設定。", "One release across editions, with separate settings for each site.", "사이트별 설정을 유지하면서 앱 버전을 통합했습니다."],
   "Removed the built-in C108 examples. Your saved circles and images are unchanged.":["C108のサンプルを削除しました。保存済みのサークルと画像はそのままです。","已移除内置的 C108 示例。你保存的社团和图片不受影响。","已移除內建的 C108 範例。你儲存的社團和圖片不受影響。","Removed the built-in C108 examples. Your saved circles and images are unchanged.","C108 예시를 삭제했습니다. 저장한 서클과 이미지는 그대로 유지됩니다."],
   "Open X":["Xを開く","跳到 X","前往 X","Open X","X 열기"],

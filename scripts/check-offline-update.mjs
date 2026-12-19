@@ -39,6 +39,13 @@ for (const engine of [webkit,chromium]) {
     page.setDefaultTimeout(12000);
     await page.addInitScript(()=>Object.defineProperty(navigator,'standalone',{value:true}));
     await page.addInitScript(()=>{
+      sessionStorage.loads=String(Number(sessionStorage.loads || 0)+1);
+      navigator.serviceWorker.addEventListener('controllerchange',()=>{window.controllerChanged=true;});
+      const schedule=window.setInterval;
+      window.setInterval=(fn,ms,...args)=>{
+        if(ms===1800000)window.halfHour=fn;
+        return schedule(fn,ms,...args);
+      };
       if (localStorage.getItem('comike-together-v1')) return;
       const circle={id:'fixture',day:1,name:'Fixture circle',memo:'Local note',hall:'东1',booth:'ア-01a',products:[],priority:'want'};
       localStorage.setItem('comike-together-v1',JSON.stringify({day:1,local:{name:'Test',circles:[circle],activeDays:[1,2,3],
@@ -82,6 +89,45 @@ for (const engine of [webkit,chromium]) {
     }));
     assert.deepEqual(saved,{memo:'Local note',image:'image',oldArtwork:false,samples:0,shells:1});
     console.log(engine.name()+': stale rollout, logo retry, offline reload and data retention passed');
+    // Run the real half-hour callback on demand and simulate a later release.
+    // No logo clicks or user navigations are needed from here on.
+    offline=false;
+    await page.waitForTimeout(1800);
+    const nextRelease=n=>release.replace('version:'+current+',','version:'+n+',');
+    const auto=async n=>{
+      await version.filter({hasText:'v'+n}).waitFor({timeout:22000});
+      await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+    };
+    const changed=async(trigger)=>{
+      await page.evaluate(trigger);
+      await page.waitForFunction(()=>window.controllerChanged,{},{timeout:15000});
+    };
+    const form=page.locator('#dialog [data-form=circle]');
+    await page.locator('#rows .circle-open').first().click();
+    await form.locator('[name=memo]').fill('Unsaved draft');
+    active=nextRelease(current+1);
+    await changed(()=>document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForTimeout(5700);
+    assert.equal(await version.innerText(),'v'+current);
+    assert.equal(await form.locator('[name=memo]').inputValue(),'Unsaved draft');
+    await form.locator('button[type=submit]').click();
+    await auto(current+1);
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('comike-together-v1')).local.circles[0].memo),'Unsaved draft');
+    await page.waitForTimeout(1800);
+    active=nextRelease(current+2);
+    await page.evaluate(()=>window.halfHour());
+    await auto(current+2);
+    await page.waitForTimeout(1800);
+    active=nextRelease(current+3);
+    await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+    await auto(current+3);
+    const previousLoads=await page.evaluate(()=>Number(sessionStorage.loads));
+    active=nextRelease(current+4);
+    await page.reload();
+    await auto(current+4);
+    await page.waitForTimeout(5600);
+    assert.equal(await page.evaluate(()=>Number(sessionStorage.loads)),previousLoads+2);
+    console.log(engine.name()+': automatic foreground, draft deferral, half-hour, reconnect, startup and no reload loop passed');
   } finally {
     await browser.close();
     server.close();
