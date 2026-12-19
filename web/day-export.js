@@ -118,15 +118,20 @@ export async function exportPlanImage(plan, filename) {
     const frame=draw.length;
     y+=16;
     const top=y,x=158;
-    if (c.cover) await picture(c.cover,72,y,72,72);
-    else draw.push(()=>{
+    draw.push(()=>{
       ctx.save();
-      ctx.fillStyle='#eef1ff'; ctx.fillRect(72,top,72,72);
+      ctx.beginPath(); ctx.roundRect(73,top+1,70,70,7);
+      ctx.fillStyle='#faf7f2'; ctx.fill();
+      ctx.strokeStyle='#e6e8f0'; ctx.lineWidth=2; ctx.stroke();
+      ctx.clip();
+    });
+    if (c.cover) await picture(c.cover,74,y+2,68,68);
+    else draw.push(()=>{
       ctx.fillStyle='#4656a4'; ctx.font='bold 38px system-ui, sans-serif';
       ctx.textAlign='center'; ctx.textBaseline='middle';
       ctx.fillText(c.initial,108,top+36,66);
-      ctx.restore();
     });
+    draw.push(()=>ctx.restore());
     write([c.booth,c.badge].filter(Boolean).join(' · '),22,'#586375',600,2,x,1004-x);
     write((c.index?c.index+'.  ':'')+c.name,32,'#172b41',700,0,x,1004-x);
     y=Math.max(y,top+72)+12;

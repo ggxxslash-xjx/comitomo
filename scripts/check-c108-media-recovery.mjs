@@ -48,7 +48,11 @@ for(const engine of [webkit,chromium]){
     const initial=title.locator('.empty-cover');
     await initial.waitFor();
     assert.equal(await initial.textContent(),Array.from((await title.locator('b').textContent()).trim())[0]);
-    const frame=await initial.boundingBox();
+    const frameStyle=locator=>locator.evaluate(el=>{
+      const css=getComputedStyle(el);
+      return [css.width,css.height,css.backgroundColor,css.border,css.borderRadius,css.padding,css.boxSizing,css.overflow];
+    });
+    const frame=await frameStyle(initial);
     assert.equal(await title.locator('[data-action=cover-preview]').count(),0);
     await initial.click();await act(dlg(p),'circle-media').click();
     await act(dlg(p),'media-online').click();await dlg(p).locator('.menu-sheet').first().waitFor();
@@ -65,8 +69,7 @@ for(const engine of [webkit,chromium]){
       const restored=title.locator('.cover-tile');
       await restored.locator('img').waitFor();
       assert.equal(await initial.count(),0);
-      const box=await restored.boundingBox();
-      assert.deepEqual([box.width,box.height],[frame.width,frame.height]);
+      assert.deepEqual(await frameStyle(restored),frame,'the initial and image share the same frame');
       await restored.click();
       await p.locator('#cover-preview[open] img').waitFor();
       await p.locator('#cover-preview button').click();

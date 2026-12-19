@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Circle initials and cover images now use the same frame.":["サークル名の頭文字とサークルカットの枠を統一しました。","社团首字和封面图现在使用相同的底色与边框。","社團首字和封面圖現在使用相同的底色與邊框。","Circle initials and cover images now use the same frame.","서클 이름의 첫 글자와 표지 이미지에 같은 테두리와 배경을 적용했습니다."],
   "Missing circle covers now show the first character of the circle name until a cover is available.":["サークルカットがない場合は、画像が見つかるまでサークル名の先頭の一文字を表示します。","社团缺少封面时先显示社团名的首字，找到封面后自动替换。","社團缺少封面時先顯示社團名稱的首字，找到封面後自動替換。","Missing circle covers now show the first character of the circle name until a cover is available.","서클 표지가 없으면 이미지를 찾을 때까지 서클 이름의 첫 글자를 표시합니다."],
   "Circle notes now start at one line so the Save button is easier to reach.":["サークルのメモ欄を初期表示で1行にし、保存ボタンを押しやすくしました。","社团备注栏默认显示一行，保存按钮更容易看到。","社團備註欄預設顯示一行，儲存按鈕更容易看到。","Circle notes now start at one line so the Save button is easier to reach.","서클 메모란을 기본 한 줄로 줄여 저장 버튼을 더 쉽게 찾을 수 있게 했습니다."],
   "Menu analysis now reflects the current site limits when you retry.":["お品書きの再解析時に、サイトの最新の利用上限を反映します。","重新识别品书时，按站点当前设置判断是否可以重试。","重新辨識品書時，依網站目前的設定判斷是否可以重試。","Menu analysis now reflects the current site limits when you retry.","품목표를 다시 분석할 때 사이트의 최신 이용 한도를 적용합니다."],
