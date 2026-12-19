@@ -50,7 +50,11 @@ for (const engine of [webkit,chromium]) {
     const brand=page.locator('.brand');
     assert.equal(await version.innerText(),'v'+(current-1));
     await page.evaluate(async()=>{
-      await (await caches.open('comike-c108-art')).put('/fixture.png',new Response('image'));
+      const cache=await caches.open('comike-c108-art');
+      await cache.put('/fixture.png',new Response('image'));
+      await cache.put('/api/c108-art/fixture',new Response('old example'));
+      const oldShell=(await caches.keys()).find(name=>name.startsWith('comike-shell-v'));
+      await (await caches.open(oldShell)).put('/c108-samples.js',new Response('export const c108Samples = [{name:"Old fixture"}]; export const c108Artwork = {};',{headers:{'Content-Type':'text/javascript'}}));
     });
     await page.reload();
     await page.locator('#rows').getByText('Fixture circle').first().waitFor();
@@ -60,6 +64,7 @@ for (const engine of [webkit,chromium]) {
     await brand.click();
     await page.locator('#toast').filter({hasText:'Could not update'}).waitFor();
     assert.equal(await version.innerText(),'v'+(current-1));
+    assert.ok(await page.evaluate(async()=>!!await caches.match('/api/c108-art/fixture')));
     stale=false;
     await brand.click();
     await version.filter({hasText:'v'+current}).waitFor();
@@ -71,9 +76,11 @@ for (const engine of [webkit,chromium]) {
     const saved=await page.evaluate(async()=>({
       memo:JSON.parse(localStorage.getItem('comike-together-v1')).local.circles[0].memo,
       image:await (await caches.match('/fixture.png')).text(),
+      oldArtwork:!!await caches.match('/api/c108-art/fixture'),
+      samples:(await import('/c108-samples.js')).c108Samples.length,
       shells:(await caches.keys()).filter(key=>key.startsWith('comike-shell-v')).length
     }));
-    assert.deepEqual(saved,{memo:'Local note',image:'image',shells:1});
+    assert.deepEqual(saved,{memo:'Local note',image:'image',oldArtwork:false,samples:0,shells:1});
     console.log(engine.name()+': stale rollout, logo retry, offline reload and data retention passed');
   } finally {
     await browser.close();

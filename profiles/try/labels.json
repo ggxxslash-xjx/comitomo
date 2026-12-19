@@ -1,0 +1,485 @@
+{
+  "Fictional only": [
+    "架空データ・Xへの接続なし",
+    "虚构数据 · 未连接 X",
+    "虛構資料 · 未連線至 X",
+    "Fictional data · No X connection",
+    "가상 데이터 · X 연결 없음"
+  ],
+  "Fictional booth": [
+    "サークル・配置・お品書きはすべて架空です。",
+    "社团、摊位和品书均为虚构。",
+    "社團、攤位和品書均為虛構。",
+    "This circle, booth and menu are fictional.",
+    "서클, 부스와 품목표 모두 가상입니다."
+  ],
+  "Show saved example": [
+    "保存済みの見本を見る",
+    "查看已保存示例",
+    "查看已儲存範例",
+    "View saved example",
+    "저장한 예시 보기"
+  ],
+  "Example account hint": [
+    "@demo_illustrator を入力して体験できます。投稿本文の貼り付けもできます。",
+    "输入 @demo_illustrator 体验自动填写，也可粘贴帖子正文。",
+    "輸入 @demo_illustrator 體驗自動填寫，也可貼上貼文內文。",
+    "Enter @demo_illustrator to try autofill, or paste post text.",
+    "@demo_illustrator 입력 또는 게시물 본문 붙여넣기"
+  ],
+  "Example or post": [
+    "デモ用アカウントまたは投稿の本文",
+    "演示账号或帖子正文",
+    "示範帳號或貼文內文",
+    "Demo handle or post text",
+    "데모 계정 또는 게시물 본문"
+  ],
+  "Other handle": [
+    "実際のアカウント検索は停止中です。投稿の本文を貼り付けてください。",
+    "真实账号搜索已暂停，请粘贴帖文正文。",
+    "實際帳號搜尋已暫停，請貼上貼文內文。",
+    "Live account search is paused. Paste the post text instead.",
+    "실제 계정 검색이 중지되었습니다. 본문을 붙여 넣으세요."
+  ],
+  "Example menu": [
+    "デモ用のお品書きを選ぶ",
+    "选择虚构品书样张",
+    "選擇虛構品書範例",
+    "Choose the fictional sample menu",
+    "가상 예시 품목표 선택"
+  ],
+  "Wrong sample": [
+    "指定の見本と異なります。下の端末読み取りをご利用ください。",
+    "与指定样张不符，请使用下方的本机识别。",
+    "與指定範例不符，請使用下方的本機辨識。",
+    "Sample mismatch. Use the local reader below.",
+    "지정한 예시가 아닙니다. 아래 기기 인식을 사용하세요."
+  ],
+  "Match creator": [
+    "読み取り後に X で作家を検索し、空欄を補う",
+    "识别后自动在 X 搜索画师，补全空白信息",
+    "辨識後自動在 X 搜尋繪師，補齊空白資訊",
+    "Find the artist on X after scanning and fill empty fields",
+    "인식 후 X에서 작가를 검색해 빈칸 채우기"
+  ],
+  "Match privacy": [
+    "画像から読み取った公開アカウント名、ペンネーム、サークル名のいずれか1つを X に送ります。画像や購入情報は送りません。",
+    "只向 X 发送从图片读出的公开账号、笔名或社团名中的一项，不发送图片或购买信息。",
+    "只向 X 傳送從圖片讀取的公開帳號、筆名或社團名其中一項，不傳送圖片或購買資訊。",
+    "Only one public handle, pen name or circle name read from the image is sent to X. No image or purchase details are sent to X.",
+    "이미지에서 읽은 공개 계정명, 필명, 서클명 중 하나만 X에 전송합니다. 이미지와 구매 정보는 전송하지 않습니다."
+  ],
+  "Artist found": [
+    "X の公開プロフィールを照合しました。保存前にご確認ください。",
+    "已匹配 X 公开资料，保存前请核对。",
+    "已比對 X 公開資料，儲存前請核對。",
+    "Matched a public X profile. Review before saving.",
+    "X 공개 프로필과 대조했습니다. 저장 전에 확인하세요."
+  ],
+  "Choose artist": [
+    "作家を特定できませんでした。X で確認し、一致する場合のみ選択してください。",
+    "无法唯一确认画师，请查看 X 主页，仅在确认一致后选择。",
+    "無法唯一確認繪師，請查看 X 首頁，僅在確認相符後選取。",
+    "Check these X profiles and choose only if you can confirm the artist.",
+    "작가를 특정할 수 없습니다. X 프로필을 확인하고 일치할 때만 선택하세요."
+  ],
+  "Artist missing": [
+    "作家の X アカウントを確認できませんでした。手入力できます。",
+    "未能确认画师的 X 账号，可手动填写。",
+    "未能確認繪師的 X 帳號，可手動填寫。",
+    "Could not confirm the artist’s X account. You can enter it manually.",
+    "작가의 X 계정을 확인할 수 없습니다. 직접 입력할 수 있습니다."
+  ],
+  "Artist unavailable": [
+    "X での照合は現在利用できません。読み取り結果はそのまま保存できます。",
+    "暂时无法查询 X，仍可保存识别结果。",
+    "暫時無法查詢 X，仍可儲存辨識結果。",
+    "X lookup is unavailable. You can still save the scan.",
+    "지금은 X 조회가 불가능합니다. 인식 결과는 저장할 수 있습니다."
+  ],
+  "Use profile": [
+    "空欄に反映",
+    "填入空白项",
+    "填入空白欄位",
+    "Fill empty fields",
+    "빈칸 채우기"
+  ],
+  "Cloud scan": [
+    "クラウドで読み取る（任意）",
+    "云端识别（可选）",
+    "雲端辨識（選用）",
+    "Cloud scan (optional)",
+    "클라우드 인식 (선택)"
+  ],
+  "Cloud send": [
+    "画像を送信して読み取る",
+    "确认上传并识别",
+    "確認上傳並辨識",
+    "Upload and scan",
+    "업로드 후 인식"
+  ],
+  "Cloud image": [
+    "送信するお品書き（1枚）",
+    "选择要上传的品书（1 张）",
+    "選擇要上傳的品書（1 張）",
+    "Choose one menu to upload",
+    "전송할 품목표 한 장 선택"
+  ],
+  "Cloud policy": [
+    "このブラウザのランダムなIDで1日10回まで。日本時間0時にリセット。失敗時も回数に含む場合があります。",
+    "按浏览器随机 ID 每天最多 10 次，日本时间零点重置。失败也可能计次。",
+    "依瀏覽器隨機 ID 每天最多 10 次，日本時間零點重設。失敗也可能計次。",
+    "Up to 10 scans a day per random browser ID. Resets at midnight in Japan. Failed scans may count.",
+    "브라우저의 무작위 ID 기준 하루 10회까지이며 일본 시간 자정에 초기화됩니다. 실패해도 횟수가 차감될 수 있습니다."
+  ],
+  "Cloud remaining": [
+    "本日あと{count}回",
+    "今天还可识别 {count} 次",
+    "今天還能辨識 {count} 次",
+    "{count} left today",
+    "오늘 {count}회 남음"
+  ],
+  "Cloud paused": [
+    "本日のクラウド受付は終了しました。端末での読み取りや手入力は引き続き使えます。",
+    "今日云端识别已暂停，仍可在本机识别或手动录入。",
+    "今日雲端辨識已暫停，仍可在本機辨識或手動輸入。",
+    "Cloud scans are paused for today. Scan locally or enter items manually.",
+    "오늘 클라우드 인식이 마감되었습니다. 기기 인식이나 직접 입력은 가능합니다."
+  ],
+  "Cloud wait": [
+    "処理中です。少し待ってからお試しください。",
+    "正在处理，请稍后再试。",
+    "正在處理，請稍後再試。",
+    "Busy. Please try again shortly.",
+    "처리 중입니다. 잠시 후 다시 시도하세요."
+  ],
+  "Cloud down": [
+    "クラウドを利用できません。端末で読み取るか手入力してください。",
+    "云端识别暂不可用，请在本机识别或手动录入。",
+    "雲端辨識暫時無法使用，請在本機辨識或手動輸入。",
+    "Cloud scan unavailable. Scan locally or enter items manually.",
+    "클라우드 인식을 사용할 수 없습니다. 기기에서 인식하거나 직접 입력하세요."
+  ],
+  "Cloud none": [
+    "この画像から商品を確認できませんでした。手入力してください。",
+    "未从图片中确认商品，请手动录入。",
+    "未從圖片中確認商品，請手動輸入。",
+    "No items could be confirmed. Enter them manually.",
+    "상품을 확인할 수 없습니다. 직접 입력하세요."
+  ],
+  "Cloud review": [
+    "商品名・価格と切り抜きを確認し、下の欄で修正してから保存してください。",
+    "请核对商品名、价格及切图，在下方修改后保存。",
+    "請核對商品名稱、價格及裁圖，在下方修改後儲存。",
+    "Review names, prices and crops. Edit the rows below before saving.",
+    "상품명, 가격, 잘라낸 이미지를 확인하고 아래에서 수정 후 저장하세요."
+  ],
+  "Local scan": [
+    "端末で読み取る（送信なし）",
+    "本机识别（不上传）",
+    "本機辨識（不上傳）",
+    "Scan locally (no upload)",
+    "기기에서 인식 (전송 없음)"
+  ],
+  "Trial title": [
+    "コミとも 公開体験版",
+    "コミとも 公开体验版",
+    "コミとも 公開體驗版",
+    "ComiTomo trial",
+    "코미토모 체험판"
+  ],
+  "Unofficial trial": [
+    "非公式",
+    "非官方",
+    "非官方",
+    "Unofficial",
+    "비공식"
+  ],
+  "Sample group preview": [
+    "架空のサークルと4人グループの体験データです。",
+    "正在展示虚构社团和四人拼团示例。",
+    "正在顯示虛構社團與四人團購範例。",
+    "Try fictional circles and a sample group of four.",
+    "가상 서클과 4인 공동 구매 예시입니다."
+  ],
+  "Import from X": [
+    "Xから取り込む",
+    "从 X 导入",
+    "從 X 匯入",
+    "Import from X",
+    "X에서 가져오기"
+  ],
+  "Scan a menu": [
+    "お品書きを読む",
+    "识别品书",
+    "辨識品書",
+    "Scan a menu",
+    "품목표 읽기"
+  ],
+  "Start here": [
+    "ここからスタート",
+    "从这里开始",
+    "從這裡開始",
+    "Start here",
+    "여기서 시작"
+  ],
+  "First import warning": [
+    "最初のサークルの取り込みを確定すると、C108・C109のデモデータが消えます。",
+    "确认导入第一个社团后，会自动清除 C108 和 C109 的演示数据。",
+    "確認匯入第一個社團後，會自動清除 C108 和 C109 的示範資料。",
+    "Confirming your first circle import clears the C108 and C109 demo data.",
+    "첫 서클 가져오기를 확정하면 C108과 C109의 예시 데이터가 삭제됩니다."
+  ],
+  "Paste a public post": [
+    "Xの公開ポストの本文を貼り付けてください。端末内で読み取ります。現在、アカウントやURLからの自動取得は停止中です。",
+    "请粘贴 X 公开帖文的正文，内容只在本机识别。目前暂不支持直接输入账号或链接自动获取。",
+    "請貼上 X 公開貼文的內文，僅在本機辨識。目前暫不支援透過帳號或連結自動擷取。",
+    "Paste the text of a public X post. Your device reads it locally. Automatic lookup by account or URL is currently off.",
+    "X 공개 게시물 본문을 붙여 넣으세요. 이 기기에서만 읽습니다. 현재 계정이나 URL로 자동 조회할 수 없습니다."
+  ],
+  "Post body": [
+    "投稿の本文",
+    "帖文正文",
+    "貼文內文",
+    "Post text",
+    "게시물 본문"
+  ],
+  "Check import": [
+    "内容を確認する",
+    "核对导入内容",
+    "確認匯入內容",
+    "Review import",
+    "내용 확인"
+  ],
+  "Use image or enter manually": [
+    "画像・手入力から追加",
+    "使用图片或手动添加",
+    "使用圖片或手動新增",
+    "Use an image or enter manually",
+    "이미지 또는 직접 입력"
+  ],
+  "No details found": [
+    "C109の配置・品名・価格を確認できませんでした。本文を修正するか、画像・手入力から追加してください。",
+    "未识别到 C109 的摊位、商品或价格。请修改正文，或改用图片或手动添加。",
+    "未辨識到 C109 的攤位、商品或價格。請修改內文，或使用圖片或手動新增。",
+    "No C109 booth or priced items found. Edit the text, choose an image or enter details manually.",
+    "C109 부스나 가격이 적힌 상품을 찾지 못했습니다. 본문을 수정하거나 이미지 또는 직접 입력으로 추가하세요."
+  ],
+  "Map conflict": [
+    "地図上ではこのスペースは{hall}です。参加日・ホール・スペースを修正してください。",
+    "地图显示该摊位在{hall}。请核对并修正日期、展馆和摊位。",
+    "地圖顯示此攤位在{hall}。請核對並修正日期、展館和攤位。",
+    "The map places this booth in {hall}. Check the date, hall and booth.",
+    "지도상 이 부스는 {hall}에 있습니다. 날짜, 전시관, 부스를 확인해 주세요."
+  ],
+  "Review circle and menu": [
+    "サークルとお品書きの確認",
+    "核对社团和品书",
+    "核對社團和品書",
+    "Review circle and menu",
+    "서클과 품목표 확인"
+  ],
+  "Check fields": [
+    "参加日・ホール・スペースと品名・価格を必ず確認し、修正してから保存してください。",
+    "保存前请核对参展日、展馆、摊位、商品名和价格。",
+    "儲存前請核對參展日、展館、攤位、商品名稱與價格。",
+    "Check the date, hall, booth, item names and prices before saving.",
+    "저장 전에 날짜, 전시관, 부스, 상품명과 가격을 확인하세요."
+  ],
+  "Choose menu image": [
+    "お品書き画像を追加",
+    "添加品书图片",
+    "新增品書圖片",
+    "Add a menu image",
+    "품목표 이미지 추가"
+  ],
+  "Image processing": [
+    "端末内で読み取ります。初回のみ日本語の辞書などをダウンロードします。",
+    "图片在本机识别，首次使用会下载日语识别资源。",
+    "圖片在本機辨識，首次使用會下載日文辨識資源。",
+    "Recognition runs on this device. Japanese language files download on first use.",
+    "기기에서 인식합니다. 처음 사용할 때 일본어 인식 파일을 다운로드합니다."
+  ],
+  "Scanned text": [
+    "読み取った原文",
+    "识别出的原文",
+    "辨識出的原文",
+    "Recognized text",
+    "인식한 원문"
+  ],
+  "Menu rows": [
+    "品名と価格（1行に1点）",
+    "商品名及价格（每行一件）",
+    "商品名稱與價格（每行一項）",
+    "Items and prices, one per line",
+    "상품명과 가격 (한 줄에 하나씩)"
+  ],
+  "Choose quantities later": [
+    "保存先はこのブラウザです。購入数は保存後に選べます。価格は元のお品書きと照らし合わせてください。",
+    "数据保存在当前浏览器里，保存后可以选择购买数量。请对照品书核实价格。",
+    "資料儲存在目前的瀏覽器中，儲存後可選擇購買數量。請對照品書確認價格。",
+    "Saved in this browser. Choose quantities after saving. Check prices against the menu.",
+    "이 브라우저에 저장됩니다. 저장 후 수량을 선택할 수 있습니다. 원본 가격을 확인하세요."
+  ],
+  "Preparing reader": [
+    "日本語の読み取りを準備中…",
+    "正在准备日语识别…",
+    "正在準備日文辨識…",
+    "Preparing Japanese text recognition…",
+    "일본어 인식 준비 중…"
+  ],
+  "Reading image": [
+    "画像を読み取っています…",
+    "正在识别图片…",
+    "正在辨識圖片…",
+    "Reading image…",
+    "이미지 인식 중…"
+  ],
+  "Scan count": [
+    "{count}件の候補を読み取りました。",
+    "识别到 {count} 个候选商品。",
+    "辨識到 {count} 個候選商品。",
+    "Items found: {count}.",
+    "상품 후보 {count}개를 찾았습니다."
+  ],
+  "No prices": [
+    "画像から価格を特定できませんでした。",
+    "未能从图片中识别价格。",
+    "未能從圖片辨識價格。",
+    "Could not read prices from the image.",
+    "이미지에서 가격을 읽지 못했습니다."
+  ],
+  "Data differs": [
+    "情報に違いがあります。元の情報と照らし合わせてください。",
+    "信息有冲突，请对照原文核实。",
+    "資料有衝突，請對照原文核實。",
+    "Conflicting details. Check the original.",
+    "정보가 일치하지 않습니다. 원본을 확인하세요."
+  ],
+  "Invalid menu image": [
+    "読み取れない画像があります。10MB以内の画像を選ぶか手入力してください。",
+    "图片无法识别，请选择不超过 10 MB 的图片或手动输入。",
+    "無法辨識圖片，請選擇不超過 10 MB 的圖片或手動輸入。",
+    "Choose an image up to 10 MB or enter details manually.",
+    "이미지를 읽지 못했습니다. 10MB 이하의 이미지를 선택하거나 직접 입력하세요."
+  ],
+  "Reader failed": [
+    "読み取れませんでした。画像を選ぶか手入力してください。",
+    "识别失败，请重新选择图片或手动输入。",
+    "辨識失敗，請重新選擇圖片或手動輸入。",
+    "Could not read the image. Choose another or enter details manually.",
+    "이미지를 읽지 못했습니다. 다른 이미지를 선택하거나 직접 입력하세요."
+  ],
+  "Enter circle": [
+    "サークル名を入力してください。",
+    "请输入社团名称。",
+    "請輸入社團名稱。",
+    "Enter a circle name.",
+    "서클 이름을 입력하세요."
+  ],
+  "Booth example": [
+    "スペース番号を「ア-14a」のように入力してください。不明なら空欄にできます。",
+    "请按「ア-14a」格式输入摊位号，不确定可留空。",
+    "請以「ア-14a」格式輸入攤位編號，不確定可留空。",
+    "Enter a booth such as ア-14a, or leave blank if unknown.",
+    "부스 번호는 ア-14a 형식으로 입력하세요. 모르면 비워 두세요."
+  ],
+  "Menu item limit": [
+    "一度に追加できる品目は60件までです。",
+    "一次最多添加 60 件商品。",
+    "一次最多新增 60 項商品。",
+    "Add up to 60 items at a time.",
+    "한 번에 최대 60개까지 추가할 수 있습니다."
+  ],
+  "Trial saved": [
+    "{name} を保存しました。",
+    "已保存「{name}」。",
+    "已儲存「{name}」。",
+    "Saved {name}.",
+    "{name} 저장 완료"
+  ],
+  "Trial import help": [
+    "この体験版では、公開ポストの本文かお品書き画像を使って追加できます。",
+    "体验版支持通过公开帖文正文或品书图片导入。",
+    "體驗版支援透過公開貼文內文或品書圖片匯入。",
+    "Import public post text or a menu image in this trial.",
+    "체험판에서는 공개 게시물 본문 또는 품목표 이미지로 가져올 수 있습니다."
+  ],
+  "Remove trial samples": [
+    "デモデータを削除",
+    "删除演示数据",
+    "刪除示範資料",
+    "Delete demo data",
+    "예시 데이터 삭제"
+  ],
+  "Open in Safari or Chrome before you start": [
+    "まず Safari や Chrome で開く",
+    "请先用 Safari 或 Chrome 打开，再开始填写",
+    "請先用 Safari 或 Chrome 開啟，再開始填寫",
+    "Start in Safari or Chrome",
+    "입력 전에 Safari나 Chrome에서 열어 주세요"
+  ],
+  "X in-app browser storage warning": [
+    "保存先はこのブラウザだけです。Xアプリ内で入力すると、後でリストが見つからないことがあります。",
+    "清单只保存在当前设备的这个浏览器里。在 X 内置浏览器中填写的数据，下次打开时可能找不到。",
+    "清單只保存在這台裝置的目前瀏覽器裡。在 X 內建瀏覽器填寫的資料，下次開啟時可能找不到。",
+    "Lists stay in this browser only. You may lose access to data saved in X’s in-app browser.",
+    "목록은 이 기기의 현재 브라우저에만 저장됩니다. X 앱 안에서 입력한 내용은 다음에 찾지 못할 수 있습니다."
+  ],
+  "Opening externally and backing up": [
+    "開き方とバックアップ",
+    "如何用外部浏览器打开和备份",
+    "如何用外部瀏覽器開啟及備份",
+    "Opening and backup tips",
+    "외부 브라우저에서 열기 및 백업 방법"
+  ],
+  "How to open the trial externally": [
+    "Xの「…」から外部ブラウザで開くか、リンクをコピーして貼り付けてください。",
+    "在 X 的「…」菜单中选择用外部浏览器打开，或复制链接，粘贴到 Safari 或 Chrome。",
+    "在 X 的「…」選單中選擇以外部瀏覽器開啟，或複製連結貼到 Safari 或 Chrome。",
+    "Use X’s … menu to open externally, or paste the link into Safari or Chrome.",
+    "X의 … 메뉴에서 외부 브라우저로 열거나 링크를 복사해 Safari나 Chrome에 붙여 넣으세요."
+  ],
+  "When to back up local trial data": [
+    "入力済みなら移動前にZIPでバックアップを。サイトデータの削除やプライベートブラウズの終了でもリストは消えます。",
+    "已经填过？先在这里导出 ZIP，再到新浏览器导入。清除网站数据或结束无痕浏览也会删除清单。",
+    "已經填過了嗎？請先在這裡匯出 ZIP，再到新瀏覽器匯入。清除網站資料或結束私密瀏覽也會刪除清單。",
+    "Export a ZIP before switching. Clearing site data or closing a private session also erases your list.",
+    "이미 입력했다면 여기서 ZIP을 내보낸 뒤 새 브라우저에서 불러오세요. 사이트 데이터를 지우거나 비공개 탐색을 종료해도 목록이 삭제됩니다."
+  ],
+  "Paste the link into Safari or Chrome.": [
+    "リンクをコピーしました。Safari や Chrome に貼り付けてください。",
+    "链接已复制，请粘贴到 Safari 或 Chrome。",
+    "已複製連結，請貼到 Safari 或 Chrome。",
+    "Link copied. Paste it into Safari or Chrome.",
+    "링크를 복사했습니다. Safari나 Chrome에 붙여 넣으세요."
+  ],
+  "Load menu example": [
+    "見本を読み込む",
+    "一键载入样张",
+    "一鍵載入範例",
+    "Load sample menu",
+    "예시 불러오기"
+  ],
+  "Download menu example": [
+    "見本のPNGをダウンロード",
+    "下载样张 PNG",
+    "下載範例 PNG",
+    "Download sample PNG",
+    "예시 PNG 다운로드"
+  ],
+  "Missing example": [
+    "見本の画像を取得できません。更新してから再度お試しください。",
+    "无法读取样张，请更新后重试。",
+    "無法讀取範例，請更新後重試。",
+    "Could not load the sample. Refresh and try again.",
+    "예시 이미지를 불러오지 못했습니다. 새로 고침해 주세요."
+  ],
+  "Sample release": [
+    "架空のアカウントやお品書きから、サークルと商品をまとめて入力できます。",
+    "用虚构账号或品书样张，一次填好社团和商品。",
+    "用虛構帳號或品書範例，一次填好社團和商品。",
+    "Try importing a fictional circle and its items from a sample handle or menu.",
+    "가상 계정이나 예시 품목표에서 서클과 상품을 한 번에 입력할 수 있습니다."
+  ]
+}

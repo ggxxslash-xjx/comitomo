@@ -35,6 +35,7 @@ function imageMetadata(value) {
 function menuMetadata(circle) {
   const pages=menuPages(circle);
   if (!pages.length) return {};
+  if(!pages[0].url)return {localMenuCount:pages.length};
   return {menuArt:{url:pages[0].url,...(pages.length>1?{pages:pages.slice(1).map(p=>p.url)}:{})}};
 }
 function itemRecord(source,claim) {

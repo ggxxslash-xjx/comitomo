@@ -22,7 +22,8 @@ export function xPhotoSize(url,size='orig') {
 // not its position, so an updated announcement cannot reuse an old page by index.
 export function menuPages(circle) {
   const first=circle.menuArt?.url;
-  if (!xPhotoSize(first)) return [];
+  if (!xPhotoSize(first)) return Number.isInteger(circle.localMenuCount) && circle.localMenuCount>0 && circle.localMenuCount<=8 ?
+    Array.from({length:circle.localMenuCount},(_,i)=>({type:i?'menu_local'+(i+1):'menu',url:''})) : [];
   const pages=[],seen=new Set();
   const add=url=>{
     if (pages.length>=4 || !xPhotoSize(url)) return;

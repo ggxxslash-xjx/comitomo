@@ -1,5 +1,7 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "One release across editions, with separate settings for each site.":["各サイトの設定を保ったまま、アプリのバージョンを統一しました。", "各站统一使用同一版本，保留各自的功能与设置。", "各站統一使用相同版本，保留各自的功能與設定。", "One release across editions, with separate settings for each site.", "사이트별 설정을 유지하면서 앱 버전을 통합했습니다."],
+  "Removed the built-in C108 examples. Your saved circles and images are unchanged.":["C108のサンプルを削除しました。保存済みのサークルと画像はそのままです。","已移除内置的 C108 示例。你保存的社团和图片不受影响。","已移除內建的 C108 範例。你儲存的社團和圖片不受影響。","Removed the built-in C108 examples. Your saved circles and images are unchanged.","C108 예시를 삭제했습니다. 저장한 서클과 이미지는 그대로 유지됩니다."],
   "Open X":["Xを開く","跳到 X","前往 X","Open X","X 열기"],
   "Open the X profile next to the circle’s account, even before saving edits.":["サークルのXアカウント欄から、編集中でもプロフィールを開けます。","在社团 X 账号旁点击「跳到 X」即可打开主页，编辑时无需先保存。","在社團 X 帳號旁點選「前往 X」即可開啟個人檔案，編輯時無須先儲存。","Open the X profile next to the circle’s account, even before saving edits.","서클의 X 계정 옆에서 저장 전에도 프로필을 열 수 있어요."],
   "If a circle name does not identify an X account, the app tries the public pen name once.":["サークル名でXアカウントが見つからない場合、代表者の公開ペンネームで一度だけ再検索します。","社团名查不到 X 账号时，会用主宰的公开笔名再查一次。","社團名稱查不到 X 帳號時，會用主宰的公開筆名再查一次。","If a circle name does not identify an X account, the app tries the public pen name once.","서클명으로 X 계정을 찾지 못하면 대표자의 공개 필명으로 한 번 더 검색합니다."],

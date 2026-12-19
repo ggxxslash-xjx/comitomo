@@ -23,7 +23,21 @@ async function installShell() {
   await cache.put(url,file);
   await self.skipWaiting();
 }
-self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(names=>Promise.all(names.filter(name=>name.startsWith(prefix) && name!==cacheName).map(name=>caches.delete(name)))).then(()=>self.clients.claim())));
+async function activateShell() {
+  const names=await caches.keys();
+  await Promise.all(names.filter(name=>name.startsWith(prefix) && name!==cacheName).map(name=>caches.delete(name)));
+  // Retire only the former built-in gallery, never user imports or other apps.
+  if (basePath==='/' && names.includes(artworkCache)) {
+    const cache=await caches.open(artworkCache);
+    for (const key of await cache.keys()) {
+      const url=new URL(key.url);
+      if (url.origin===self.location.origin && url.pathname.startsWith('/api/c108-art/')) await cache.delete(key);
+    }
+    if (!(await cache.keys()).length) await caches.delete(artworkCache);
+  }
+  await self.clients.claim();
+}
+self.addEventListener('activate',event=>event.waitUntil(activateShell()));
 self.addEventListener('fetch',event=>{
   if (event.request.method!=='GET') return;
   const url=new URL(event.request.url);
@@ -31,16 +45,6 @@ self.addEventListener('fetch',event=>{
   const path = url.pathname === basePath+'index.html' ? basePath : url.pathname;
   if (shell.includes(path)) {
     event.respondWith(caches.open(cacheName).then(async cache=>(await cache.match(path)) || fetch(event.request)));
-  } else if (basePath === '/' && /^\/api\/c108-art\/[\w-]+$/.test(url.pathname)) {
-    event.respondWith(caches.open(artworkCache).then(async cache=>{
-      const saved=await cache.match(url.pathname);
-      if (saved) return saved;
-      const response=await fetch(event.request);
-      if (response.ok && response.headers.get('Content-Type')?.startsWith('image/')) {
-        event.waitUntil(cache.put(url.pathname,response.clone()).catch(()=>{}));
-      }
-      return response;
-    }));
   }
 });
 self.addEventListener('notificationclick',event=>{

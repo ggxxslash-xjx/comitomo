@@ -1,4 +1,6 @@
+// @standard imports
 import {vaultName,hasSavedKeys,keyHeaders,keyStatus,lockKeys,forgetKeys,saveKeys,unlockKeys} from './provider-keys.js';
+// @endstandard
 import {demoGroup,demoArtwork,isDemoCircle,hasDemoData,removeDemoData} from './demo-group.js';
 import {venueId} from './venue-ids.js';
 import {installScreenFit,scheduleMeasurement,selectedFit,setFit} from './screen-fit.js';
@@ -17,15 +19,27 @@ import {profileEditionKey,moveLegacyEditions} from './profile-storage.js';
 import {shortageReasons,proportionalPurchase} from './core.js';
 import {SUPPORT_ZONES,zoneLabel,gpsZone,nearbyMembers} from './support.js';
 
+// @standard capabilities
 const localDemo = document.documentElement.hasAttribute('data-local-demo');
 const loopbackPage = !localDemo && window.isSecureContext && window.top===window &&
   ['localhost','127.0.0.1','[::1]'].includes(location.hostname);
 const keySetupEnabled = () => loopbackPage && can.localProviderSetup && viewer?.local;
+const providerHeaders=(path,data)=>keySetupEnabled()?keyHeaders(path,data):{};
 const providerAvailable = key => can[key] || (keySetupEnabled() && keyStatus()[key]);
+// @endstandard
 const appBase = new URL('./', import.meta.url).pathname;
 const demoTitle = 'Local demo';
 const demoHelp = 'Try circle lists, manual purchases, routes and ZIP backups on this device.';
+// @standard help
+const providerConfigError='An OpenAI API key has not been configured.';
+const providerCopy={
+  "savedPost": "Uses the saved public X post. May use X and OpenAI credits. Keep this window open.",
+  "query": "The site queries X using this event and public account or post. OpenAI processes the artist’s public content when menu analysis is needed. Group members cannot see your search. Your private favorites and purchases stay on this device.",
+  "setup": "Ask the administrator to set up the OpenAI API for online analysis.",
+  "monitor": "Join a group and configure the X and OpenAI APIs first."
+};
 const demoApiHelp = 'X search, menu analysis and item crops, and live stock updates are unavailable here. To use them, deploy your own server and configure X_BEARER_TOKEN and OPENAI_API_KEY.';
+// @endstandard
 const demoGroupHelp = 'Group sharing and sync require a self-hosted server.';
 const demoOnlineActions = new Set(['batch-open','batch-recover','refresh-menu','retry-menu','media-retry','media-online','monitor','personal-booth','public-cover','create','join','resume-team','sync','support-create','support-report']);
 const sampleGroupLabel = 'Explore a four-member sample group with 36 fictional circles, selected items and purchases. Changes stay on this device.';
@@ -57,6 +71,12 @@ async function clearDemo() {
 function hasPlanningGroup() {
   return Boolean(token || (localDemo && local.demoGroup));
 }
+// @standard panel
+const settingsLink=()=>keySetupEnabled() || localDemo?button(tr('API settings'),'provider-settings'):'';
+const importXButton=()=>button(tr('Add from X'),'x-discover',{class:'primary',icon:'x'});
+const scanButton=()=>button(tr(batchTitle),'batch-open',{icon:'search'});
+const exampleLabel=()=>'';
+const editedHandle=(circle,value)=>circleAccount(value);
 function demoNotice() {
   const clear=hasDemoData(local)?button(tr('Delete demo data'),'demo-clear',{class:'link'}):'';
   const group=!local.demoGroup?button(tr('Load sample group'),'demo-circles',{icon:'plus'}):
@@ -64,6 +84,7 @@ function demoNotice() {
   return '<aside class="demo-notice" aria-label="'+esc(tr(demoTitle))+'"><div class="demo-notice-head"><strong>'+esc(tr(demoTitle))+'</strong>'+clear+'</div><p>'+
     esc([tr(sampleGroupLabel),tr(demoHelp),tr(demoApiHelp),tr(demoGroupHelp)].join(' '))+'</p>'+group+'</aside>';
 }
+// @endstandard
 
 const standalone=window.matchMedia('(display-mode: standalone)').matches || navigator.standalone===true;
 if (standalone) {
@@ -305,7 +326,7 @@ function sanitizeForTeam() {
 async function request(path, data, {using=token,method=data===undefined?'GET':'POST'}={}) {
   if (localDemo) throw Error(tr(demoApiHelp));
   const profile=viewer?.id;
-  const res = await fetch('/api/'+path,{method,redirect:'error',headers:{...(keySetupEnabled()?keyHeaders(path,data):{}),...(using?{Authorization:'Bearer '+using}:{}),...(data!==undefined?{'Content-Type':'application/json'}:{})},...(data===undefined?{}:{body:JSON.stringify(data)}),cache:'no-store',signal:AbortSignal.timeout(path==='capabilities'?6500:path==='team' || path==='member'?10000:85000)});
+  const res = await fetch('/api/'+path,{method,redirect:'error',headers:{...providerHeaders(path,data),...(using?{Authorization:'Bearer '+using}:{}),...(data!==undefined?{'Content-Type':'application/json'}:{})},...(data===undefined?{}:{body:JSON.stringify(data)}),cache:'no-store',signal:AbortSignal.timeout(path==='capabilities'?6500:path==='team' || path==='member'?10000:85000)});
   const payload = await res.json().catch(error=>{
     // A truncated successful lookup must not mark a circle as checked for the day.
     if (res.ok && (path==='personal/artwork' || path==='public-catalog/discover')) throw error;
@@ -650,7 +671,7 @@ function galleryArtwork(p,circle,fromSample,large=false) {
 function archiveShowcase(groups) {
   const samples=c108Samples.filter(sample=>sample.day===ui.day);
   const planLink=ui.mode==='prep'?'<a class="btn" href="#purchase-overview">'+tr('View shopping list')+'</a>':'';
-  return ('<section class="card c108-gallery" id="c108-gallery"><div class="card-head"><div><h2>'+tr('C108 circle gallery')+'</h2><p>'+esc(dateLabel())+' · '+tr('Select an item name to add it to your shopping list.')+'</p></div><div class="actions">')+planLink+button(tr('Add from X'),'x-discover',{class:'primary',icon:'x'})+'</div></div><div class="c108-grid">'+samples.map(sample=>{
+  return ('<section class="card c108-gallery" id="c108-gallery"><div class="card-head"><div><h2>'+tr('C108 circle gallery')+'</h2><p>'+esc(dateLabel())+' · '+tr('Select an item name to add it to your shopping list.')+'</p></div><div class="actions">')+planLink+importXButton()+'</div></div><div class="c108-grid">'+samples.map(sample=>{
     const circle=sampleCircle(sample);
     return '<article class="sample-circle"><div class="sample-heading"><a class="sample-cover" href="'+esc(sample.coverSource||sample.source)+'" target="_blank" rel="noopener noreferrer" title="'+tr(sample.coverLabel)+'">'+
     productArtwork({name:sample.name+' · '+tr(sample.coverLabel),art:sample.cover},'',true,false)+
@@ -884,7 +905,7 @@ function circleSortHeader() {
   }).join('')+'</div>';
 }
 function editionCircleTools() {
-  return '<section class="card edition-circle-tools"><h2>'+esc(EVENT)+' · '+tr('Manage circles across all days')+'</h2>'+button(tr('{count} circles this edition',{count:local.circles.length}),'list-edition',{class:'edition-count',id:'management'})+'<div class="actions">'+button(tr('View this event’s images'),'gallery-inventory')+button(tr(batchTitle),'batch-open',{icon:'search'})+button(tr('Import favorites'),'import',{icon:'upload'})+button(tr('Add manually'),'circle-new',{icon:'plus'})+button(tr('Add from X'),'x-discover',{class:'primary',icon:'x'})+'</div><p class="artwork-progress" role="status" data-artwork-progress>'+esc(mediaStatus())+'</p>'+'</section>';
+  return '<section class="card edition-circle-tools"><h2>'+esc(EVENT)+' · '+tr('Manage circles across all days')+'</h2>'+button(tr('{count} circles this edition',{count:local.circles.length}),'list-edition',{class:'edition-count',id:'management'})+'<div class="actions">'+button(tr('View this event’s images'),'gallery-inventory')+scanButton()+button(tr('Import favorites'),'import',{icon:'upload'})+button(tr('Add manually'),'circle-new',{icon:'plus'})+importXButton()+'</div><p class="artwork-progress" role="status" data-artwork-progress>'+esc(mediaStatus())+'</p>'+'</section>';
 }
 function circlesView(board) {
   const overview=ui.mode==='prep'?purchaseOverview():'';
@@ -944,7 +965,7 @@ function circleList(board) {
       (ui.mode==='prep'?
       '<div class="plan-bar"><span data-plan-count="'+esc(circle.id)+'">'+tr('Selected')+' × '+planCount(products)+'</span></div>':'')+
       (visible.length?'<div class="sample-products own-gallery">'+visible.map(product=>galleryProduct(circle,product,group)).join('')+'</div>':''):'';
-    return '<div class="circle-entry"><div class="circle-row"><span class="circle-title">'+(cover(circle) || coverPlaceholder(circle.name))+'<button type="button" class="grow circle-open" data-action="circle-open" data-id="'+esc(circle.id)+'"'+dayAttribute(circle.day)+'><b>'+esc(circle.name)+'</b><small>'+esc([artist,circle.x && titleKey(circle.name)!==titleKey('@'+circle.x)?'@'+circle.x:'',itemCount].filter(Boolean).join(' · '))+'</small>'+inlineMediaNote(circle)+'</button></span><span class="cell place">'+esc(circle.booth || tr('Not set'))+'<small>'+esc(circle.hall?zoneLabel(circle.hall):tr('Hall not set'))+'</small></span><span class="cell">'+(shared?pill(tr('Group'),'blue','team'):pill(tr('Local'),'gray','lock'))+'</span><span class="cell circle-status">'+status+'</span><span class="cell row-chevron">'+icon('chevron')+'</span></div>'+plan+'</div>';
+    return '<div class="circle-entry">'+exampleLabel(circle)+'<div class="circle-row"><span class="circle-title">'+(cover(circle) || coverPlaceholder(circle.name))+'<button type="button" class="grow circle-open" data-action="circle-open" data-id="'+esc(circle.id)+'"'+dayAttribute(circle.day)+'><b>'+esc(circle.name)+'</b><small>'+esc([artist,circle.x && titleKey(circle.name)!==titleKey('@'+circle.x)?'@'+circle.x:'',itemCount].filter(Boolean).join(' · '))+'</small>'+inlineMediaNote(circle)+'</button></span><span class="cell place">'+esc(circle.booth || tr('Not set'))+'<small>'+esc(circle.hall?zoneLabel(circle.hall):tr('Hall not set'))+'</small></span><span class="cell">'+(shared?pill(tr('Group'),'blue','team'):pill(tr('Local'),'gray','lock'))+'</span><span class="cell circle-status">'+status+'</span><span class="cell row-chevron">'+icon('chevron')+'</span></div>'+plan+'</div>';
   }).join('');
   const empty=ui.q || ui.visibility!=='all' || ui.stock!=='all' || ui.priority!=='all'?tr('No circles match these filters.'):tr(ui.allCircles?'No circles saved for this edition yet.':'No circles for this day yet.');
   const outside=accountQuery && !ui.allCircles && local.circles.some(c=>c.day!==ui.day && handle(c.x).includes(accountQuery));
@@ -1232,6 +1253,7 @@ function dayWorkspace(content) {
     '<div id="active-day-content" role="region" aria-labelledby="day-tag-'+ui.day+'"><div class="day-context"><p>'+tr(ui.tab==='circles' && ui.allCircles?'The circle list covers every day of this event. Other sections show the selected day.':'This frame shows the selected day’s plans.')+'</p>'+
     '<div class="date-ticket">'+mini(tr('Entry ticket')+' · '+ticketLabel(local.tickets?.[ui.day]),'profile','tickets')+'</div></div>'+content+'</div></fieldset>';
 }
+// @standard
 const authReturn=()=>editionPath(EVENT)+(showArchive?'&archive=1':'')+(location.hash.match(/^#(?:invite=[a-f0-9]{64}|team|(?:support|task|stock|meeting)=[123])$/)?.[0] || '');
 const signInPath=(returnTo=authReturn())=>'/signin-with-chatgpt?return_to='+encodeURIComponent(returnTo);
 let attemptedAppLogin=false;
@@ -1267,14 +1289,16 @@ function openAppLogin(event) {
 window.addEventListener('focus',()=>{
   if (attemptedAppLogin && !viewer) void loadCapabilities();
 });
+// @endstandard
 function editionBar() {
   return ('<div class="edition-bar"><div class="edition-selectors"><label>'+tr('Comiket edition')+'<select id="event-selection">')+
     Object.entries(editions).map(([key,value])=>option(key,key+' '+tr(value.season),EVENT)).join('')+'</select></label><label>'+tr('Language')+'<select id="ui-language">'+
     languages.map(([code,name])=>option(code,name,locale)).join('')+'</select></label></div>'+
     (viewer?'<div class="actions">'+(c108Samples.length?'<a class="btn" href="'+editionPath('C108')+(showArchive?'':'&amp;archive=1')+'">'+
       tr(showArchive?'Back to circle list':'View C108 covers and crops')+' '+icon('chevron')+'</a>':'')+
-      (keySetupEnabled() || localDemo?button(tr('API settings'),'provider-settings'):'')+button(tr('ZIP backup'),'backup-open',{icon:'clip'})+(viewer.managesBeta?button(tr('Beta invitations'),'email-invites',{icon:'team'}):'')+(viewer.local || localDemo?'':button(tr('Sign out'),'gallery-sign-out',{class:'link'}))+'</div>':'')+'</div>';
+      settingsLink()+button(tr('ZIP backup'),'backup-open',{icon:'clip'})+(viewer.managesBeta?button(tr('Beta invitations'),'email-invites',{icon:'team'}):'')+(viewer.local || localDemo?'':button(tr('Sign out'),'gallery-sign-out',{class:'link'}))+'</div>':'')+'</div>';
 }
+// @standard
 function providerSettings() {
   const title=tr('API settings');
   const guide='<ol><li><a href="https://console.x.com/" target="_blank" rel="noreferrer">X Developer Console ↗</a><p>'+esc(tr('Select or create an app, open Keys and tokens, and generate its app-only Bearer Token. Paste it in the X field. Searches require endpoint access and available credits.'))+'</p></li>'+
@@ -1312,6 +1336,7 @@ function finishKeySetup() {
   render();
   scheduleArtwork();
 }
+// @endstandard
 function showChangelog() {
   const dates=new Intl.DateTimeFormat(languageTag,{year:'numeric',month:'short',day:'numeric',timeZone:'UTC'});
   const entries=releases.map(({version,date,notes})=>
@@ -1332,6 +1357,7 @@ function emailSignInForm() {
     form('email-request',input(tr('Invited email address'),'email','','type="email" required maxlength="254" autocomplete="email"'),tr('Send verification code')))+
     '</div>';
 }
+// @standard locked
 function renderLocked() {
   root.dataset.view='locked';
   root.innerHTML='<header class="top"><div class="top-inner">'+brandWithRelease()+'</div></header><main class="page">'+
@@ -1341,6 +1367,7 @@ function renderLocked() {
       '<a class="btn" href="'+editionMap(EVENT)+'" target="_blank" rel="noopener noreferrer">'+tr('View the official venue map')+'</a></div>'+
       (attemptedAppLogin?'<p><a class="btn" href="'+esc(signInPath())+'" target="_top">'+tr('Still signed out? Continue in this window')+'</a></p>':''))+'</div></section></main>';
 }
+// @endstandard
 let artworkRedrawPending=false;
 function render() {
   artworkRedrawPending=false;
@@ -1725,8 +1752,10 @@ function mediaStatus() {
   if (artworkBatch) return tr('Checked {done}/{total} circles',{done:artworkBatch.rows.length,total:artworkBatch.total});
   if (local.mediaRetryAt>Date.now() && artworkConnectionPause()) return tr(artworkConnectionNotice);
   if (local.mediaRetryAt>Date.now() && hasCreditPause(local)) return tr('X previously reported insufficient credits. Retry using the bulk cover and menu search.');
+// @standard media
   if (local.mediaRetryAt>Date.now()) return [String(local.mediaError || '').replace(/GPT/gi,'OpenAI'),resetTimeText(local.mediaRetryAt)].filter(Boolean).join(' · ');
   return tr(autoMediaNote)+(local.artworkEstimatedUsd?' · '+tr('Estimated analysis cost for this event’s artwork: US$')+local.artworkEstimatedUsd.toFixed(4):'');
+// @endstandard
 }
 function scheduleArtwork() {
   clearTimeout(artworkTimer);
@@ -1868,12 +1897,14 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
           if (!navigator.onLine) throw artworkConnectionError();
         }
       }
+// @standard
       const cost=Number(result.usage?.estimatedUsd) || 0;
       run.cost+=cost;
       if (cost && viewer?.id===profile && local===scope) {
         local.artworkEstimatedUsd=(Number(local.artworkEstimatedUsd) || 0)+cost;
         persist();
       }
+// @endstandard
       replies.set(key,result);
     }
     return replies.get(key);
@@ -2026,7 +2057,9 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
     if (currentModal.batch===run && dialog.open) {
       run.current=run.rows.length<run.total?tr('Stopped. Images already saved remain available.'):tr('Finished checking');
       batchStatus(run);
+// @standard
       if (run.cost) dialog.querySelector('[data-batch-status]').textContent+=' · '+tr('Estimated analysis cost: US$')+run.cost.toFixed(4);
+// @endstandard
       dialog.querySelector('[data-action="batch-stop"]')?.remove();
       if (refresh) {
         // Show the actual items first. The inventory only contains full sheets and covers.
@@ -2071,7 +2104,7 @@ function menuReference(circle) {
 const analysisMessages=new Map([
   ['daily','Daily item analysis limit reached.'],
   ['timeout','Item analysis timed out. Try again.'],
-  ['config','An OpenAI API key has not been configured.'],
+  ['config',providerConfigError],
   ['billing','Analysis unavailable. Check the API balance and limits.'],
   ['busy','The analysis service is busy. Try again later.'],
   ['rejected','The service rejected the analysis request.'],
@@ -2184,7 +2217,7 @@ function circleMediaForm(circle,onlinePreview=false) {
     (circle.analysisPending?'<p class="form-note" role="status">'+esc(analysisStatus(circle))+'</p>':'')+
     (!localDemo && viewer.paid!==false && handle(circle.x) && postUrl(circle.menuSource) && needsCrops(circle)?
       button(tr('Retry item analysis'),'retry-menu',{id:circle.id})+
-      '<p class="form-note">'+esc(tr('Uses the saved public X post. May use X and OpenAI credits. Keep this window open.'))+'</p>':'')+
+      '<p class="form-note">'+esc(tr(providerCopy.savedPost))+'</p>':'')+
     (pending?button(tr('Retry image downloads'),'media-retry',{id:circle.id}):'')+
     (pendingPhoto(circle) && !onlinePreview?button(tr('View identified images online'),'media-online',{id:circle.id}):'')+onlineImages+sources+
     recropOptions(circle)+form('circle-media','<div class="artwork-editor">'+cover(circle,true)+'<div class="grow">'+imageFile(tr('Circle cover · On this device'),'cover')+officialCatalogLink(circle)+'</div></div>'+
@@ -2198,7 +2231,7 @@ function xDiscoveryForm(circle,account='') {
   modal(tr(circle?'Find the menu on X':'Add from X'),form('x-discover',
     '<p class="form-note">'+esc(EVENT+' · '+hint)+'</p>'+
     (circle && search?select(tr('Look for'),'asset',option('menu',tr(fullMenuLabel),'menu')+option('cover',tr('Circle cover'),'menu')):'')+
-    (search?'<p class="form-note">'+tr('The site queries X using this event and public account or post. OpenAI processes the artist’s public content when menu analysis is needed. Group members cannot see your search. Your private favorites and purchases stay on this device.')+'</p>':'')+
+    (search?'<p class="form-note">'+tr(providerCopy.query)+'</p>':'')+
     input(tr('Circle\'s X account'),'account',circle?.x||account?'@'+(circle?.x || account):'','maxlength="110" autocomplete="off" autocapitalize="none" spellcheck="false" '+(circle?.x?'readonly':'placeholder="@artist"'))+
     (search || localDemo?input(tr('X post link (optional)'),'source','','type="url" maxlength="240" placeholder="https://x.com/…/status/…"'):''),tr(circle?'Find on X':'Add from X')),{cid:circle?.id});
 }
@@ -2357,11 +2390,13 @@ async function downloadMissingArtwork(circle,items,localOnly=false) {
   }
   return results.some(r=>r.status==='rejected');
 }
+// @standard analysis
 function analysisNote(result) {
   if (result.cached) return '<p class="form-note">'+tr('Used the cached public listing. No new analysis was needed.')+'</p>';
   const usage=result.usage;
   return usage ? '<p class="form-note">'+tr('Estimated analysis cost: US$')+Number(usage.estimatedUsd).toFixed(4)+' '+tr('· Input')+' '+usage.inputTokens+' '+tr('/ output')+' '+usage.outputTokens+' tokens</p>' : '';
 }
+// @endstandard
 const locationChoices = selected => option('',tr('Select a meeting point'),selected)+SUPPORT_ZONES.map(([key,label])=>option(key,tr(label),selected)).join('');
 const sourceLabels = {map:tr('Map report'),gps:tr('Estimate with GPS'),completed:tr('Recent shared stop completion'),route:tr('Estimated from shared route')};
 function memberClue(candidate) {
@@ -2650,7 +2685,7 @@ function xForm(c) {
     (localDemo?'':input(tr('X post URL'),'source','','placeholder="https://x.com/…/status/…" maxlength="240"'))+
     textArea(tr('Post text or item description'),'description','','placeholder="新刊セット 3,500円" maxlength="5000"')+
     (online?select(tr('Import method'),'method',option('ai',tr('Reuse a public result or analyze the menu'),'ai')+(c.x&&providerAvailable('x')&&EVENT!=='C108'?option('account',tr('Find @')+c.x+(' '+tr('\'s recent お品書き'))): '')+option('local',tr('Import one item per line on this device'))):'')+
-    '<p class="form-note">'+(!c.shared?tr('The name, link, and description of a private circle stay on this device.'):!token?tr('Join a group and share the circle to use X and AI imports.'):viewer.paid===false?tr('Live X and AI access is not enabled for this beta account.'):!providerAvailable('ai')?tr('Ask the administrator to set up the OpenAI API for online analysis.'):!providerAvailable('x')?tr('Reading a post and its images from a link requires the X API. You can also paste the text.'):'')+'</p>', tr('Preview items'))+
+    '<p class="form-note">'+(!c.shared?tr('The name, link, and description of a private circle stay on this device.'):!token?tr('Join a group and share the circle to use X and AI imports.'):viewer.paid===false?tr('Live X and AI access is not enabled for this beta account.'):!providerAvailable('ai')?tr(providerCopy.setup):!providerAvailable('x')?tr('Reading a post and its images from a link requires the X API. You can also paste the text.'):'')+'</p>', tr('Preview items'))+
     '<div class="dialog-actions">'+button(tr('Back to circle'),'circle-open',{id:c.id})+'</div>',{cid:c.id});
 }
 function monitorForm() {
@@ -2855,11 +2890,13 @@ async function act(action,target,day=ui.day) {
   if (action==='changelog') return showChangelog();
   if (action==='close') return dialog.close();
   if (!viewer) return;
+// @standard actions
   if (action==='provider-settings') return providerSettings();
   if (keySetupEnabled() && ['provider-lock','provider-forget'].includes(action)) {
     if (action==='provider-forget') forgetKeys(); else lockKeys();
     return finishKeySetup();
   }
+// @endstandard
   if (localDemo && demoOnlineActions.has(action)) return flash(tr(demoApiHelp));
   if (action==='demo-circles' && localDemo) {
     if (local.demoGroup) return;
@@ -3108,10 +3145,10 @@ async function act(action,target,day=ui.day) {
     if (result && maxRecorded(result.line)>0) transferForm(result.line,result.p,result.c,result.board);
   } else if (action==='monitor') monitorForm();
   else if (action==='toggle-monitor') {
-    if (!ui.monitor && (!providerAvailable('x') || !providerAvailable('ai') || !token)) { flash(tr(!token?'Join a group first.':viewer.paid===false?'Live X and AI access is not enabled for this beta account.':'Join a group and configure the X and OpenAI APIs first.')); return; }
+    if (!ui.monitor && (!providerAvailable('x') || !providerAvailable('ai') || !token)) { flash(tr(!token?'Join a group first.':viewer.paid===false?'Live X and AI access is not enabled for this beta account.':providerCopy.monitor)); return; }
     ui.monitor=!ui.monitor; persist(); render(); monitorForm(); runWatch();
   } else if (action==='poll-now') {
-    if (!token || !providerAvailable('ai') || !providerAvailable('x')) { flash(tr(!token?'Join a group first.':viewer.paid===false?'Live X and AI access is not enabled for this beta account.':'Join a group and configure the X and OpenAI APIs first.')); return; }
+    if (!token || !providerAvailable('ai') || !providerAvailable('x')) { flash(tr(!token?'Join a group first.':viewer.paid===false?'Live X and AI access is not enabled for this beta account.':providerCopy.monitor)); return; }
     flash(tr('Checking X…')); await runWatch(true);
   } else if (action==='allow-notification') {
     if (!('Notification' in window) || !navigator.serviceWorker) { flash(tr('Device notifications are unavailable in this browser.')); return; }
@@ -3225,7 +3262,9 @@ root.addEventListener('click',event=>{
     void reopenApp();
     return;
   }
+// @standard
   if (event.target.closest('#chatgpt-sign-in')) openAppLogin(event);
+// @endstandard
   if (event.target.closest('#email-change')) {
     emailForCode='';
     render();
@@ -3295,6 +3334,7 @@ dialog.addEventListener('submit',async event=>{
   const context=currentModal;
   busy(formNode,true);
   try {
+// @standard submit
     if (type==='provider-save' || type==='provider-unlock') {
       if (!keySetupEnabled()) return;
       const passphrase=String(fields.get('passphrase') || '');
@@ -3303,7 +3343,9 @@ dialog.addEventListener('submit',async event=>{
         ? await saveKeys(field('x'),field('ai'),passphrase,fields.has('remember'),active)
         : await unlockKeys(passphrase,active);
       if (applied) { finishKeySetup(); flash(tr('Keys ready for this page.')); }
-    } else if (type==='backup-file') {
+    }
+// @endstandard
+    else if (type==='backup-file') {
       const backup=await importBackup(fields.get('archive'));
       if (currentModal===context && viewer) previewBackup(backup);
     } else if (type==='backup-restore') await restorePersonalBackup(context.backup);
@@ -3339,7 +3381,7 @@ dialog.addEventListener('submit',async event=>{
     } else if (type==='circle') {
       const previous=local.circles.find(c=>c.id===context.cid);
       const c=previous || {id:id(),products:[],memo:'',catalog:''};
-      const x=circleAccount(field('x'));
+      const x=editedHandle(previous,field('x'));
       if (field('x')&&!x) throw Error(tr('Enter a valid X handle or profile URL.'));
       const booth=boothName(field('booth'));
       if (field('booth')&&!booth) throw Error(tr('Enter a booth number such as ア-14a or け07b.'));
@@ -3476,7 +3518,7 @@ dialog.addEventListener('submit',async event=>{
       await saveArtworkBatch(files);
       if (coverFile) { delete circle.bookCover; delete circle.placementImage; }
       if (menuFile) {
-        delete circle.menuSource; delete circle.menuArt;
+        delete circle.menuSource; delete circle.menuArt; delete circle.localMenuCount;
         delete circle.analysisPending; delete circle.analysisIssue; delete circle.analysisRetryAt;
       }
       if (currentModal===context) finish(tr('Saved on this device.'));
@@ -3674,7 +3716,9 @@ dialog.addEventListener('close',()=>{
 coverPreview.addEventListener('close',redrawSavedArtwork);
 root.addEventListener('focusout',()=>{ if (artworkRedrawPending) setTimeout(redrawSavedArtwork,0); });
 function clearViewer() {
+// @standard
   lockKeys();
+// @endstandard
   if (artworkBatch) artworkBatch.stopped=true;
   viewer=null;
   token=''; memberId=''; snapshot=null;
@@ -3715,7 +3759,9 @@ async function signOutGallery() {
   forgetGallerySession();
   changeGallerySession(null);
   clearViewer();
+// @standard
   location.assign('/signout-with-chatgpt?return_to='+encodeURIComponent(editionPath(EVENT)));
+// @endstandard
 }
 function offlineViewer() {
   try {
@@ -3782,7 +3828,9 @@ function loadCapabilities() {
   if (localDemo) {
     can = {x:false, ai:false, sync:false, emailLogin:false};
     viewerLoading = false;
+// @standard start
     openViewer({id:'pages-demo:'+appBase, paid:false});
+// @endstandard
     return Promise.resolve();
   }
   if (signedOutHere || viewerRequest) return viewerRequest;
@@ -3868,7 +3916,9 @@ window.addEventListener('online',()=>{
 });
 window.addEventListener('offline',()=>render());
 window.addEventListener('pagehide',()=>{
+// @standard
   lockKeys();
+// @endstandard
   if (currentModal.providerSettings && dialog.open) { dialog.replaceChildren(); dialog.close(); }
 });
 window.addEventListener('storage',event=>{
@@ -3876,9 +3926,11 @@ window.addEventListener('storage',event=>{
     const updated=JSON.parse(event.newValue);
     if (updated.local && !hasDemoData(updated.local)) { location.reload(); return; }
   }
+// @standard
   if (keySetupEnabled() && (event.key===vaultName || event.key===null)) {
     lockKeys(); void loadCapabilities(); return;
   }
+// @endstandard
   if (!localDemo && event.key===gallerySessionChange) {
     const active=read(gallerySessionChange);
     if (!viewer || active?.account===viewer.id) return;
