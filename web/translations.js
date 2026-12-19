@@ -1,5 +1,12 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Swipe left on a circle to refresh its details, booth, menu and items from X.": ["サークルの行を左にスワイプすると、Xからサークル情報・スペース・お品書き・商品を更新できます。","左滑社团条目，可从 X 更新社团资料、摊位、品书和商品。","左滑社團條目，可從 X 更新社團資料、攤位、品書和商品。","Swipe left on a circle to refresh its details, booth, menu and items from X.","서클 행을 왼쪽으로 밀어 X에서 서클 정보, 부스, 품목표와 상품을 업데이트하세요."],
+  "Update": ["更新","更新","更新","Update","업데이트"],
+  "Let go to update": ["離して更新","松手更新","放開更新","Release","놓아서 갱신"],
+  "Update circle from X": ["Xからサークル情報を更新","从 X 更新社团信息","從 X 更新社團資訊","Update circle from X","X에서 서클 정보 업데이트"],
+  "Live X updates are unavailable here.": ["ここではXからの更新は利用できません。","当前版本或账号不支持从 X 在线更新。","目前版本或帳號不支援從 X 線上更新。","Live X updates are unavailable here.","여기서는 X 실시간 업데이트를 사용할 수 없습니다."],
+  "Use this value": ["この内容に変更","采用此项","採用此項","Use this value","이 값 사용"],
+  "Check the booth before updating the menu.": ["配置情報が異なります。お品書きの更新前にスペースを確認してください。","摊位信息有冲突，请核对后再更新品书。","攤位資訊有衝突，請核對後再更新品書。","Check the booth before updating the menu.","부스 정보가 다릅니다. 품목표를 업데이트하기 전에 확인하세요."],
   "X imports now recognize quoted circle names after booth numbers.": ["Xの告知でスペース番号の直後にある「サークル名」も読み取れるようになりました。","从 X 导入时，也能识别摊位号后用日文引号标出的社团名。","從 X 匯入時，也能識別攤位號後用日文引號標出的社團名。","X imports now recognize quoted circle names after booth numbers.","X에서 가져올 때 부스 번호 뒤에 따옴표로 표시된 서클 이름도 인식합니다."],
   "Set your starting hall next to each day’s ticket instead of on the map.": ["出発地の設定を地図から各日の入場券の横に移しました。","「我的起点」已从地图移至每天的入场票旁。","「我的起點」已從地圖移至每天的入場票旁。","Set your starting hall next to each day’s ticket instead of on the map.","출발 위치 설정을 지도에서 날짜별 입장권 옆으로 옮겼습니다."],
   "Routes now use the white cross-aisles between booths to avoid detours.": ["島の間の白い横通路も使い、遠回りを減らしました。", "路线可穿过摊位间的白色横向通道，减少绕行。", "路線可穿過攤位間的白色橫向通道，減少繞行。", "Routes now use the white cross-aisles between booths to avoid detours.", "부스 사이의 흰색 가로 통로를 이용해 우회 경로를 줄였습니다."],

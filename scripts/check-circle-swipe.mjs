@@ -1,0 +1,102 @@
+// Exercise a real left drag and native Chromium touch with synthetic data only.
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const {chromium,webkit,devices}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const origin=process.env.COMIKE_TEST_ORIGIN || 'http://127.0.0.1:'+(process.env.COMIKE_PORT || 4173);
+const image=await readFile(new URL('../web/hinata-64.png',import.meta.url));
+for (const engine of [webkit,chromium]) {
+  const browser=await engine.launch();
+  try {
+    const page=await browser.newPage({...devices['iPhone 13'],serviceWorkers:'block'});
+    page.setDefaultTimeout(7000);
+    const errors=[],queries=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.addInitScript(()=>{
+      Object.defineProperty(navigator,'standalone',{value:true});
+      const circles=Array.from({length:8},(_,i)=>({id:'c'+i,name:i?'Fixture '+i:'@mock_swipe',x:i?'fixture_'+i:'mock_swipe',
+        day:2,hall:'',booth:'',memo:'local only',mediaNextAt:Date.now()+86400000,
+        products:i?[]:[{id:'old',name:'既刊',kind:'single',qty:2,memo:'private',bought:0},{id:'changed',name:'見本集',price:700,kind:'single',qty:1,bought:0}]}));
+      const local={name:'QA',circles,activeDays:[1,2,3],notices:[],checks:{},claims:{},tickets:{},starts:{},completed:[],currentSpot:{},visited:{},shortfalls:[]};
+      localStorage.setItem('comike-together-v1',JSON.stringify({local,token:''}));
+    });
+    await page.route('https://pbs.twimg.com/**',r=>r.fulfill({body:image,contentType:'image/png'}));
+    await page.route('**/api/**',r=>{
+      const path=new URL(r.request().url()).pathname;
+      if (path==='/api/capabilities') return r.fulfill({json:{viewer:{id:'local',local:true,paid:true},x:true,ai:true}});
+      if (path!=='/api/personal/artwork') {errors.push(path);return r.abort();}
+      const query=r.request().postDataJSON();
+      queries.push(query);
+      const source='https://x.com/i/web/status/1234567890',url='https://pbs.twimg.com/media/sample.png';
+      return r.fulfill({json:{account:query.account,artist:'青いペン',circleName:'架空文庫',placement:{day:2,hall:'东1',booth:'ア-01a'},
+        placementSource:source,menuArt:{url},source,menuDay:2,cover:{url},coverSource:source,
+        items:[{name:'既刊',kind:'single',price:500},{name:'新刊',kind:'single',price:700},{name:'見本集',kind:'single',price:900}]}});
+    });
+    await page.goto(origin+'/?event=C109&lang=zh');
+    const row=page.locator('#rows .circle-row').first(),dialog=page.locator('#dialog[open]');
+    await row.evaluate(el=>el.scrollIntoView({block:'center'}));
+    const {x,y,width,height}=await row.boundingBox();
+    const a=x+width-32,b=y+height/2;
+    const mouse=page.mouse;
+    const begin=async()=>{await mouse.move(a,b);await mouse.down();};
+    await begin();
+    await mouse.move(a-42,b,{steps:5});
+    const button=page.locator('#rows .circle-refresh').first();
+    assert.equal(await button.locator('span:visible').innerText(),'更新');
+    const small=await button.locator('svg').evaluate(el=>getComputedStyle(el).transform);
+    await mouse.move(a-120,b,{steps:6});
+    assert.equal(await button.locator('span:visible').innerText(),'松手更新');
+    assert.notEqual(await button.locator('svg').evaluate(el=>getComputedStyle(el).transform),small);
+    assert.equal(queries.length,0);
+    await mouse.move(a-15,b,{steps:5});
+    await mouse.up();
+    assert.equal(await dialog.count(),0);
+    assert.equal(queries.length,0);
+    if (engine===chromium) {
+      const session=await page.context().newCDPSession(page);
+      const touch=(type,x,y)=>session.send('Input.dispatchTouchEvent',{type,touchPoints:x?[{x,y}]:[]});
+      await touch('touchStart',a,b);
+      await touch('touchMove',a-110,b+1);
+      await touch('touchCancel');
+      assert.equal(queries.length,0);
+      await touch('touchStart',a,b);
+      for (let dx=10;dx<=120;dx+=10) await touch('touchMove',a-dx,b);
+      await touch('touchEnd');
+    } else {
+      await begin();await mouse.move(a-120,b,{steps:10});await mouse.up();
+    }
+    await dialog.locator('.batch-results p').first().waitFor();
+    assert.deepEqual(queries,[{event:'C109',account:'mock_swipe',cover:true,menu:true,refreshCircle:true,profile:true,refresh:true}]);
+    const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('comike-together-v1')).local.circles);
+    const [c,other]=await saved();
+    assert.deepEqual([c.name,c.artist,c.hall,c.booth,c.memo],['架空文庫','青いペン','东1','ア-01a','local only']);
+    assert.deepEqual(c.products.map(p=>[p.name,p.price,p.qty]),[['既刊',500,2],['見本集',700,1],['新刊',700,0]]);
+    assert.equal(c.products[0].memo,'private');
+    assert.ok(c.personalCover.url && c.menuArt.url);
+    assert.equal(other.name,'Fixture 1');
+    await dialog.locator('[data-action=use-circle-update]').tap();
+    assert.equal((await saved())[0].products[1].price,900);
+    await dialog.locator('[data-action=close]').tap();
+    await row.locator('.circle-open').tap();
+    assert.equal(await dialog.locator('[name=name]').first().inputValue(),'架空文庫');
+    await dialog.locator('[data-action=close]').tap();
+    const next=page.locator('#rows .circle-row').nth(1);
+    await next.evaluate(el=>el.scrollIntoView({block:'center'}));
+    const box=await next.boundingBox();
+    await mouse.move(a,box.y+20);await mouse.down();await mouse.move(a-124,box.y+20,{steps:8});await mouse.up();
+    const apply=dialog.locator('[data-action=use-circle-update]');
+    await apply.waitFor();
+    assert.equal((await saved())[1].name,'Fixture 1');
+    await apply.tap();
+    assert.equal((await saved())[1].name,'架空文庫');
+    assert.equal(queries.length,2);
+    await dialog.locator('[data-action=close]').tap();
+    const third=page.locator('#rows .circle-row').nth(2);
+    await third.evaluate(el=>el.scrollIntoView({block:'center'}));
+    const thirdBox=await third.boundingBox();
+    await mouse.move(a,thirdBox.y+25);await mouse.down();await mouse.move(a-20,thirdBox.y+120,{steps:10});await mouse.up();
+    assert.equal(queries.length,2);
+    assert.equal(await dialog.count(),0);
+    assert.deepEqual(errors,[]);
+    console.log(engine.name()+': swipe, cancel, update, tap, preserve quantities and review name passed');
+  } finally { await browser.close(); }
+}

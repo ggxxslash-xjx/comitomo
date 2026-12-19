@@ -981,6 +981,7 @@ async function editionArtwork(db,env,input) {
   if (!account && (!name || /["\\\r\n]/.test(name))) return {unresolved:true};
   const wantCover=input.cover===true, wantMenu=input.menu===true, refresh=input.refresh===true;
   const exact=input.retryMenu===true;
+  const refreshCircle=refresh && wantMenu && !exact && input.refreshCircle===true;
   // Recheck the saved public post only. Never silently substitute a search hit.
   if (exact && (!account || !wantMenu || wantCover || !refresh || !url(input.source))) throw bad('Invalid post URL.');
   if (exact && !env.OPENAI_API_KEY) return {account,analysisPending:true,analysisIssue:'config'};
@@ -1021,10 +1022,12 @@ async function editionArtwork(db,env,input) {
       const caption=post.text.normalize('NFKC');
       if (/お手伝い|ゲスト|委託先|売り子|ご紹介|落選|欠席|参加を見送/.test(caption)) continue;
       const participating=/参加します|参加いたします|出展します|配置され(?:ました|ています)|スペースを(?:いただ|頂)きました|当選しました/.test(caption);
-      if (!participating && !(byArtist && artworkMenu(post) && post.images.length)) continue;
+      const menuName=refreshCircle && artworkMenu(post) && announcedCircleName(post.text,announcedPlacement(event+' '+caption,event));
+      if (!participating && !menuName && !(byArtist && artworkMenu(post) && post.images.length)) continue;
       const names=[...caption.matchAll(/サークル(?:名)?\s*[:：]?\s*(?:「([^」]+)」|『([^』]+)』)/g)].map(m=>m[1] || m[2]);
       const plain=caption.match(/サークル名\s*:\s*([^、。\n]+)/)?.[1]?.trim();
       if (plain && !names.length) names.push(plain);
+      if (menuName) names.push(menuName);
       const ownName=xDisplayName(post.authorName,event).artist;
       // A mention of the artist, or a circle of the same name, is not authorship.
       if (key(ownName)!==key(name) && (byArtist || !names.some(n=>key(n)===key(name)))) continue;
@@ -1064,7 +1067,7 @@ async function editionArtwork(db,env,input) {
   const hasCover=posts=>posts.some(p=>p.images?.length && (isCut(p) || isPlacement(p) || isBookCover(p)));
   const hasMenu=posts=>posts.some(p=>p.images?.length && artworkMenu(p));
   let posts=prior;
-  if ((needCover && !hasCover(prior)) || (wantMenu && !hasMenu(prior))) {
+  if (refreshCircle || (needCover && !hasCover(prior)) || (wantMenu && !hasMenu(prior))) {
     try {
       const queryTerms=[...eventTerms,...(wantMenu?['お品書き','おしながき','頒布物一覧']:[]),...(needCover?['サークルカット','サクカ','表紙']:[])];
       const fetched=await search('from:'+account+' ('+queryTerms.join(' OR ')+')');
@@ -1087,25 +1090,44 @@ async function editionArtwork(db,env,input) {
       if (isBookCover(post)) result.bookCover=true;
     }
   }
-  const announcements=posts.filter(p=>placementWords.test(p.text.normalize('NFKC')) &&
-    !/落選|欠席|ゲスト|委託|お手伝い/.test(p.text));
+  // A single-circle refresh can use ordinary booth and menu captions too.
+  // Only use this account's posts already verified for the selected edition.
+  const announcements=posts.filter(p=>(refreshCircle || placementWords.test(p.text.normalize('NFKC'))) &&
+    !/落選|欠席|ゲスト|委託|お手伝い/.test(p.text) && !otherParticipation.test(p.text));
   const confirmed=announcements.map(p=>({post:p,place:announcedPlacement(event+' '+p.text,event)}))
     .filter(entry=>entry.place.day && entry.place.hall && entry.place.booth);
-  if (confirmed.length && confirmed.every(({place})=>place.day===confirmed[0].place.day && place.booth===confirmed[0].place.booth && place.hall===confirmed[0].place.hall)) {
+  confirmed.sort((a,b)=>b.place.hall.length-a.place.hall.length);
+  if (confirmed.length && confirmed.every(({place})=>compatiblePlacement(place,confirmed[0].place))) {
     const {post,place}=confirmed[0];
     result.placement=place;
     result.placementSource=sourceKey(post.id);
     result.circleName=uniqueCircleName(confirmed);
     result.artist=xDisplayName(post.authorName,event).artist;
   }
-  if (!exact && input.profile && !liveDisplay && (!result.searchError || profileAfterSearchError)) {
-    try { liveDisplay=await accountDisplayName(env,account); }
+  const needPin=refreshCircle && !confirmed.length && !xDisplayName(liveDisplay,event).placement?.booth;
+  if (!exact && input.profile && (!liveDisplay || needPin) && (!result.searchError || profileAfterSearchError)) {
+    try {
+      if (needPin) {
+        const {start,end}=artworkWindow(event);
+        const profile=await boothProfile(env,account,start,Math.min(end,now()+1));
+        liveDisplay=profile.display || liveDisplay;
+        if (profile.post) {
+          const pin=matchBoothPosts([profile.post],account,event,start,end,true);
+          if (pin.status==='found') {
+            result.placement=pin.placement;
+            result.placementSource=pin.source;
+            result.circleName=pin.circleName;
+          } else if (pin.status==='withdrawn') result.placementConflict=true;
+        }
+      } else liveDisplay=await accountDisplayName(env,account);
+    }
     catch (error) {
       result.searchError=error.message; result.providerIssue=error.providerIssue; result.retryAt=error.retryAt;
     }
   }
+  if (refreshCircle && (confirmed.length && !result.placement || posts.some(p=>withdrawn.test(p.text)))) result.placementConflict=true;
   if (liveDisplay) {
-    const blocked=posts.some(p=>/今回は欠席|欠席(?:します|いたします)|参加を見送/.test(p.text)) || confirmed.length && !result.placement;
+    const blocked=result.placementConflict || posts.some(p=>/今回は欠席|欠席(?:します|いたします)|参加を見送/.test(p.text)) || confirmed.length && !result.placement;
     const profile=withDisplayPlacement({status:blocked?'ambiguous':'missing',placement:result.placement,source:result.placementSource},liveDisplay,event,account);
     result.artist=profile.artist;
     result.placement=profile.placement;
@@ -1130,9 +1152,14 @@ async function editionArtwork(db,env,input) {
   result.source=sourceKey(menu.id);
   result.artist ||= xDisplayName(menu.authorName,event).artist;
   if (!result.placementConflict && (!confirmed.length || result.placement) && compatiblePlacement(result.placement,menuPlace)) {
-    result.circleName=uniqueCircleName([...confirmed,{post:menu,place:menuPlace}]);
-    if (result.circleName) result.menuPlacement=menuPlace;
+    const name=uniqueCircleName([...confirmed,{post:menu,place:menuPlace}]);
+    if (confirmed.length || !result.circleName) result.circleName=name;
+    else if (name && result.circleName!==name) delete result.circleName;
+    if (refreshCircle || result.circleName) result.menuPlacement=menuPlace;
   } else delete result.circleName;
+  if (refreshCircle && (result.placementConflict || !compatiblePlacement(result.placement,menuPlace))) {
+    return {...result,placementConflict:true};
+  }
   if (refresh && !exact && !input.retryCrops && url(input.knownSource)===result.source) return {...result,unchanged:true};
   const cached=!exact && await readPublicResource(db,publicMenuKey(event,menu.id));
   if (cached?.items?.length && (!input.retryCrops || cached.items.every(p=>p.art?.box))) return {...result,items:cached.items};

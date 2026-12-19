@@ -129,3 +129,47 @@ test('unrelated quotes and other events cannot name a booth',async t=>{
     assert.equal(r.circleName,undefined);
   }
 });
+
+test('single-circle refresh combines current menu and profile, checks the pin only if needed and rejects conflicts',async t=>{
+  t.mock.method(Date,'now',()=>Date.UTC(2026,11,17));
+  const env={COMITOMO_LOCAL_DEVELOPMENT:true,X_BEARER_TOKEN:'fixture',
+    DB:{prepare:()=>({bind:()=>({run:()=>({meta:{changes:1}}),first:()=>null})})}};
+  const path='/api/personal/artwork';
+  const user={id:'11111',username:account,name:'星印'};
+  const menu='C109 お品書き\n3日目 東１ ク-56ab『星の見本』';
+  let texts=[menu,'C108 お品書き 1日目 西2 あ12b','COMITIA 東1 ク-07b'];
+  let pins=0;
+  t.mock.method(globalThis,'fetch',async target=>{
+    const url=new URL(target);
+    if (url.pathname==='/2/tweets/search/all') return Response.json({
+      data:texts.map((text,i)=>({id:String(8765432-i),text,author_id:user.id,attachments:{media_keys:['qa']}})),
+      includes:{users:[user],media:[{media_key:'qa',type:'photo',url:'https://pbs.twimg.com/media/example.png'}]}});
+    assert.equal(url.pathname,'/2/users/by/username/'+account);
+    pins++;
+    return Response.json({data:{...user,pinned_tweet_id:'912345'},includes:{
+      tweets:[{author_id:user.id,id:'912345',text:notice,created_at:'2026-11-06T01:00:00Z'}]}});
+  });
+  const run=async()=>{
+    const response=await api(new Request('https://example.test'+path,{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({event:'C109',account,menu:true,profile:true,refresh:true,refreshCircle:true,
+        knownSource:'https://x.com/i/web/status/8765432'})}),env,path);
+    assert.equal(response.status,200);
+    return response.json();
+  };
+  const current=await run();
+  assert.deepEqual(current.placement,{day:3,hall:'东1',booth:'ク-56ab'});
+  assert.equal(current.circleName,'星の見本');
+  assert.equal(current.artist,'星印');
+  assert.ok(current.unchanged);
+  assert.equal(pins,0);
+  texts=['C109 お品書き'];
+  const pinned=await run();
+  assert.deepEqual(pinned.placement,{day:1,hall:'东3',booth:'ア-63ab'});
+  assert.equal(pinned.circleName,'星の見本');
+  assert.equal(pins,1);
+  texts=[menu,'C109 3日目 東1 ク03a'];
+  const conflict=await run();
+  assert.equal(conflict.placementConflict,true);
+  assert.equal(conflict.items,undefined);
+  assert.equal(pins,1);
+});
