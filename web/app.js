@@ -662,7 +662,7 @@ function updateList(limit,linkToRoute=false) {
 }
 function sides(board) {
   const names = board.people.filter(p=>p.activeDays.includes(ui.day));
-  return ('<aside class="stack"><section class="card side"><div class="side-head"><div><h2>'+tr('Booth and stock updates')+'</h2><p>'+tr('X posts and manual stock updates')+'</p></div>')+pill(localDemo?tr('Manual updates only'):ui.monitor && providerAvailable('x') && providerAvailable('ai') && token?tr('Monitoring'):tr('Waiting to sync'),ui.monitor && providerAvailable('x') && providerAvailable('ai') && token?'green':'gray')+'</div>'+updateList(2)+'<div class="rule"></div>'+button(tr('Manage X sync'),'monitor',{class:'wide',icon:'x'})+('</section><section class="card side"><div class="side-head"><div><h2>'+tr('Members attending this day')+'</h2><p>')+esc(snapshot?.team?.name || tr('On this device'))+'</p></div>'+pill(names.length+(' '+tr('members')),'blue')+'</div>'+names.map((p,i)=>'<div class="member-line">'+avatar(p.name,i)+'<div class="grow"><strong>'+esc(p.name)+'</strong><p>'+esc([p.starts[ui.day]?zoneLabel(p.starts[ui.day]):tr('No starting hall set'),p.tickets?.[ui.day]?ticketLabel(p.tickets[ui.day]):''].filter(Boolean).join(' · '))+'</p></div>'+(p.id===me()?pill(tr('You'),'gray'):'')+'</div>').join('')+'<div class="rule"></div>'+button(tr('Manage group'),'nav',{id:'team',class:'wide',icon:'team'})+'</section></aside>';
+  return ('<aside class="stack"><section class="card side"><div class="side-head"><div><h2>'+tr('Booth and stock updates')+'</h2><p>'+tr('X posts and manual stock updates')+'</p></div>')+pill(localDemo?tr('Manual updates only'):ui.monitor && providerAvailable('x') && providerAvailable('ai') && token?tr('Monitoring'):tr('Waiting to sync'),ui.monitor && providerAvailable('x') && providerAvailable('ai') && token?'green':'gray')+'</div>'+updateList(2)+'<div class="rule"></div>'+button(tr('Manage X sync'),'monitor',{class:'wide',icon:'x'})+('</section><section class="card side"><div class="side-head"><div><h2>'+tr('Members attending this day')+'</h2><p>')+esc(snapshot?.team?.name || tr('On this device'))+'</p></div>'+pill(names.length+(' '+tr('members')),'blue')+'</div>'+names.map((p,i)=>'<div class="member-line">'+avatar(p.name,i)+'<div class="grow"><strong>'+esc(p.name)+'</strong><p>'+esc([p.starts[ui.day]?zoneLabel(p.starts[ui.day]):tr('No starting hall set'),p.tickets?.[ui.day]?ticketLabel(p.tickets[ui.day]):''].filter(Boolean).join(' · '))+'</p></div>'+(p.id===me()?pill(tr('You'),'gray'):'')+'</div>').join('')+'<div class="rule"></div>'+button(tr('Manage group'),'manage-group',{class:'wide',icon:'team'})+'</section></aside>';
 }
 const archiveSample = circle => EVENT==='C108' && c108Samples.find(sample=>sameCircle(circle,sample));
 const circleArtist=circle=>circle?.artist || ((EVENT==='C108' || inheritedEdition(circle)==='C108') && c108Samples.find(sample=>sameCircleIdentity(sample,circle))?.artist) || '';
@@ -1102,13 +1102,14 @@ function shortfallInfo(product,remaining) {
     (!product.buyer && product.stock!=='sold'?pill(tr('Available for follow-up'),'blue'):'')+'</div>';
 }
 function teamManagementView() {
+  if (localDemo) return '<section class="card panel team-management"><h2 tabindex="-1">'+esc(tr('Manage group'))+'</h2><p>'+esc(tr(demoGroupHelp))+'</p></section>';
   const team=snapshot?.team;
   const own=activeMembers().find(p=>p.id===me());
   const membership=can.membership;
   const entry=!token && membership?(membership.event===EVENT?button(tr('Restore my group'),'resume-team',{class:'primary',icon:'team'}):
     '<a class="btn primary" href="'+editionPath(membership.event)+'#team">'+tr('Go to {event} group',{event:membership.event})+'</a>'):'';
-  return '<section class="card team-management"><div class="card-head"><div><h2>'+tr('Manage group')+'</h2><p>'+esc(EVENT+' · '+(team?.name || membership?.name || tr('Create a group to invite friends')))+'</p></div><div class="actions">'+
-    entry+(token && own?.role==='owner'?button(tr('Create invite'),'invite',{class:'primary',icon:'plus'}):!token && !membership?button(tr('Create group'),'create',{class:'primary',icon:'plus'}):'')+
+  return '<section class="card team-management"><div class="card-head"><div><h2 tabindex="-1">'+tr('Manage group')+'</h2><p>'+esc(EVENT+' · '+(team?.name || membership?.name || tr('Create a group to invite friends')))+'</p></div><div class="actions">'+
+    entry+(token && own?.role==='owner'?button(tr('Manage invite code'),'invite',{class:'primary',icon:'plus'}):!token && !membership?button(tr('Create group'),'create',{class:'primary',icon:'plus'}):'')+
     (token?button(tr('Sync'),'sync'):!membership?button(tr('Join group'),'join'):'')+'</div>'+
     (token?'<div class="toolbar">'+button(tr('My attendance'),'profile')+button(own?.role==='owner'?tr('Disband group'):tr('Leave group'),'leave',{class:'danger'})+'</div>':'')+
     '</div></section>';
@@ -1136,7 +1137,7 @@ function teamProductThumb(group,product) {
   return zoomButton(productArtwork(product,localId,true,false),product.name,'team-product-thumb');
 }
 function teamView(board) {
-  if (localDemo && !local.demoGroup) return '<section class="card panel"><h2>'+esc(tr('Manage group'))+'</h2><p>'+esc(tr(demoGroupHelp))+'</p></section>';
+  if (localDemo && !local.demoGroup) return '';
   const shared=board.groups.filter(c=>c.shared).sort((a,b)=>priorityRank(a.priority)-priorityRank(b.priority));
   const catalog=hasPlanningGroup() && shared.length?'<section class="card"><div class="card-head"><div><h2>'+tr('Circles shared with the group')+'</h2><p>'+esc(dateLabel())+'</p></div></div><div class="panel">'+
     shared.map(c=>'<div class="payment team-circle-row">'+teamCover(c)+'<div class="grow"><strong>'+esc(c.name)+'</strong><p>'+esc([c.hall?zoneLabel(c.hall):'',c.booth].filter(Boolean).join(' · '))+'</p></div>'+
@@ -1390,7 +1391,7 @@ function render() {
   const view = {circles:()=>circlesView(board),route:()=>routeView(board),team:()=>teamView(board),ledger:()=>ledgers.day}[ui.tab];
   const label = ui.mode==='prep'?tr('Shopping planner'):tr('Event-day shopping');
   const dayContent=summary(board,books)+'<div class="layout">'+view()+sides(board)+'</div>';
-  const editionTools=ui.tab==='circles'?editionCircleTools():ui.tab==='team' && !localDemo?teamManagementView():'';
+  const editionTools=ui.tab==='circles'?editionCircleTools():ui.tab==='team'?teamManagementView():'';
   const afterDay=ledgers?ledgers.event:ui.tab==='circles'?inheritedView():'';
   const next=document.createElement('template');
   next.innerHTML = heading()+'<main class="page">'+(localDemo?demoNotice():'')+'<section class="hero"><div class="hero-copy"><div class="hero-meta">'+icon('pin')+(tr('Tokyo Big Sight ·')+' ')+edition.range+'</div><h1>'+label+'</h1><p>'+(ui.mode==='prep'?tr('Organize circles, budget, and group purchases.'):tr('See the next stop, shopping list, and stock updates.'))+'</p></div><div class="ticket" aria-hidden="true"><strong>'+EVENT+'</strong><span>COMIC MARKET</span></div></section>'+editionBar()+'<div class="sync-state" role="status">'+icon(token?'wifi':'shield')+'<span>'+esc(connectionStatus())+'</span></div>'+editionTools+dayWorkspace(dayContent)+afterDay+('<footer class="footer"><span>'+tr('コミとも · Unofficial tool')+'</span><nav><a href="')+editionInfo(EVENT)+'" target="_blank" rel="noopener noreferrer">'+EVENT+(' '+tr('Official information')+'</a><a href="https://docs.circle.ms/webcatalog/ctn/reader/012_02.html" target="_blank" rel="noopener noreferrer">'+tr('Web Catalog export')+'</a></nav></footer></main><nav class="mobile-nav" aria-label="'+tr('Main navigation')+'">')+nav()+'</nav>';
@@ -2775,13 +2776,55 @@ function findLine(lineId,day) {
     if (line) return {line,p,c,board};
   }
 }
-function teamInviteModal(code) {
+// Keep the sender's copy separate from both planner backups and shared snapshots.
+// A second device can revoke or replace it, never download the secret.
+const inviteKey=()=>localKey+':owner-invite';
+function rememberInvite(code) {
+  try {
+    if (code) localStorage.setItem(inviteKey(),JSON.stringify({memberId,code}));
+    else localStorage.removeItem(inviteKey());
+    return true;
+  } catch { return false; }
+}
+async function inviteRef(code) {
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code));
+  return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+}
+function teamInviteModal({ref='',legacy=false,code='',stored=true}) {
+  const active=!!ref || legacy;
   const link=location.origin+eventPath+'#invite='+code;
-  modal(tr('Invite a friend'),'<p class="panel-text">'+tr('The invite is valid for seven days and can be used once. Invitees also need site access.')+'</p>'+
-    '<div class="form">'+input(tr('Join code'),'code',code,'readonly id="copy-code"')+
+  const note=code?'Anyone with site access and this code can join or rejoin until the owner replaces or revokes it. Share privately.':
+    ref?'The current code is on the device that created it. You can replace or revoke it here.':
+    legacy?'Older invitations are single-use. Creating a reusable code replaces them.':'No active code. Create one to invite multiple people.';
+  const copy=code?input(tr('Join code'),'code',code,'readonly id="copy-code"')+
     input(tr('Link'),'url',link,'readonly id="copy-link"')+
     '<div class="dialog-actions">'+button(tr('Copy join code'),'copy',{id:'copy-code'})+
-    button(tr('Copy link'),'copy',{class:'primary',id:'copy-link'})+'</div></div>');
+    button(tr('Copy link'),'copy',{class:'primary',id:'copy-link'})+'</div>':'';
+  modal(tr('Manage invite code'),'<div class="form"><p class="panel-text">'+esc(tr(note))+'</p>'+copy+
+    (!stored?'<p role="alert">'+esc(tr('Copy the code now. This browser could not save it.'))+'</p>':'')+
+    '<div class="dialog-actions">'+button(tr(ref?'Replace code':'Create invite'),'invite-issue',{class:active?'':'primary'})+
+    (active?button(tr('Revoke invites'),'invite-revoke',{class:'danger'}):'')+'</div></div>',{invitePanel:true,ref,active});
+}
+let managingInvite=false;
+async function manageInvite(action) {
+  if (managingInvite || localDemo || !token) return;
+  const context=currentModal, session=token;
+  const opening=action==='invite', revoke=action==='invite-revoke';
+  if (!opening && (!context.invitePanel || !dialog.open)) return;
+  if (!opening && context.active && !confirm(tr(revoke?'Revoke all invitations? Existing members will stay.':'Replace all invitations? Old links and codes will stop working.'))) return;
+  managingInvite=true;
+  try {
+    const data=await request('invite',opening?undefined:{action:revoke?'revoke':'issue',ref:context.ref});
+    if (session!==token) return;
+    if (!opening && (revoke?!data.revoked:!data.reusable)) throw Error(tr('Sync failed.'));
+    const stored=opening || rememberInvite(data.invite);
+    const savedCode=read(inviteKey());
+    const code=opening?(savedCode?.memberId===memberId?savedCode.code:''):data.invite;
+    const check=code?await inviteRef(code):'';
+    if (session!==token || currentModal!==context || (!opening && !dialog.open)) return;
+    const ref=opening?data.ref:check;
+    teamInviteModal({ref,legacy:data.legacy,code:ref && check===ref?code:'',stored});
+  } finally { managingInvite=false; }
 }
 const workingForms=new Set();
 let pendingActions=0;
@@ -3008,6 +3051,13 @@ async function act(action,target,day=ui.day) {
       focusRouteDay(day,point);
     }
   }
+  else if (action==='manage-group' || (action==='nav' && target==='team')) {
+    ui.tab='team';
+    render();
+    const panel=root.querySelector('.team-management');
+    panel?.querySelector('h2')?.focus({preventScroll:true});
+    panel?.scrollIntoView({block:'start'});
+  }
   else if (action==='nav') { ui.tab=target; render(); }
   else if (action==='mode') {
     ui.mode=target;
@@ -3164,13 +3214,12 @@ async function act(action,target,day=ui.day) {
     if (!dialog.open) render();
   } else if (action==='resume-team') await resumeTeam();
   else if (action==='create' || action==='join') {
-    if (token || can.membership) { ui.tab='team'; render(); return; }
+    if (token || can.membership) return act('manage-group');
     const hash=location.hash.match(/^#invite=([a-f0-9]{64})$/)?.[1] || '';
     const groupField=action==='create'?input(tr('Group name'),'team','','required maxlength="48"'):input(tr('Invite link or code'),'invite',hash,'required maxlength="240"');
     modal(action==='create'?tr('Create group'):tr('Join group'),form(action,groupField+input(tr('My nickname'),'name',local.name,'required maxlength="32"'),action==='create'?tr('Create'):tr('Join')));
-  } else if (action==='invite') {
-    const {invite}=await request('invite',{});
-    teamInviteModal(invite);
+  } else if (['invite','invite-issue','invite-revoke'].includes(action)) {
+    await manageInvite(action);
   } else if (action==='copy') {
     const field=dialog.querySelector(target==='copy-code'?'#copy-code':'#copy-link');
     try { await navigator.clipboard.writeText(field.value); flash(tr(target==='copy-code'?'Join code copied.':'Invite link copied.')); }
@@ -3188,6 +3237,7 @@ async function act(action,target,day=ui.day) {
     const owner=activeMembers().find(m=>m.id===me())?.role==='owner';
     if (!confirm(owner?tr('Disband this group? All members will lose access to shared data.'):tr('Leave this group?'))) return;
     await request('leave',{});
+    rememberInvite('');
     stopSharingCircles();
     token=''; memberId=''; snapshot=null; writePending=false; pendingSave=null; queuedRevision=null; conflict=false; status=''; ui.monitor=false;
     can.membership=null; local.shortfalls=[];
@@ -3424,6 +3474,7 @@ dialog.addEventListener('submit',async event=>{
   if (!viewer) return;
   const formNode=event.target;
   const type=formNode.dataset.form;
+  if (workingForms.has(formNode)) return;
   const fields=new FormData(formNode);
   const field = name=>String(fields.get(name) || '').trim();
   const value=(name,max=9999999)=>integer(field(name),0,max);
@@ -3790,7 +3841,7 @@ dialog.addEventListener('submit',async event=>{
       }
       let connected;
       try {
-        connected=await connectTeam(type==='create'?'team':'join',type==='create'?{team:field('team'),name:field('name'),event:EVENT}:{invite,name:field('name'),event:EVENT});
+        connected=await connectTeam(type==='create'?'team':'join',type==='create'?{team:field('team'),name:field('name'),event:EVENT,inviteMode:'reusable'}:{invite,name:field('name'),event:EVENT});
       } catch (error) {
         const target=error.data?.event;
         if (type!=='join' || error.code!==409 || target===EVENT || !editionExists(target)) throw error;
@@ -3798,7 +3849,11 @@ dialog.addEventListener('submit',async event=>{
         return;
       }
       finish(type==='create'?tr('Group created.'):tr('Group joined.'));
-      if (connected.invite) teamInviteModal(connected.invite);
+      if (connected.invite && connected.reusable) {
+        const stored=rememberInvite(connected.invite);
+        const ref=await inviteRef(connected.invite);
+        if (token===connected.token && !dialog.open) teamInviteModal({code:connected.invite,ref,stored});
+      }
     }
   } catch(error) { if (dialog.contains(formNode)) formError(formNode,tr(error.message)); }
   finally { busy(formNode,false); }
@@ -3807,7 +3862,7 @@ function redrawSavedArtwork() {
   if (artworkRedrawPending && !dialog.open && !coverPreview.open && !typing()) render();
 }
 dialog.addEventListener('close',()=>{
-  if (!dialog.open) { if (currentModal.providerSettings) dialog.replaceChildren(); currentModal={}; redrawSavedArtwork(); void refreshInheritedBooths(); }
+  if (!dialog.open) { if (currentModal.providerSettings || currentModal.invitePanel) dialog.replaceChildren(); currentModal={}; redrawSavedArtwork(); void refreshInheritedBooths(); }
 });
 coverPreview.addEventListener('close',redrawSavedArtwork);
 root.addEventListener('focusout',()=>{ if (artworkRedrawPending) setTimeout(redrawSavedArtwork,0); });
@@ -4026,7 +4081,16 @@ window.addEventListener('pagehide',()=>{
 // @endstandard
   if (currentModal.providerSettings && dialog.open) { dialog.replaceChildren(); dialog.close(); }
 });
+window.addEventListener('hashchange',()=>{
+  if (!localDemo && viewer && !dialog.open && /^#invite=[a-f0-9]{64}$/.test(location.hash)) {
+    act('join').catch(error=>flash(error.message));
+  }
+});
 window.addEventListener('storage',event=>{
+  if (currentModal.invitePanel && event.key===inviteKey()) {
+    dialog.close();
+    flash(tr('The code changed. Open invite management again.'));
+  }
   if (localDemo && event.key===localKey && hasDemoData(local) && event.newValue) {
     const updated=JSON.parse(event.newValue);
     if (updated.local && !hasDemoData(updated.local)) { location.reload(); return; }

@@ -68,22 +68,45 @@ for(const engine of engines){
     assert.equal(await outsider.locator('#rows,.team-management').count(),0);
     await nav(a,'team');await act(a,'create').click();
     await field(a,'team').fill('C108 replay');await field(a,'name').fill('Aoi');await submit(a,'create');
-    let firstCode;
+    const firstCode=await field(a,'code').inputValue();
+    assert.match(firstCode,/^[a-f0-9]{64}$/);
+    const firstLink=await field(a,'url').inputValue();
+    await close(a);
     for(let i=1;i<pages.length;i++){
-      if(i>1) await act(a,'invite').click();
-      const code=await field(a,'code').inputValue();assert.match(code,/^[a-f0-9]{64}$/);
-      await close(a);
       const p=pages[i];await nav(p,'team');await act(p,'join').click();
       await field(p,'name').fill(names[i]);
-      if(i===1)firstCode=code;
-      if(i===2){
-        await field(p,'invite').fill(firstCode);await submit(p,'join');
-        await form(p,'join').getByText(/used or expired/).waitFor();
-      }
-      await field(p,'invite').fill(code);await submit(p,'join');
+      await field(p,'invite').fill(i===1?firstLink:firstCode);await submit(p,'join');
       await p.locator('.team-management').getByText(/C108 replay/).waitFor();
+      assert.equal(await act(p,'invite').count(),0);
     }
-    log('one owner + four independent members joined via single-use codes');
+    await act(y,'leave').click();await act(y,'join').click();
+    await field(y,'invite').fill(firstCode);await submit(y,'join');
+    await act(y,'leave').waitFor();
+    await a.reload();await nav(a,'team');
+    for(const page of [a,h]){
+      await act(page,'manage-group').click();
+      await page.waitForFunction(()=>{
+        const card=document.querySelector('.team-management');
+        return card && card.contains(document.activeElement) &&
+          card.getBoundingClientRect().top>=document.querySelector('.top').getBoundingClientRect().bottom-1 &&
+          card.getBoundingClientRect().bottom<innerHeight;
+      });
+    }
+    await act(a,'invite').click();
+    assert.equal(await field(a,'code').inputValue(),firstCode);
+    await act(a,'invite-issue').click();
+    await a.waitForFunction(old=>document.querySelector('#copy-code')?.value!==old,firstCode);
+    const secondCode=await field(a,'code').inputValue();
+    await nav(outsiderMember,'team');await act(outsiderMember,'join').click();
+    await field(outsiderMember,'invite').fill(firstCode);await field(outsiderMember,'name').fill('Sora');
+    await submit(outsiderMember,'join');await form(outsiderMember,'join').getByText(/invalid or revoked/).waitFor();
+    await close(outsiderMember);
+    await act(a,'invite-revoke').click();await field(a,'code').waitFor({state:'detached'});
+    await act(outsiderMember,'join').click();await field(outsiderMember,'invite').fill(secondCode);
+    await field(outsiderMember,'name').fill('Sora');await submit(outsiderMember,'join');
+    await form(outsiderMember,'join').getByText(/invalid or revoked/).waitFor();await close(outsiderMember);
+    await act(a,'invite-issue').click();await field(a,'code').waitFor();await close(a);
+    log('reusable invite, rejoin, management focus, replacement and revocation passed');
     await importCircles(a,circles);
     await importCircles(a,circles);
     for(const d of [1,2]){

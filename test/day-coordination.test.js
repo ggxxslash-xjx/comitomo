@@ -6,7 +6,7 @@ import {api} from '../worker/api.js';
 import {queueLifetime} from '../web/day-plans.js';
 import {buildBoard,makeRoute,proportionalPurchase,purchaseTaskKey,purchaseTotals} from '../web/core.js';
 
-test('shares fresh queue reports only for public circles and limits pair meetups to invitees',async t=>{
+async function fixture(t) {
   const sqlite=new DatabaseSync(':memory:');
   t.after(()=>sqlite.close());
   sqlite.exec('PRAGMA foreign_keys=ON;');
@@ -31,6 +31,62 @@ test('shares fresh queue reports only for public circles and limits pair meetups
     assert.equal(res.status,expected,data.error);
     return data;
   }
+  return {call,sqlite};
+}
+
+test('reusable group codes survive joins and exits until explicitly rotated, revoked or disbanded',async t=>{
+  const {call,sqlite}=await fixture(t);
+  const owner=await call('team',null,{event:'C109',team:'group',name:'Owner',inviteMode:'reusable'},201);
+  const invite=owner.invite;
+  const {ref}=await call('invite',owner);
+  assert.equal(owner.reusable,true);
+  assert.equal(sqlite.prepare('SELECT expires FROM invites').get().expires,0);
+  assert.notEqual(ref,invite);
+  const join=(code,status=201)=>call('join',null,{event:'C109',invite:code,name:'Peer'},status);
+  const peer=await join(invite);
+  await call('invite',peer,undefined,403);
+  await call('invite',peer,{action:'revoke'},403);
+  await call('invite',peer,{action:'issue',ref},403);
+  const info=JSON.stringify(await call('team',peer));
+  assert.ok(!info.includes(ref) && !info.includes(invite));
+  await call('leave',peer,{});
+  await join(invite);
+  const rotated=await call('invite',owner,{action:'issue',ref});
+  await call('invite',owner,{action:'issue',ref},409);
+  await call('invite',owner,{action:'issue',ref:''},409);
+  await call('invite',owner,{action:'revoke',ref},409);
+  await join(invite,410);
+  const newPeer=await join(rotated.invite);
+  await call('invite',owner,{action:'revoke',ref:(await call('invite',owner)).ref});
+  await join(rotated.invite,410);
+  assert.equal((await call('team',newPeer)).members.length,3);
+  const fresh=await call('invite',owner,{action:'issue',ref:''});
+  await join(fresh.invite);
+  await call('leave',owner,{});
+  await join(fresh.invite,410);
+});
+
+test('older codes expire or are consumed exactly once, full groups retain their reusable code',async t=>{
+  const {call,sqlite}=await fixture(t);
+  const owner=await call('team',null,{event:'C109',team:'group',name:'Owner'},201);
+  const join=(invite,status=201)=>call('join',null,{event:'C109',invite,name:'Peer'},status);
+  sqlite.exec('UPDATE invites SET expires=1');
+  assert.match((await join(owner.invite,410)).error,/expired/);
+  const old=await call('invite',owner,{});
+  await join(old.invite);
+  await join(old.invite,410);
+  const legacy=await call('invite',owner,{});
+  assert.equal((await call('invite',owner)).legacy,true);
+  const {invite}=await call('invite',owner,{action:'issue',ref:''});
+  await join(legacy.invite,410);
+  const peers=await Promise.all(Array.from({length:18},()=>join(invite)));
+  assert.match((await join(invite,409)).error,/full/);
+  await call('leave',peers[0],{});
+  await join(invite);
+});
+
+test('shares fresh queue reports only for public circles and limits pair meetups to invitees',async t=>{
+  const {call,sqlite}=await fixture(t);
   const owner=await call('team',null,{event:'C109',team:'group',name:'Owner'},201);
   const join=async name=>call('join',null,{event:'C109',invite:(await call('invite',owner,{})).invite,name},201);
   const peer=await join('Peer'), other=await join('Other');

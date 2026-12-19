@@ -114,6 +114,9 @@ async function body(request) {
   if (raw.length > 800000) throw bad('The data is too large.',413);
   try { return JSON.parse(raw); } catch { throw bad('Invalid request data.'); }
 }
+// A zero expiry marks an explicitly reusable invite. Positive timestamps belong
+// to older single-use clients and must never become permanent by accident.
+const inviteLifetime=7*86400000;
 const membershipError=()=>bad('This account is already in a group. Leave your current group first.',409);
 async function accountMembership(db,viewer,memberId='') {
   if (!db || !viewer || viewer.local) return null;
@@ -1224,6 +1227,7 @@ async function handleApi(request, env, pathname, context) {
       const event=requestedEdition(input.event);
       const name = str(input.team,48), member = str(input.name,32);
       if (!name || !member) throw bad('Enter the group name and your nickname.');
+      const reusable=input.inviteMode==='reusable';
       const token=secret(), invite=secret(), teamId=uid(), memberId=uid(), stamp=now();
       const account=viewer.local?'':viewer.id;
       const result=await db.batch([
@@ -1233,10 +1237,10 @@ async function handleApi(request, env, pathname, context) {
           FROM teams WHERE id=?`).bind(memberId,await hash(token),JSON.stringify(defaultDoc(member,event)),teamId),
         ...(!viewer.local?[db.prepare('INSERT INTO team_member_viewers(member_id,viewer_id) SELECT id,? FROM members WHERE id=?').bind(account,memberId)]:[]),
         db.prepare('INSERT INTO invites(token_hash,team_id,expires) SELECT ?,id,? FROM teams WHERE id=?')
-          .bind(await hash(invite),stamp+7*86400000,teamId)
+          .bind(await hash(invite),reusable?0:stamp+inviteLifetime,teamId)
       ]);
       if (!result[0].meta.changes) throw membershipError();
-      return json({token,myId:memberId,invite},201);
+      return json({token,myId:memberId,invite,...(reusable?{reusable:true}:{})},201);
     }
     if (pathname === '/api/join' && request.method === 'POST') {
       const input = await body(request);
@@ -1248,18 +1252,22 @@ async function handleApi(request, env, pathname, context) {
       const result = await db.batch([
         db.prepare(`INSERT INTO members(id,team_id,token_hash,role,doc)
           SELECT ?,team_id,?,'member',? FROM invites JOIN teams ON teams.id=invites.team_id
-          WHERE token_hash=? AND expires>? AND teams.event=? AND (SELECT COUNT(*) FROM members WHERE team_id=invites.team_id)<20
+          WHERE token_hash=? AND (expires=0 OR expires>?) AND teams.event=? AND (SELECT COUNT(*) FROM members WHERE team_id=invites.team_id)<20
           AND (?='' OR NOT EXISTS (SELECT 1 FROM team_member_viewers WHERE viewer_id=?))`)
           .bind(memberId,await hash(token),JSON.stringify(defaultDoc(str(input.name,32),event)),digest,stamp,event,account,account),
-        db.prepare('DELETE FROM invites WHERE token_hash=? AND EXISTS(SELECT 1 FROM members WHERE id=?)').bind(digest,memberId),
+        db.prepare('DELETE FROM invites WHERE token_hash=? AND expires<>0 AND EXISTS(SELECT 1 FROM members WHERE id=?)').bind(digest,memberId),
         ...(!viewer.local?[db.prepare('INSERT INTO team_member_viewers(member_id,viewer_id) SELECT id,? FROM members WHERE id=?').bind(viewer.id,memberId)]:[])
       ]);
       if (!result[0].meta.changes) {
         if (await accountMembership(db,viewer)) throw membershipError();
-        const target=await db.prepare(`SELECT teams.event FROM invites JOIN teams ON teams.id=invites.team_id
-          WHERE token_hash=? AND expires>? AND (SELECT COUNT(*) FROM members WHERE team_id=invites.team_id)<20`).bind(digest,stamp).first();
-        if (target && target.event!==event) return json({error:'This join code is for another edition.',event:target.event},409);
-        throw bad('The invite was used or expired, or the group is full.',410);
+        const target=await db.prepare(`SELECT teams.event,invites.expires,
+          (SELECT COUNT(*) FROM members WHERE team_id=invites.team_id) AS size
+          FROM invites JOIN teams ON teams.id=invites.team_id WHERE token_hash=?`).bind(digest).first();
+        if (!target) throw bad('This code is invalid or revoked. Ask the owner for the current code.',410);
+        if (target.expires!==0 && target.expires<=stamp) throw bad('This older code expired. Ask the owner for the current code.',410);
+        if (target.event!==event) return json({error:'This join code is for another edition.',event:target.event},409);
+        if (target.size>=20) throw bad('The group is full (20 members). Try again when a space opens.',409);
+        throw bad('Sync failed.',409);
       }
       return json({token,myId:memberId},201);
     }
@@ -1289,11 +1297,44 @@ async function handleApi(request, env, pathname, context) {
       await settlementMutation(db,member,await body(request));
       return json(await snapshot(db,member));
     }
-    if (pathname === '/api/invite' && request.method === 'POST') {
+    if (pathname === '/api/invite' && ['GET','POST'].includes(request.method)) {
       if (member.role !== 'owner') throw bad('Only the group owner can create invitations.',403);
+      const team=member.team_id;
+      if (request.method==='GET') {
+        // Only a verifier goes back to the owner. A restored device can revoke
+        // or rotate a lost code without reading the original from the server.
+        const row=await db.prepare('SELECT token_hash FROM invites WHERE team_id=? AND expires=0').bind(team).first();
+        const legacy=await db.prepare('SELECT 1 AS found FROM invites WHERE team_id=? AND expires>? LIMIT 1').bind(team,now()).first();
+        return json({ref:row?.token_hash || '',legacy:!!legacy});
+      }
+      const input=await body(request);
+      if (input.action==='revoke') {
+        // A stale tab must not revoke a replacement it never displayed.
+        const result=await db.prepare(`DELETE FROM invites WHERE team_id=?
+          AND COALESCE((SELECT token_hash FROM invites WHERE team_id=? AND expires=0),'')=?`)
+          .bind(team,team,input.ref ?? '').run();
+        if (!result.meta.changes) throw bad('The code changed. Open invite management again.',409);
+        return json({revoked:true});
+      }
+      if (input.action!==undefined && input.action!=='issue') throw bad('Invalid request data.');
       await quota(db,member,'invite',40,86400000);
-      const invite = secret();
-      await db.prepare('INSERT INTO invites(token_hash,team_id,expires) VALUES(?,?,?)').bind(await hash(invite),member.team_id,now()+7*86400000).run();
+      const invite=secret(), digest=await hash(invite);
+      if (input.action==='issue') {
+        if (input.ref!=='' && !/^[a-f0-9]{64}$/.test(input.ref)) throw bad('Invalid request data.');
+        // Compare and swap. Concurrent tabs cannot silently invalidate the
+        // code just generated by another tab. D1 batches run atomically.
+        const change=input.ref
+          ? db.prepare('UPDATE invites SET token_hash=? WHERE team_id=? AND expires=0 AND token_hash=?').bind(digest,team,input.ref)
+          : db.prepare(`INSERT INTO invites(token_hash,team_id,expires) SELECT ?,?,0
+              WHERE NOT EXISTS(SELECT 1 FROM invites WHERE team_id=? AND expires=0)`).bind(digest,team,team);
+        const [result]=await db.batch([change,
+          db.prepare(`DELETE FROM invites WHERE team_id=? AND expires<>0
+            AND EXISTS(SELECT 1 FROM invites WHERE token_hash=? AND team_id=?)`).bind(team,digest,team)]);
+        if (!result.meta.changes) throw bad('The code changed. Open invite management again.',409);
+        return json({invite,reusable:true});
+      }
+      // v107 and earlier explicitly promise the sender a single use.
+      await db.prepare('INSERT INTO invites(token_hash,team_id,expires) VALUES(?,?,?)').bind(digest,team,now()+inviteLifetime).run();
       return json({invite});
     }
     if (pathname === '/api/leave' && request.method === 'POST') {

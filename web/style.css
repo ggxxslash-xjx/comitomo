@@ -88,6 +88,7 @@ svg.icon{width:19px;height:19px;flex:none}
 .edition-circle-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:10px 14px}
 .edition-circle-tools .edition-count{font-weight:650;color:var(--blue)}
 .circles-card{scroll-margin-block-start:80px}
+.team-management{scroll-margin-block-start:calc(85px + env(safe-area-inset-top,0px))}
 .circles-card .account-match{margin:0 12px 12px}
 .edition-circle-tools h2{font-size:.95rem}
 .edition-circle-tools .artwork-progress{flex-basis:100%;padding:0}
