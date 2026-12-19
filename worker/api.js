@@ -486,11 +486,15 @@ function analysisUsage(usage) {
   return {inputTokens,outputTokens,cachedTokens,writtenTokens,estimatedUsd};
 }
 const paidRoutes=new Set(['/api/personal/artwork','/api/personal/placement','/api/team/placement','/api/public-catalog/discover','/api/public-catalog/find-cover','/api/public-catalog/cover','/api/import-x','/api/watch']);
+// Deployment policy only. Authentication and permission checks happen before
+// any paid route. Neither stock monitoring nor X reads use this exemption.
+const unlimitedMenuAnalysis=env=>env.COMITOMO_UNLIMITED_MENU_ANALYSIS==='1';
 const manualAnalysisLimits=[3,30], menuAnalysisLimit=60;
 const dailyXLimits={manual:[300,900],watch:[600,1800]};
 async function reserveProviderCall(env,provider) {
   if (!env.paidViewer) return; // The local runtime uses its own development credentials.
   const {DB:db,paidViewer,liveWatch}=env;
+  if (provider==='ai' && !liveWatch && unlimitedMenuAnalysis(env)) return;
   const limits=provider==='ai'?(liveWatch?[18,60]:manualAnalysisLimits):dailyXLimits[liveWatch?'watch':'manual'];
   const category='provider:'+provider+(liveWatch?':watch':':manual');
   await quota(db,{team_id:'site-viewer:'+paidViewer},category,limits[0],86400000,provider==='x'?'This account has reached the site’s daily X allowance.':'This account has reached the site’s daily analysis allowance.');
@@ -912,7 +916,7 @@ async function discoverMenu(db,env,input) {
     candidates=menuSources([post,...related.filter(p=>p.id!==post.id)],event);
     if (!candidates.some(p=>p.id===post.id)) candidates.unshift(post);
   }
-  await quota(db,scope,'menu-analysis',menuAnalysisLimit,86400000);
+  if (!unlimitedMenuAnalysis(env)) await quota(db,scope,'menu-analysis',menuAnalysisLimit,86400000);
   const {items,usage}=await analyze(env,candidates,'','import',[],event);
   return {...publicAnalysisResult(items,candidates,source || sourceKey(post.id),usage),circle,menuArt,menuLink};
 }
@@ -969,8 +973,8 @@ async function editionArtwork(db,env,input) {
   const exact=input.retryMenu===true;
   // Recheck the saved public post only. Never silently substitute a search hit.
   if (exact && (!account || !wantMenu || wantCover || !refresh || !url(input.source))) throw bad('Invalid post URL.');
-  if (exact) {
-    if (!env.OPENAI_API_KEY) return {account,analysisPending:true,analysisIssue:'config'};
+  if (exact && !env.OPENAI_API_KEY) return {account,analysisPending:true,analysisIssue:'config'};
+  if (exact && !unlimitedMenuAnalysis(env)) {
     // Avoid an X read when analysis is already blocked. The atomic limits
     // are still enforced at the point of use, including for concurrent calls.
     const slot=Math.floor(now()/86400000);
@@ -1113,7 +1117,7 @@ async function editionArtwork(db,env,input) {
   const cached=!exact && await readPublicResource(db,publicMenuKey(event,menu.id));
   if (cached?.items?.length && (!input.retryCrops || cached.items.every(p=>p.art?.box))) return {...result,items:cached.items};
   try {
-    await quota(db,scope,'menu-analysis',menuAnalysisLimit,86400000);
+    if (!unlimitedMenuAnalysis(env)) await quota(db,scope,'menu-analysis',menuAnalysisLimit,86400000);
     const {items,usage,newBookCover}=await analyze(env,[menu],'','import',[],event);
     if (wantCover && !result.cover && newBookCover) {
       result.cover=newBookCover;
@@ -1171,6 +1175,7 @@ async function handleApi(request, env, pathname, context) {
         localProviderSetup:viewer?.local===true && env.localProviderSetup===true,
         sync:!!viewer && !!env.DB,x:!!viewer?.paid && !!env.X_BEARER_TOKEN,ai:!!viewer?.paid && !!env.OPENAI_API_KEY,
         ...(creditAlertWindow?{creditAlertWindow}:{}),
+        ...(viewer?.paid && unlimitedMenuAnalysis(env)?{unlimitedMenuAnalysis:true}:{}),
         ...(viewer?.paid?{xManualDailyLimit:dailyXLimits.manual[0]}:{}),
         inheritedBooths:!!viewer?.paid && !viewer.local,viewer,emailLogin:emailLoginConfigured(env),
         membership:membership?{id:membership.id,event:membership.event,name:membership.team_name}:null
@@ -1373,7 +1378,7 @@ async function handleApi(request, env, pathname, context) {
       const analyzeMenu=async(posts)=>{
         if (posts.some(p=>!menuScore(p,event)) || mentionsComitia(description)) throw bad('This X post names a different edition.');
         if (!posts.length && !description) throw bad('No matching announcement in the last seven days. Paste a post URL or its text.',404);
-        await quota(db,member,'import',80,86400000);
+        if (!unlimitedMenuAnalysis(env)) await quota(db,member,'import',80,86400000);
         const {items,usage}=await analyze(env,posts,description,'import',[],event);
         return publicAnalysisResult(items,posts,source || (posts[0] && sourceKey(posts[0].id)),usage);
       };

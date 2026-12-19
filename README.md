@@ -90,6 +90,7 @@ node scripts/build.mjs
 | --- | --- |
 | `X_BEARER_TOKEN` | 公開 X 投稿の取得と検索。X 側で読み取り権限と利用枠が必要です。 |
 | `OPENAI_API_KEY` | X 投稿の解析のみ。Responses API の `gpt-6.2-sol` を `low` で実行します。 |
+| `COMITOMO_UNLIMITED_MENU_ANALYSIS` | 既定は `0`。`1` にすると、解析権限がある全アカウントの頒布物解析について、アプリ内の個人・グループ・サイト別の回数制限を解除します。自動補完も課金対象です。X の照会・在庫監視・提供元の制限は変わりません。 |
 
 メールによるテスト招待には Brevo を使います。送信元メールアドレスを確認し、サーバーに `BREVO_API_KEY`、`COMITOMO_EMAIL_FROM`、ランダムな `COMITOMO_EMAIL_OTP_SECRET` を設定します。`COMITOMO_LEGACY_OWNER_EMAIL` に該当する Sites 所有者は、テスト招待とリアルタイム API の権限を管理できます。ChatGPT アカウントを持たない人に公開する場合は、Sites でログインページへのアクセスを許可し、コミとものサーバーが招待を確認します。
 

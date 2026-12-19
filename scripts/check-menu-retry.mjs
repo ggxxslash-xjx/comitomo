@@ -12,7 +12,7 @@ for (const engine of [webkit,chromium]) {
     page.on('pageerror',e=>errors.push(e.message));
     await page.addInitScript(({source,url})=>{
       const circles=[{id:'fixture',day:1,hall:'东1',booth:'ア-01a',products:[],name:'Fixture',x:'mock_shop',
-        menuSource:source,menuArt:{url},analysisPending:true,mediaNextAt:Date.now()+86400000,mediaDownloadRetryAt:Date.now()+86400000}];
+        menuSource:source,menuArt:{url},analysisPending:true,analysisIssue:'daily',analysisRetryAt:Date.now()+86400000,mediaNextAt:Date.now()+86400000,mediaDownloadRetryAt:Date.now()+86400000}];
       const local={circles,name:'QA',activeDays:[1,2,3],notices:[],checks:{},claims:{},tickets:{},starts:{},completed:[],currentSpot:{},visited:{},shortfalls:[]};
       localStorage.setItem('comike-together-v1',JSON.stringify({day:1,local,token:''}));
     },{source,url});
@@ -28,7 +28,7 @@ for (const engine of [webkit,chromium]) {
       if (target.hostname==='pbs.twimg.com') return r.fulfill({body:image,contentType:'image/png',headers:{'Access-Control-Allow-Origin':'*'}});
       if (target.protocol==='blob:') return r.continue();
       if (target.origin!==origin) return r.abort();
-      if (target.pathname==='/api/capabilities') return r.fulfill({json:{viewer:{id:'local',local:true,paid:true},x:true,ai:true}});
+      if (target.pathname==='/api/capabilities') return r.fulfill({json:{viewer:{id:'local',local:true,paid:true},x:true,ai:true,unlimitedMenuAnalysis:true}});
       if (target.pathname==='/api/personal/artwork') {
         calls.push(r.request().postDataJSON());
         const base={account:'mock_shop',source,menuArt:{url}};
@@ -40,6 +40,8 @@ for (const engine of [webkit,chromium]) {
       return r.continue();
     });
     await page.goto(origin+'/?event=C109&lang=zh');
+    await page.locator('#rows .media-outcome').filter({hasText:'现在可以重试识别'}).waitFor();
+    assert.equal(calls.length,0);
     const dialog=page.locator('dialog[open]');
     const open=async()=>{
       await page.locator('#rows [data-action=circle-open]').first().click();

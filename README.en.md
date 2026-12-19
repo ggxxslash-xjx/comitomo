@@ -94,6 +94,7 @@ For regular use, keep keys on the server. Copy `.env.example` to `.env.local`, s
 | --- | --- |
 | `X_BEARER_TOKEN` | Reads and searches public X posts. The X developer project needs read access and available usage. |
 | `OPENAI_API_KEY` | Used only for X post analysis. The Responses API runs `gpt-6.2-sol` with reasoning effort set to `low`. |
+| `COMITOMO_UNLIMITED_MENU_ANALYSIS` | Defaults to `0`. Set to `1` to lift per-account, group and site-wide item analysis limits for all accounts with analysis access. Automatic lookups can incur charges. X read limits, stock monitoring limits and provider limits still apply. |
 
 The email beta uses Brevo for verification codes. Verify a sender email address and configure `BREVO_API_KEY`, `COMITOMO_EMAIL_FROM`, and a random `COMITOMO_EMAIL_OTP_SECRET` on the server. The Sites owner identified by `COMITOMO_LEGACY_OWNER_EMAIL` can manage email invitations and grant live API access separately. For visitors without ChatGPT accounts, the hosting platform must allow access to the sign-in page. コミとも verifies each invitation on its server.
 

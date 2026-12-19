@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Menu analysis now reflects the current site limits when you retry.":["お品書きの再解析時に、サイトの最新の利用上限を反映します。","重新识别品书时，按站点当前设置判断是否可以重试。","重新辨識品書時，依網站目前的設定判斷是否可以重試。","Menu analysis now reflects the current site limits when you retry.","품목표를 다시 분석할 때 사이트의 최신 이용 한도를 적용합니다."],
   "Menus are no longer used as circle covers.":["サークルカットがない場合は空欄にし、お品書きは別に表示します。","没有社团封面时留空，品书原图单独保留。","沒有社團封面時留空，品書原圖單獨保留。","Menus are no longer used as circle covers.","서클 표지가 없으면 빈칸으로 두고 품목표 원본은 따로 보관합니다."],
   "Menu analysis":["お品書き解析","品书识别","品書辨識","Menu analysis","품목표 분석"],
   "Retry item analysis for a saved X menu and see why it failed.":["保存したXのお品書きから頒布物を再解析でき、失敗の理由も表示されます。", "可重新识别已保存的 X 品书，并查看识别失败的原因。", "可重新辨識已儲存的 X 品書，並查看失敗原因。", "Retry item analysis for a saved X menu and see why it failed.", "저장한 X 품목표를 다시 분석하고 실패 이유를 확인할 수 있습니다."],

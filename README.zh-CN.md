@@ -94,6 +94,7 @@ node scripts/build.mjs
 | --- | --- |
 | `X_BEARER_TOKEN` | 读取和搜索公开 X 帖文，需要 X 开发者项目的读取权限及用量。 |
 | `OPENAI_API_KEY` | 仅分析 X 帖文，调用 Responses API 的 `gpt-6.2-sol`，推理级别为 `low`。 |
+| `COMITOMO_UNLIMITED_MENU_ANALYSIS` | 默认为 `0`。设为 `1` 会对所有已获识别权限的账号解除应用内个人、拼团和全站的单品识别次数上限。自动补全也可能产生费用。X 查询、库存监控和服务商限额不变。 |
 
 邮箱内测通过 Brevo 发验证码。先验证发信邮箱，再在服务端配置 `BREVO_API_KEY`、`COMITOMO_EMAIL_FROM` 和随机的 `COMITOMO_EMAIL_OTP_SECRET`。Sites 所有者用 `COMITOMO_LEGACY_OWNER_EMAIL` 对应的账号登录，可在「内测邀请」添加受邀邮箱并单独授权实时 API。在 Sites 上允许无 ChatGPT 账号外部访问时，需在平台开放登录页，由コミとも后端核验受邀人。
 

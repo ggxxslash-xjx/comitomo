@@ -2051,7 +2051,8 @@ const analysisMessages=new Map([
 ]);
 function analysisStatus(circle) {
   if (!circle.analysisPending) return '';
-  if (circle.analysisIssue==='daily' && circle.analysisRetryAt<=Date.now()) return tr('Item analysis can be retried now.');
+  if (circle.analysisIssue==='daily' && (circle.analysisRetryAt<=Date.now() ||
+      (can.unlimitedMenuAnalysis && can.viewer?.id===viewer?.id))) return tr('Item analysis can be retried now.');
   const label=tr(analysisMessages.get(circle.analysisIssue) || 'Item analysis incomplete');
   return [label,resetTimeText(circle.analysisRetryAt)].filter(Boolean).join(' · ');
 }
