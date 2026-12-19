@@ -162,6 +162,13 @@ test('edition artwork verifies the exhibitor and edition, reuses public analysis
     searches++;
     const q=target.searchParams.get('query');
     assert.ok(target.searchParams.get('tweet.fields').split(',').includes('attachments'));
+    if (q.startsWith('"仮名')) {
+      const artist=q.split('"')[1];
+      const text=(artist==='仮名旧'?'C108':artist==='仮名他'?'COMITIA':'C109')+' サークル「試験工房」で参加します サークルカット'+(artist==='仮名客'?' ゲスト':'');
+      const users=(artist==='仮名重複'?['1','2']:['1']).map(id=>({id,username:'mock_artist'+id,name:artist==='仮名引用'?'第三者':artist+' C109 1日目 東1 ア-01a'}));
+      return Response.json({data:users.map(u=>({id:'99900'+u.id,author_id:u.id,text:text+' '+artist,attachments:{media_keys:['cut']}})),
+        includes:{users,media:[{media_key:'cut',type:'photo',url:photo('fixture_cut'),width:500,height:700}]}});
+    }
     if (q.includes('季節工房') || q.startsWith('from:seasonal')) {
       const lookup=q.startsWith('"');
       const data=lookup?[{id:'100000',text:'貴方のサークル「季節工房」は木曜日 南地区 “え” ブロック－12a に配置されています。'}]:[
@@ -182,6 +189,12 @@ test('edition artwork verifies the exhibitor and edition, reuses public analysis
   assert.deepEqual([first.account,first.cover.url,first.menuArt.url,first.analysisPending],['artist',photo('444444'),photo('555555'),true]);
   assert.equal((await call({circleName:'他の名',menu:true})).unresolved,true);
   assert.equal(searches,3);
+  const byArtist=await call({artistName:'仮名画師',cover:true});
+  assert.equal(byArtist.account,'mock_artist1');
+  assert.deepEqual(byArtist.matchedCircleNames,['試験工房']);
+  assert.equal(byArtist.cover.url,photo('fixture_cut'));
+  for (const suffix of ['重複','旧','他','客','引用']) assert.equal((await call({artistName:'仮名'+suffix,cover:true})).unresolved,true);
+  assert.equal(searches,9);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM public_catalog_cache').get().n,0);
   sqlite.prepare('INSERT INTO public_catalog_cache(cache_key,payload,expires_at) VALUES(?,?,?)').run('menu:v2:C109:555555',JSON.stringify({items:[{name:'新刊'}]}),Date.now()+60000);
   const cached=await call({account:'artist',menu:true});

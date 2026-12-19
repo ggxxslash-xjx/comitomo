@@ -33,6 +33,24 @@ export function clearXCreditAlert(local,at=Date.now()) {
 
 // Older versions saved the localized reason and reset time, but not the limit.
 export function updateArtworkAllowance(local,limit) {
+  // An explicit null is a server policy. Missing capabilities (offline) do not lift a pause.
+  if (limit===null) {
+    let changed=local.mediaXDailyLimit!==null;
+    local.mediaXDailyLimit=null;
+    if (dailyXMessages.some(reason=>matchesTranslation(local.mediaError,reason))) {
+      delete local.mediaError;
+      delete local.mediaRetryAt;
+      changed=true;
+    }
+    for (const notice of local.notices || []) {
+      if (notice.type==='x-site-limit' && !notice.resolvedAt && notice.retryAt>Date.now()) {
+        notice.resolvedAt=Date.now();
+        notice.read=true;
+        changed=true;
+      }
+    }
+    return changed;
+  }
   if (!Number.isSafeInteger(limit) || limit<1 || local.mediaXDailyLimit===limit) return false;
   const previous=local.mediaXDailyLimit || 30;
   local.mediaXDailyLimit=limit;

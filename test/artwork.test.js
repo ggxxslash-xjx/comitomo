@@ -66,3 +66,19 @@ test('a successful live X read resolves historical credit alerts, preserving oth
     assert.equal(clearXCreditAlert(local),false);
   }
 });
+
+test('an unlimited lookup policy clears only the saved site X pause and keeps upstream errors',()=>{
+  const local={mediaXDailyLimit:300,mediaError:'本站为此账号设置的每日 X 调用次数已用完。',mediaRetryAt:Date.now()+60000,
+    notices:[{type:'x-site-limit',retryAt:Date.now()+60000},{type:'x-credits'}]};
+  assert.equal(updateArtworkAllowance(local,undefined),false);
+  assert.equal(updateArtworkAllowance(local,null),true);
+  assert.equal(local.mediaRetryAt,undefined);
+  assert.equal(local.mediaError,undefined);
+  assert.ok(local.notices[0].resolvedAt && local.notices[0].read);
+  assert.equal(local.notices[1].resolvedAt,undefined);
+  assert.equal(updateArtworkAllowance(local,null),false);
+  const upstream={mediaError:xCreditNotice,mediaRetryAt:12345};
+  updateArtworkAllowance(upstream,null);
+  assert.equal(upstream.mediaRetryAt,12345);
+  assert.equal(updateArtworkAllowance(local,300),true);
+});

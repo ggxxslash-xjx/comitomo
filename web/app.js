@@ -607,7 +607,7 @@ function quotaNoticesHtml() {
   if (!list.length) return '';
   return '<h3 class="subheading">'+tr('X API usage alerts')+'</h3>'+list.map(n=>{
     const title=n.type==='x-site-limit'?tr(n.reason):tr('X API reported insufficient credits');
-    const detail=n.type==='x-site-limit'?resetTimeText(n.retryAt):n.resolvedAt?
+    const detail=n.type==='x-site-limit' && !n.resolvedAt?resetTimeText(n.retryAt):n.resolvedAt?
       tr('Live queries resumed')+' · '+new Date(n.resolvedAt).toLocaleString(languageTag):tr('X previously reported insufficient credits. Retry using the bulk cover and menu search.');
     const when=new Date(n.at).toLocaleString(languageTag)+(n.approximate?' – '+new Date(n.at+15*60000).toLocaleTimeString(languageTag):'');
     return '<div class="update"><div class="update-body"><strong>'+esc(title)+'</strong><p>'+esc(when)+'</p><p>'+esc(detail)+'</p></div></div>';
@@ -1654,7 +1654,24 @@ function planChange(control,operation) {
   if (count) count.textContent=tr('Selected')+' × '+planCount(circleListProducts(circle));
 }
 const batchTitle='Fill missing covers & menus';
-const matchMessages={noPost:'No matching announcement for this event',noPhoto:'Announcement found without a retrievable picture',noMatch:'Images found, but none identified as a cover or menu',unresolved:'Could not identify an X account from the circle name. Enter the account in the circle details.'};
+const matchMessages={noPost:'No matching announcement for this event',noPhoto:'Announcement found without a retrievable picture',noMatch:'Images found, but none identified as a cover or menu',unresolvedArtist:'Neither the circle name nor the pen name confirmed an X account. Enter it in circle details.',unresolved:'Could not identify an X account from the circle name. Enter the account in the circle details.'};
+function lookupPenName(circle) {
+  const name=norm(circleArtist(circle));
+  return !name || titleKey(name)===titleKey(circle.name) || /[@"\\\r\n]|https?:\/\//i.test(name)?'':name;
+}
+// Existing failed name lookups get just the missing second step, even during their normal cooldown.
+function pendingPenLookup(circle) {
+  return circle.artworkMatch==='unresolved' && !handle(circle.x) && !!lookupPenName(circle);
+}
+function conflictingArtistMatch(circle,result) {
+  const place=result.placement;
+  const hall=hallName(circle.hall),foundHall=hallName(place?.hall);
+  const names=[...(result.matchedCircleNames || []),result.circleName].filter(Boolean);
+  return result.placementConflict || names.some(name=>titleKey(name)!==titleKey(circle.name)) ||
+    (circle.day && place?.day && circle.day!==place.day) ||
+    (circle.booth && place?.booth && boothName(circle.booth)!==boothName(place.booth)) ||
+    (hall && foundHall && !hall.startsWith(foundHall) && !foundHall.startsWith(hall));
+}
 function resetArtworkLookup(circle) {
   delete circle.artworkMatch;
   delete circle.artworkCheckedAt;
@@ -1664,7 +1681,7 @@ function repairArtworkMatches(planner) {
   let changed=false;
   for (const circle of planner.circles) {
     // Older records kept the failed name search even after an account was saved.
-    if (circle.artworkMatch==='unresolved' && handle(circle.x)) {
+    if (['unresolved','unresolvedArtist'].includes(circle.artworkMatch) && handle(circle.x)) {
       resetArtworkLookup(circle);
       changed=true;
     }
@@ -1690,7 +1707,7 @@ function clearArtworkConnectionPause() {
   delete local.mediaInterruptedLatest;
   persist();
 }
-const autoMediaNote='Artwork lookup covers every day. Each request uses one public circle name or X handle. Images are saved on this device.';
+const autoMediaNote='All dates are checked by X handle or circle name. If needed, the public pen name is tried once. Images stay on this device.';
 function needsCrops(circle) {
   const sheet=menuReference(circle) || localArtwork('menu',circle.id);
   return !!sheet && (circle.analysisPending || !circle.products.some(p=>!p.privateHistory && artworkCrop(p.art)));
@@ -1751,7 +1768,7 @@ async function automaticArtwork(force=false) {
   const candidates=local.circles.filter(c=>{
     const download=(pendingPhoto(c) || pendingCrops(c)) && (force || !(c.mediaDownloadRetryAt>Date.now()));
     if (resumeSince && c.artworkCheckedAt>=resumeSince && !download) return false;
-    const lookup=(mediaWork(c) || checkLatest) && (checkLatest || !(c.mediaNextAt>Date.now())) &&
+    const lookup=(mediaWork(c) || checkLatest) && (checkLatest || pendingPenLookup(c) || !(c.mediaNextAt>Date.now())) &&
       (knownArtwork(c) || (!paused && viewer.paid!==false && providerAvailable('x')));
     return download || lookup;
   });
@@ -1843,7 +1860,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
           break;
         } catch (error) {
           if (!['TypeError','AbortError','TimeoutError','SyntaxError'].includes(error.name)) throw error;
-          if (retryMenu || attempt || !navigator.onLine || error.name==='TimeoutError') {
+          if (retryMenu || query.artistName || attempt || !navigator.onLine || error.name==='TimeoutError') {
             throw artworkConnectionError();
           }
           await new Promise(resolve=>setTimeout(resolve,1200));
@@ -1869,9 +1886,9 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
       run.current=circle.name; batchStatus(run);
       let note='';
       let lookupAccount=handle(circle.x);
-      const lookupName=circle.name;
+      const lookupName=circle.name, lookupArtist=lookupAccount?'':lookupPenName(circle);
       const current=()=>active() && local.circles.includes(circle) && handle(circle.x)===lookupAccount &&
-        (!!lookupAccount || circle.name===lookupName);
+        (!!lookupAccount || (circle.name===lookupName && lookupPenName(circle)===lookupArtist));
       try {
         let downloadFailed=await cacheDiscoveryArtwork(circle,circle.products,true);
         if (!current()) break;
@@ -1880,7 +1897,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
         const need={cover:!refresh && missing.cover && !circle.personalCover && !circle.cover,
           menu:!!circle.pendingArtworkPost || updateMenu || needsCrops(circle) || (missing.menu && !menuReference(circle))};
         const profileNeeded=handle(circle.x) && (checkLatest || need.cover || need.menu) && !(circle.day && circle.hall?.length>1 && circle.booth);
-        if (!recoverOnly && (!background || checkLatest || !(circle.mediaNextAt>Date.now())) && (need.cover || need.menu || profileNeeded)) {
+        if (!recoverOnly && (!background || checkLatest || pendingPenLookup(circle) || !(circle.mediaNextAt>Date.now())) && (need.cover || need.menu || profileNeeded)) {
           const sample=knownArtwork(circle);
           let result;
           if (sample && !refresh) result={account:sample.x,placement:sample,placementSource:sample.source,coverSource:sample.coverSource || sample.source,cover:sample.cover,menuArt:{url:sample.products[0].art.url},items:sample.products,artist:sample.artist,source:sample.source};
@@ -1894,8 +1911,18 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
             const query=retryMenu?{event:EVENT,account,menu:true,refresh:true,retryMenu:true,source:pendingSource}:
               {event:EVENT,...identity,...need,...(profileNeeded?{profile:true}:{}),...(pendingSource?{source:pendingSource}:{}),...(needsCrops(circle)?{retryCrops:true}:{}),...(updateMenu?{refresh:true}:{}),
               ...(updateMenu && !needsCrops(circle) && postUrl(circle.menuAnalyzedPost)?{knownSource:postUrl(circle.menuAnalyzedPost)}:{})};
-            result=await queryOnce('personal/artwork',query,current);
+            const fallback=!account && !retryMenu && lookupArtist;
+            const onlyArtist=fallback && !checkLatest && !refresh && pendingPenLookup(circle) && circle.mediaNextAt>Date.now();
+            result=onlyArtist?{unresolved:true}:await queryOnce('personal/artwork',query,current);
             if (!current()) break;
+            if (fallback && result?.unresolved && !result.searchError) {
+              const {circleName,...artistQuery}=query;
+              result=await queryOnce('personal/artwork',{...artistQuery,artistName:lookupArtist},current);
+              if (!current()) break;
+              if (result && (result.unresolved || conflictingArtistMatch(circle,result))) {
+                result={unresolved:true,byArtist:true,searchError:result.searchError,retryAt:result.retryAt};
+              }
+            }
             const alternate=circle.day && result?.otherMenus?.find(p=>p.day===circle.day);
             if (alternate) {
               result={...result,analysisIssue:undefined,analysisRetryAt:undefined,menuDay:alternate.day,menuArt:alternate.menuArt,source:alternate.source,items:[],analysisPending:true,unchanged:false};
@@ -1912,7 +1939,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
               note=recordMenuAnalysis(circle,result);
             }
             if (!result.searchError && result.checkedSource===circle.pendingArtworkPost) delete circle.pendingArtworkPost;
-            if (result.unresolved) note=tr(matchMessages.unresolved);
+            if (result.unresolved) note=tr(result.byArtist?matchMessages.unresolvedArtist:matchMessages.unresolved);
             else {
               const allowMenu=need.menu && (!circle.day || !result.menuDay || result.menuDay===circle.day);
               if (need.cover && result.cover && !result.bookCover && !result.placementImage && !circle.personalCover) {
@@ -1947,7 +1974,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
               else if (refresh && !note) note=tr('No menu found for this event yet. Check again later.');
               if (!current()) break;
             }
-            circle.artworkMatch=result.unresolved?'unresolved':(!result.cover && !result.menuArt?result.matchStatus:'');
+            circle.artworkMatch=result.unresolved?(result.byArtist?'unresolvedArtist':'unresolved'):(!result.cover && !result.menuArt?result.matchStatus:'');
             circle.artworkCheckedAt=Date.now();
             artworkRedrawPending=true;
             if (!persist()) throw Error(tr('Could not save the image on this device.'));
@@ -3316,7 +3343,7 @@ dialog.addEventListener('submit',async event=>{
       const edited=priority!==circlePriority(c.priority) || c.priorityEdited===true;
       if (c.boothSource && (c.day!==day || c.hall!==hall || c.booth!==booth || c.x!==x)) delete c.boothSource;
       const name=cleanName(field('name'));
-      if (handle(c.x)!==x || (!x && c.name!==name)) resetArtworkLookup(c);
+      if (handle(c.x)!==x || (!x && (c.name!==name || circleArtist(c)!==cleanName(field('artist'))))) resetArtworkLookup(c);
       Object.assign(c,{name,artist:cleanName(field('artist')),day,hall,booth,x,catalog,memo:field('memo'),priority,priorityEdited:edited,shared,assignee:field('assignee')});
       tidyCircleNames(c);
       if (!previous) local.circles.push(c);

@@ -74,6 +74,28 @@ test('only the server can lift menu limits for all authorized accounts, across e
   fill('site-wide:provider:x:manual');
   await call('friend','personal/artwork',input,429);
   assert.equal(analyses,15);
+  const xKeys=['site-viewer:email-friend:provider:x:manual','site-wide:provider:x:manual','public-catalog-discovery:artwork-search'];
+  xKeys.forEach(fill);
+  await call('friend','personal/artwork',{...input,COMITOMO_UNLIMITED_X_LOOKUPS:'1',xManualDailyLimit:null},429);
+  env.COMITOMO_UNLIMITED_X_LOOKUPS='1';
+  assert.equal((await call('limited','capabilities')).xManualDailyLimit,undefined);
+  await call('limited','personal/artwork',input,403);
+  await call(null,'personal/artwork',input,401);
+  for (const user of ['friend','owner']) {
+    assert.equal((await call(user,'capabilities')).xManualDailyLimit,null);
+    assert.equal((await call(user,'personal/artwork',input)).items.length,1);
+    const data=await call(user,'personal/artwork',{event:'C109',account:'mock_shop',menu:true,cover:true});
+    assert.equal(data.account,'mock_shop');
+    assert.equal(data.searchError,undefined);
+  }
+  for (const key of xKeys) assert.equal(sql.prepare('SELECT count FROM ai_quota WHERE key=?').get(key).count,999);
+  sql.exec('UPDATE watch SET run_at=0');
+  fill('site-viewer:email-friend:provider:x:watch');
+  const beforeWatch=reads;
+  await call('friend','watch',{circleId},429);
+  assert.equal(reads,beforeWatch);
+  env.COMITOMO_UNLIMITED_X_LOOKUPS='0';
+  await call('friend','personal/artwork',input,429);
   env.COMITOMO_UNLIMITED_MENU_ANALYSIS='0';
   assert.equal((await call('friend','personal/artwork',input)).analysisIssue,'daily');
 });

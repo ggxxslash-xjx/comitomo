@@ -487,13 +487,15 @@ function analysisUsage(usage) {
 }
 const paidRoutes=new Set(['/api/personal/artwork','/api/personal/placement','/api/team/placement','/api/public-catalog/discover','/api/public-catalog/find-cover','/api/public-catalog/cover','/api/import-x','/api/watch']);
 // Deployment policy only. Authentication and permission checks happen before
-// any paid route. Neither stock monitoring nor X reads use this exemption.
+// any paid route. These switches never exempt live stock monitoring.
+const unlimitedXLookups=env=>env.COMITOMO_UNLIMITED_X_LOOKUPS==='1' && !env.liveWatch;
 const unlimitedMenuAnalysis=env=>env.COMITOMO_UNLIMITED_MENU_ANALYSIS==='1';
 const manualAnalysisLimits=[3,30], menuAnalysisLimit=60;
 const dailyXLimits={manual:[300,900],watch:[600,1800]};
 async function reserveProviderCall(env,provider) {
   if (!env.paidViewer) return; // The local runtime uses its own development credentials.
   const {DB:db,paidViewer,liveWatch}=env;
+  if (provider==='x' && unlimitedXLookups(env)) return;
   if (provider==='ai' && !liveWatch && unlimitedMenuAnalysis(env)) return;
   const limits=provider==='ai'?(liveWatch?[18,60]:manualAnalysisLimits):dailyXLimits[liveWatch?'watch':'manual'];
   const category='provider:'+provider+(liveWatch?':watch':':manual');
@@ -795,8 +797,8 @@ async function discoverBooth(db,env,input,actor) {
   const startTime=start-120*day;
   const stamp=now(), retryAt=stamp+boothLookupLifetime;
   if (stamp<=startTime+60000) return {status:'missing',retryAt};
-  await quota(db,{team_id:'inherited-booth-user:'+await hash(actor)},'search',120,day);
-  await quota(db,boothLookupScope,'search',600,day);
+  if (!unlimitedXLookups(env)) await quota(db,{team_id:'inherited-booth-user:'+await hash(actor)},'search',120,day);
+  if (!unlimitedXLookups(env)) await quota(db,boothLookupScope,'search',600,day);
   const number=event.slice(1);
   const terms='('+event+' OR #'+event+' OR "コミケ'+number+'" OR "コミケ '+number+'" OR "コミックマーケット'+number+'" OR "コミックマーケット '+number+'" OR "'+edition.season+number+'")';
   const dateParam=time=>new Date(time).toISOString().replace('.000Z','Z');
@@ -874,7 +876,7 @@ async function findCircleCover(db,env,input) {
     if (result.cover) return {cover:result.cover,source:result.coverSource,placementImage:result.placementImage};
     throw bad('No cover found for this event. Enter the artist’s cover post or add a local image.',404);
   }
-  await quota(db,{team_id:'public-catalog-discovery'},'find-cover',800,86400000);
+  if (!unlimitedXLookups(env)) await quota(db,{team_id:'public-catalog-discovery'},'find-cover',800,86400000);
   const posts=await remotePosts(env,'tweets/'+source.split('/').at(-1),{});
   const post=posts.find(p=>p.author===account && p.images.length && menuScore(p,event)>0);
   if (!post) throw bad('No cover found for this event. Enter the artist’s cover post or add a local image.',404);
@@ -897,7 +899,7 @@ async function discoverMenu(db,env,input) {
   const savedSearch=!source && !archiveSearch[event] && await readPublicResource(db,'menus:v3:'+event+':'+account);
   let posts=savedSearch?.posts;
   if (!posts) {
-    await quota(db,scope,'menu-search',800,86400000);
+    if (!unlimitedXLookups(env)) await quota(db,scope,'menu-search',800,86400000);
     posts=source ? await remotePosts(env,'tweets/'+source.split('/').at(-1),{}) : await searchMenuPosts(env,account,event);
   }
   if (source && posts[0]?.author!==account) throw bad('This X post is from a different account.');
@@ -967,7 +969,8 @@ function menuFailure(error) {
 async function editionArtwork(db,env,input) {
   const event=requestedEdition(input.event);
   let account=username(input.account);
-  const name=str(input.circleName,160).normalize('NFKC');
+  const byArtist=!account && !input.circleName && !!input.artistName;
+  const name=str(byArtist?input.artistName:input.circleName,160).normalize('NFKC');
   if (!account && (!name || /["\\\r\n]/.test(name))) return {unresolved:true};
   const wantCover=input.cover===true, wantMenu=input.menu===true, refresh=input.refresh===true;
   const exact=input.retryMenu===true;
@@ -994,32 +997,39 @@ async function editionArtwork(db,env,input) {
   const search=async query=>{
     const {start,end}=artworkWindow(event);
     const timestamp=ms=>new Date(ms).toISOString().replace('.000Z','Z');
-    await quota(db,scope,'artwork-search',1000,86400000,'The site has reached its daily artwork search allowance.');
+    if (!unlimitedXLookups(env)) await quota(db,scope,'artwork-search',1000,86400000,'The site has reached its daily artwork search allowance.');
     return remotePosts(env,'tweets/search/all',{query:query+' -is:retweet',max_results:'20',start_time:timestamp(start),
       ...(end<now()-60000?{end_time:timestamp(end)}:{})});
   };
-  let identityPosts=[];
+  let identityPosts=[],matchedCircleNames;
   let liveDisplay='', profileAfterSearchError=false;
   // A name alone does not identify an X account. Require an unambiguous self-announcement.
   if (!account) {
     const posts=await search('"'+name+'" ('+eventTerms.join(' OR ')+')');
     identityPosts=posts;
-    const authors=new Set(posts.filter(p=>{
-      const caption=p.text.normalize('NFKC');
+    const key=value=>value?.normalize('NFKC').toLowerCase().replace(/\s+/g,'');
+    const candidates=new Map();
+    for (const post of posts) {
+      if (!post.author || !artworkEdition(post,event)) continue;
+      const caption=post.text.normalize('NFKC');
+      if (/お手伝い|ゲスト|委託先|売り子|ご紹介|落選|欠席|参加を見送/.test(caption)) continue;
+      const participating=/参加します|参加いたします|出展します|配置され(?:ました|ています)|スペースを(?:いただ|頂)きました|当選しました/.test(caption);
+      if (!participating && !(byArtist && artworkMenu(post) && post.images.length)) continue;
       const names=[...caption.matchAll(/サークル(?:名)?\s*[:：]?\s*(?:「([^」]+)」|『([^』]+)』)/g)].map(m=>m[1] || m[2]);
       const plain=caption.match(/サークル名\s*:\s*([^、。\n]+)/)?.[1]?.trim();
-      const key=value=>value?.normalize('NFKC').toLowerCase().replace(/\s+/g,'');
-      const ownName=xDisplayName(p.authorName,event).artist;
-      const namedCircle=[...names,plain,ownName].some(value=>value && key(value)===key(name));
-      return artworkEdition(p,event) && p.author && namedCircle &&
-        /参加します|参加いたします|出展します|配置され(?:ました|ています)|スペースを(?:いただ|頂)きました|当選しました/.test(caption) &&
-        !/お手伝い|ゲスト|委託先|売り子|ご紹介/.test(caption);
-    }).map(p=>p.author));
-    if (authors.size!==1) return {unresolved:true};
-    [account]=authors;
+      if (plain && !names.length) names.push(plain);
+      const ownName=xDisplayName(post.authorName,event).artist;
+      // A mention of the artist, or a circle of the same name, is not authorship.
+      if (key(ownName)!==key(name) && (byArtist || !names.some(n=>key(n)===key(name)))) continue;
+      if (!candidates.has(post.author)) candidates.set(post.author,new Set());
+      for (const circle of names) candidates.get(post.author).add(str(circle));
+    }
+    if (candidates.size!==1) return {unresolved:true};
+    [account]=candidates.keys();
+    if (byArtist) matchedCircleNames=[...candidates.get(account)];
     liveDisplay=posts.find(p=>p.author===account)?.authorName || '';
   }
-  const result={account};
+  const result={account,...(byArtist?{matchedCircleNames}:{})};
   if (wantCover) {
     const cached=await readPublicResource(db,coverAccountKey(event,account));
     if (cached?.author===account && cached.cover) { result.cover=cached.cover; result.coverSource=cached.source; }
@@ -1176,7 +1186,7 @@ async function handleApi(request, env, pathname, context) {
         sync:!!viewer && !!env.DB,x:!!viewer?.paid && !!env.X_BEARER_TOKEN,ai:!!viewer?.paid && !!env.OPENAI_API_KEY,
         ...(creditAlertWindow?{creditAlertWindow}:{}),
         ...(viewer?.paid && unlimitedMenuAnalysis(env)?{unlimitedMenuAnalysis:true}:{}),
-        ...(viewer?.paid?{xManualDailyLimit:dailyXLimits.manual[0]}:{}),
+        ...(viewer?.paid?{xManualDailyLimit:unlimitedXLookups(env)?null:dailyXLimits.manual[0]}:{}),
         inheritedBooths:!!viewer?.paid && !viewer.local,viewer,emailLogin:emailLoginConfigured(env),
         membership:membership?{id:membership.id,event:membership.event,name:membership.team_name}:null
       });
@@ -1351,7 +1361,7 @@ async function handleApi(request, env, pathname, context) {
       }
       const key='cover:v2:'+event+':'+source.split('/').at(-1);
       const result=await cachedPublicResource(db,key,publicCacheLifetime,async()=>{
-        await quota(db,member,'cover',800,86400000);
+        if (!unlimitedXLookups(env)) await quota(db,member,'cover',800,86400000);
         const [post]=await remotePosts(env,'tweets/'+source.split('/').at(-1),{});
         if (post && !menuScore(post,event)) throw bad('This X post names a different edition.');
         const cover=photoArt(post?.images[0]);
@@ -1390,7 +1400,7 @@ async function handleApi(request, env, pathname, context) {
       if (!input.account) return json(await analyzeMenu([]));
       if (!circle.x) throw bad('Enter the circle\'s X account.');
       const {posts}=await cachedPublicResource(db,'menus:v3:'+event+':'+circle.x,5*60000,async()=>{
-        await quota(db,member,'menu-search',800,86400000);
+        if (!unlimitedXLookups(env)) await quota(db,member,'menu-search',800,86400000);
         return {posts:menuSources(await searchMenuPosts(env,circle.x,event),event)};
       });
       if (description || !posts.length) return json(await analyzeMenu(posts));

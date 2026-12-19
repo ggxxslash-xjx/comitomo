@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:102, date:'2026-12-07', notes:['If a circle name does not identify an X account, the app tries the public pen name once.']},
   {version:101, date:'2026-12-07', notes:['Circle initials and cover images now use the same frame.']},
   {version:100, date:'2026-12-07', notes:['Missing circle covers now show the first character of the circle name until a cover is available.']},
   {version:99, date:'2026-12-07', notes:['Circle notes now start at one line so the Save button is easier to reach.']},
