@@ -854,12 +854,13 @@ function profileForm() {
   const current=local;
   const days=DAYS.map((label,i)=>{
     const day=i+1;
-    return '<div class="entry-day">'+check(tr('Attend')+' '+label,'day'+day,current.activeDays.includes(day))+
-      select(tr('Entry ticket'),'ticket'+day,ticketOptions(current.tickets?.[day] || ''))+'</div>';
+    return '<div class="entry-day" role="group" aria-label="'+esc(label)+'">'+check(tr('Attend')+' '+label,'day'+day,current.activeDays.includes(day))+
+      select(tr('Entry ticket'),'ticket'+day,ticketOptions(current.tickets?.[day] || ''))+
+      select(tr('My starting hall'),'start'+day,hallOptions(current.starts?.[day] || ''))+'</div>';
   }).join('');
-  modal(tr('Attendance and entry tickets'),form('profile',
+  modal(tr('Attendance, tickets and starting halls'),form('profile',
     input(tr('My nickname'),'name',current.name,'required maxlength="32"')+
-    '<p class="form-note">'+tr('Tickets are saved per edition and date. Must-buy suggestions consider entry order, starting hall, and current workload.')+'</p>'+
+    '<p class="form-note">'+tr('Choose a ticket and starting hall for each day. The starting hall helps plan routes and suggest buyers.')+'</p>'+
     days+'<a href="'+editionTickets(EVENT)+'" target="_blank" rel="noopener noreferrer">'+tr('Official entry information')+' ↗</a>',
     tr('Save')));
 }
@@ -1059,8 +1060,7 @@ function routeView(board) {
   const route=routeForDate(ui.day,board,buyer);
   const {open,start,visits}=route;
   activeRoute=open;
-  const selectors='<div class="toolbar"><label>'+tr('View member')+'<select id="buyer">'+board.people.map(p=>option(p.id,p.name,buyer)).join('')+'</select></label>'+
-    (buyer===me()?'<label>'+tr('My starting hall')+'<select id="start">'+hallOptions(local.starts[ui.day])+'</select></label>':'')+'</div>';
+  const selectors='<div class="toolbar"><label>'+tr('View member')+'<select id="buyer">'+board.people.map(p=>option(p.id,p.name,buyer)).join('')+'</select></label></div>';
   const map=venuePanel(open,start,{hall:ui.mapHall,zoom:ui.mapZoom,pin:ui.mapPin,event:EVENT,browse:stop=>visits.get(stop.key)?.browse,meetingPoint:ui.meetingPin?.day===ui.day?ui.meetingPin.point:'',risk:stop=>routeRisk(stop,buyer)},esc);
   return '<div class="stack"><section class="card"><div class="card-head"><div><h2>'+tr('Event route')+'</h2><p>'+esc(dateLabel())+'</p></div><div class="actions">'+outings.actionBar()+'</div></div><div class="panel">'+selectors+
     taskShortcut(board)+(local.circles.some(c=>placementPending(c) && inheritedEdition(c))?
@@ -1287,6 +1287,7 @@ function ledgerView(board,books) {
   return {day:'<div class="stack">'+dailyLedger(board,books,nameFor)+handoff+'</div>',event:eventLedger(pairs,nameFor,board)};
 }
 function dayWorkspace(content) {
+  const start=local.starts?.[ui.day];
   const dates=DAYS.map((label,i)=>{
     const day=i+1, selected=ui.day===day;
     return '<button type="button" id="day-tag-'+day+'" class="day-btn'+(selected?' active':'')+'" data-band="'+day+'" data-action="day" data-id="'+day+'" aria-controls="active-day-content" aria-pressed="'+selected+'">'+
@@ -1294,7 +1295,9 @@ function dayWorkspace(content) {
   }).join('');
   return '<fieldset class="day-workspace" data-band="'+ui.day+'"><legend><span class="days" role="group" aria-label="'+tr('Choose a date')+'">'+dates+'</span></legend>'+
     '<div id="active-day-content" role="region" aria-labelledby="day-tag-'+ui.day+'"><div class="day-context"><p>'+tr(ui.tab==='circles' && ui.allCircles?'The circle list covers every day of this event. Other sections show the selected day.':'This frame shows the selected day’s plans.')+'</p>'+
-    '<div class="date-ticket">'+mini(tr('Entry ticket')+' · '+ticketLabel(local.tickets?.[ui.day]),'profile','tickets')+'</div></div>'+content+'</div></fieldset>';
+    '<div class="date-ticket"><button type="button" class="mini-btn" data-action="profile" data-id="tickets">'+
+      '<span>'+tr('Entry ticket')+' · '+esc(ticketLabel(local.tickets?.[ui.day]))+'</span>'+
+      '<span>'+icon('pin')+tr('My starting hall')+' · '+esc(start?zoneLabel(start):tr('Not set'))+'</span></button></div></div>'+content+'</div></fieldset>';
 }
 // @standard
 const authReturn=()=>editionPath(EVENT)+(showArchive?'&archive=1':'')+(location.hash.match(/^#(?:invite=[a-f0-9]{64}|team|(?:support|task|stock|meeting)=[123])$/)?.[0] || '');
@@ -3583,7 +3586,6 @@ root.addEventListener('change',e=>{
   if (target.id==='event-selection' && editionExists(target.value) && target.value!==EVENT) location.assign(editionPath(target.value));
   if (target.id==='venue-hall') { ui.mapHall=target.value; ui.mapZoom=1; render(); root.querySelector('#venue-hall')?.focus({preventScroll:true}); }
   if (target.id==='buyer') { ui.buyer=target.value; ui.mapHall=''; ui.mapZoom=1; ui.mapPin=null; render(); }
-  if (target.id==='start') { local.starts[ui.day]=target.value; modify(true); }
   if (target.dataset.action==='handoff') {
     if (target.checked) local.checks[target.dataset.id]=true; else delete local.checks[target.dataset.id];
     modify(true);
@@ -3962,7 +3964,8 @@ dialog.addEventListener('submit',async event=>{
       local.name=field('name').slice(0,32);
       local.activeDays=eventDays.filter(n=>fields.has('day'+n));
       local.tickets=Object.fromEntries(eventDays.map(day=>[day,entryTicket(field('ticket'+day))]).filter(([,ticket])=>ticket));
-      finish(tr('Attendance and tickets saved.'),true);
+      local.starts=Object.fromEntries(eventDays.map(day=>[day,hallName(field('start'+day))]).filter(([,hall])=>hall));
+      finish(tr('Attendance, tickets and starting halls saved.'),true);
     } else if (type==='create' || type==='join') {
       const invite=field('invite').match(/(?:^|#invite=)([a-f0-9]{64})$/)?.[1];
       if (type==='join'&&!invite) throw Error(tr('Enter a valid invite link or code.'));

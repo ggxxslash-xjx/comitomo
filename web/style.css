@@ -507,9 +507,17 @@ html:not([lang=zh-CN]) .mode-btn{padding-inline:7px;font-size:.76rem}
 .inherit-heading p,.catalog-color small{font-size:.78rem;color:var(--muted);line-height:1.45}
 .inherit-row .btn{min-height:37px;padding-inline:9px;font-size:.8rem}
 .inherit-card .panel{max-height:min(57vh,495px);overflow:auto}
-.date-ticket .mini-btn{min-height:34px}
-.entry-day{display:flex;justify-content:space-between;align-items:end;gap:9px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:6px 0}
-.entry-day label:not(.check){flex:1 1 120px;max-width:195px}
+.date-ticket{min-width:0}
+.date-ticket .mini-btn{min-height:38px;flex-wrap:wrap;gap:3px 14px;padding-block:6px;white-space:normal;color:var(--blue-dark)}
+.date-ticket .mini-btn span{display:inline-flex;align-items:center;gap:4px}
+.date-ticket .mini-btn svg{width:15px;height:15px}
+.entry-day{display:grid;grid-template-columns:1fr 1fr 1fr;align-items:end;gap:6px 10px;border-bottom:1px solid var(--line);padding-bottom:10px}
+.entry-day .check{min-height:40px}
+@media(max-width:560px){
+  .entry-day{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .entry-day .check{grid-column:1/-1;min-height:26px}
+  .entry-day select{padding-inline:7px 25px}
+}
 .catalog-colors{margin:0;border:1px solid var(--line);border-radius:8px;padding:9px;min-width:0}
 .catalog-colors legend{font-weight:700;padding-inline:4px;font-size:.84rem}
 .catalog-color{padding:8px 0;border-bottom:1px solid var(--line)}

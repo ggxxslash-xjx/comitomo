@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Set your starting hall next to each day’s ticket instead of on the map.": ["出発地の設定を地図から各日の入場券の横に移しました。","「我的起点」已从地图移至每天的入场票旁。","「我的起點」已從地圖移至每天的入場票旁。","Set your starting hall next to each day’s ticket instead of on the map.","출발 위치 설정을 지도에서 날짜별 입장권 옆으로 옮겼습니다."],
   "Routes now use the white cross-aisles between booths to avoid detours.": ["島の間の白い横通路も使い、遠回りを減らしました。", "路线可穿过摊位间的白色横向通道，减少绕行。", "路線可穿過攤位間的白色橫向通道，減少繞行。", "Routes now use the white cross-aisles between booths to avoid detours.", "부스 사이의 흰색 가로 통로를 이용해 우회 경로를 줄였습니다."],
   "Fixed route gaps in narrow aisles in East Halls 1 to 3.": ["東1〜3ホールの狭い通路で途切れていたルートを修正しました。", "修复了东1至3馆部分狭窄通道的路线中断问题。", "修正了東1至3館部分狹窄通道的路線中斷問題。", "Fixed route gaps in narrow aisles in East Halls 1 to 3.", "동1~3홀의 좁은 통로에서 경로가 끊기는 문제를 수정했습니다."],
   "The offline day sheet shows a buyer only after they claim the item.": ["オフライン用しおりには、商品の購入を引き受けた人だけを表示します。", "离线一页纸只在代买人确认领取商品后显示姓名。", "離線一頁行程只在代購人確認領取商品後顯示姓名。", "The offline day sheet shows a buyer only after they claim the item.", "오프라인 일정표에는 구매를 맡은 사람의 이름만 표시됩니다."],
@@ -289,8 +290,8 @@ export const translations = {
   "Find this edition’s menu": ["今回のお品書きを探す","查本届品书","找這一屆的品書","Find this edition’s menu","이번 회차 판매 목록 찾기"],
   "Enter this edition’s booth": ["今回のスペースを入力","填写本届摊位","填寫這一屆的攤位","Enter this edition’s booth","이번 회차 부스 입력"],
   "Circles and priorities carry over. Check X or the official Web Catalog for this edition’s date and booth before planning purchases.": ["前回のサークルと訪問優先度を引き継ぎました。Xや公式Webカタログで今回の参加日と配置を確認してから購入を計画できます。","沿用上届社团和标签。请从 X 或官方 Web Catalog 确认本届参展日和摊位，再安排采购。","已沿用上一屆的社團和標籤。請從 X 或官方 Web Catalog 確認這一屆的參展日和攤位，再安排採購。","Circles and priorities carry over. Check X or the official Web Catalog for this edition’s date and booth before planning purchases.","지난 회차의 서클과 우선순위를 이어받았습니다. X나 공식 Web Catalog에서 이번 회차의 참가일과 부스를 확인한 뒤 구매를 계획하세요."],
-  "Attendance and entry tickets": ["参加日と入場券","出席与入场票","出席與入場票","Attendance and entry tickets","참가일과 입장권"],
-  "Tickets are saved per edition and date. Must-buy suggestions consider entry order, starting hall, and current workload.": ["券種は開催回と日付ごとに保存されます。必ず買う商品は、券種・出発地点・担当数を考慮して、早く入場できるメンバーに優先して提案します。","票种按届次和日期保存。拼团会结合票种、起点和任务量，优先向较早入场的成员建议必买任务。","票種按屆次和日期儲存。團購會考量票種、起點和任務量，優先向較早入場的成員建議必買任務。","Tickets are saved per edition and date. Must-buy suggestions consider entry order, starting hall, and current workload.","입장권은 회차와 날짜별로 저장합니다. 꼭 사야 하는 상품은 입장 순서, 출발 위치와 담당 건수를 고려해 추천합니다."],
+  "Attendance, tickets and starting halls": ["参加日・入場券・出発地","出席、入场票与起点","出席、入場票與起點","Attendance, tickets and starting halls","참가일, 입장권 및 출발 위치"],
+  "Choose a ticket and starting hall for each day. The starting hall helps plan routes and suggest buyers.": ["日ごとに券種と出発地を設定できます。出発地はルート作成と買い出し担当の推薦に使います。","每天可分别设置票种和起点。起点用于规划路线和推荐代买人。","每天可分別設定票種和起點。起點用於規劃路線和推薦代買人。","Choose a ticket and starting hall for each day. The starting hall helps plan routes and suggest buyers.","날짜별로 입장권과 출발 위치를 설정하세요. 출발 위치는 경로 계획과 구매 담당자 추천에 사용됩니다."],
   "Official entry information": ["公式の入場案内を見る","查看官方入场说明","查看官方入場說明","Official entry information","공식 입장 안내 보기"],
   "Color code {id}": ["色番号 {id}","颜色编号 {id}","色號 {id}","Color code {id}","색상 번호 {id}"],
   "Keep existing priority": ["既存の優先度を使う","沿用现有标签","沿用現有標籤","Keep existing priority","기존 우선순위 유지"],
@@ -300,7 +301,7 @@ export const translations = {
   "By default, priorities you set manually for this event are kept. Select this to update them using the colors you assigned above.": ["通常は今回の開催分で手動設定した優先度を保持します。チェックすると、上で選んだ色ごとの優先度に更新します。","默认保留你为本届社团手动设置的优先级。勾选后，按上方选定的颜色规则更新。","預設保留你為本屆社團手動設定的優先順序。勾選後，依上方選定的顏色規則更新。","By default, priorities you set manually for this event are kept. Select this to update them using the colors you assigned above.","기본적으로 이번 행사에서 직접 정한 우선순위를 유지합니다. 선택하면 위에서 색상별로 지정한 우선순위로 변경합니다."],
   "Added {added}, updated {updated}, already registered {unchanged}.": ["{added}件追加、{updated}件更新、{unchanged}件は登録済みです。","新增 {added} 个，更新 {updated} 个，已有 {unchanged} 个无需导入。","新增 {added} 個，更新 {updated} 個，已有 {unchanged} 個無需匯入。","Added {added}, updated {updated}, already registered {unchanged}.","추가 {added}개, 업데이트 {updated}개, 이미 등록된 서클 {unchanged}개."],
   "Confirm this edition’s date and booth before sharing the circle.": ["今回の参加日と配置を確認してからサークルを共有してください。","请先确认本届日期和摊位，再共享社团。","請先確認這一屆的參展日和攤位，再共享社團。","Confirm this edition’s date and booth before sharing the circle.","이번 회차의 참가일과 부스를 확인한 뒤 서클을 공유하세요."],
-  "Attendance and tickets saved.": ["参加日と券種を保存しました。","已保存出席安排和票种。","已儲存出席安排和票種。","Attendance and tickets saved.","참가일과 입장권을 저장했습니다."],
+  "Attendance, tickets and starting halls saved.": ["参加日・入場券・出発地を保存しました。","已保存出席安排、票种和起点。","已儲存出席安排、票種和起點。","Attendance, tickets and starting halls saved.","참가일, 입장권 및 출발 위치를 저장했습니다."],
   "Priority task for you": ["優先して引き受ける候補","建议优先接单","建議優先接單","Priority task for you","우선 구매 추천"],
   "This X post names a different edition.": ["このX投稿には別の開催回が記載されています。","这条 X 帖文标注的是其他届次。","這則 X 貼文標示的是其他屆次。","This X post names a different edition.","이 X 게시물에는 다른 회차가 표시되어 있습니다."],
   "Day {day}": ["{day}日目","第 {day} 天","第 {day} 天","Day {day}","{day}일차"],

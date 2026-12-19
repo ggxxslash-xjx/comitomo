@@ -45,11 +45,18 @@ for (const engine of [webkit,chromium]) {
     await page.evaluate(() => {
       const key = 'comike-together-v1';
       const state = JSON.parse(localStorage.getItem(key));
+      state.local.starts = {1:'西1',3:'东2'};
       state.local.tickets = {1:'pm', 2:'unknown-type'};
       localStorage.setItem(key, JSON.stringify(state));
     });
     await page.reload();
     await page.locator('.date-ticket [data-action=profile]').click();
+    assert.equal(await dialog.locator('.entry-day').count(),3);
+    const start=day=>dialog.locator('[name=start'+day+']');
+    assert.equal(await start(1).inputValue(),'西1');
+    assert.equal(await start(3).inputValue(),'东2');
+    await start(2).selectOption('东7');
+    await start(3).selectOption('');
     assert.equal(await dialog.locator('[name=ticket1]').inputValue(), 'pm');
     assert.equal(await dialog.locator('[name=ticket2]').inputValue(), '');
     const tickets = dialog.locator('[name=ticket2]');
@@ -59,6 +66,15 @@ for (const engine of [webkit,chromium]) {
     await submit('profile');
     const saved=p=>p.evaluate(()=>JSON.parse(localStorage.getItem('comike-together-v1')).local);
     assert.equal((await saved(page)).tickets[2],'early');
+    const starts={1:'西1',2:'东7'};
+    assert.deepEqual((await saved(page)).starts,starts);
+    await page.locator('#day-tag-2').click();
+    const settings=page.locator('.date-ticket [data-action=profile]');
+    assert.match(await settings.innerText(),/東7/);
+    await settings.click();
+    await start(2).selectOption('西2');
+    await dialog.locator('[data-action=close]').click();
+    assert.deepEqual((await saved(page)).starts,starts);
     await page.locator('[data-action=backup-open]').click();
     const exported=page.waitForEvent('download');
     await dialog.locator('[data-action=backup-download]').click();
@@ -76,6 +92,7 @@ for (const engine of [webkit,chromium]) {
     await fresh.locator('#rows .circle-entry').first().waitFor();
     const restored=await saved(fresh);
     assert.equal(restored.circles.length,2);
+    assert.deepEqual(restored.starts,starts);
     assert.equal(restored.tickets[2],'early');
     const product=restored.circles.find(c=>c.name==='QA A').products[0];
     assert.equal(product.qty,3);
