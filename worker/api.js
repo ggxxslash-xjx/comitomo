@@ -1077,7 +1077,7 @@ async function editionArtwork(db,env,input) {
   if (!result.circleName && named) result.circleName=named[1].trim();
   if (refresh && url(input.knownSource)===result.source) return {...result,unchanged:true};
   const cached=await readPublicResource(db,publicMenuKey(event,menu.id));
-  if (cached?.items?.length && (!input.retryCrops || cached.items.every(p=>p.adult || p.art?.box))) return {...result,items:cached.items};
+  if (cached?.items?.length && (!input.retryCrops || cached.items.every(p=>p.art?.box))) return {...result,items:cached.items};
   try {
     await quota(db,scope,'menu-analysis',60,86400000);
     const {items,usage,newBookCover}=await analyze(env,[menu],'','import',[],event);

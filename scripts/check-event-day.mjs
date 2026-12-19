@@ -79,7 +79,8 @@ for (const engine of [webkit,chromium]) {
     assert.equal(await lightbox.locator('img').getAttribute('src'),coverUrl);
     await lightbox.locator('[type=submit]').click();
     const thumb=stop.locator('.team-product-thumb');
-    assert.equal(await thumb.innerText(),'18+');
+    assert.equal(await thumb.locator('image').getAttribute('href'),itemUrl);
+    assert.equal(await thumb.locator('template').count(),0);
     await thumb.click();
     assert.equal(await lightbox.locator('image').getAttribute('href'),itemUrl);
     assert.equal(await lightbox.locator('.cover-canvas > svg').getAttribute('viewBox'),'0 0 32 32');

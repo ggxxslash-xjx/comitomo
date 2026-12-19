@@ -42,7 +42,7 @@ for (const engine of [webkit,chromium]) {
       const key='comike-together-v1';
       if (localStorage.getItem(key)) return;
       const products=['月の標本 <test>','空色ノートと小さな星のポストカードセット'].map((name,i)=>({
-        id:'p'+i,name,price:500,qty:0,kind:'single',stock:'unknown',art:{url,width:600,height:800,box:[i*100,0,100,200]}
+        id:'p'+i,name,adult:i===0,price:500,qty:0,kind:'single',stock:'unknown',art:{url,width:600,height:800,box:[i*100,0,100,200]}
       }));
       const circles=[{id:'fixture',mediaDownloadRetryAt:Date.now()+60000,name:'Sample studio',day:1,hall:'東1',booth:'ア-01a',priority:'want',menuArt:{url},products}];
       localStorage.setItem(key,JSON.stringify({day:1,local:{name:'QA',activeDays:[1,2,3],circles,notices:[],checks:{},claims:{},tickets:{},starts:{},completed:[],currentSpot:{},visited:{},shortfalls:[]}}));
@@ -100,9 +100,15 @@ for (const engine of [webkit,chromium]) {
     await dialog.locator('[data-action=media-retry]').waitFor({state:'detached'});
     assert.ok((await saved())[2]);
     await close();
+    // Simulate an older installation with the sheet but no crop for a flagged item.
+    await page.evaluate(async ()=>(await import('./artwork.js')).saveArtwork('product','p0',null));
+    await page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{value:false}));
     await page.reload();
-    const tiles=page.locator('#rows .gallery-image');
+    const tiles=page.locator('#rows button.gallery-image');
     await tiles.first().locator('img').waitFor();
+    assert.ok((await saved())[1]);
+    assert.equal(await tiles.count(),2);
+    assert.equal(await page.locator('#rows .gallery-price .pill').filter({hasText:'18+'}).count(),1);
     for (const width of [320,768,390]) {
       await page.setViewportSize({width,height:844});
       for (const tile of await tiles.all()) {
@@ -120,8 +126,21 @@ for (const engine of [webkit,chromium]) {
     const preview=dialog.locator('.gallery-art-preview img');
     await preview.waitFor();
     assert.ok(await preview.evaluate(async img=>{await img.decode();return img.naturalHeight===640 && img.height>200 && img.width<=window.innerWidth;}));
+    await close();
+    await page.evaluate(()=>{
+      const key='comike-together-v1',data=JSON.parse(localStorage.getItem(key));
+      const [circle]=data.local.circles;
+      circle.products.push({...circle.products[0],id:'no-box',name:'Sample print',art:{url:circle.menuArt.url}},
+        {...circle.products[0],id:'unrelated',name:'Separate print',art:{url:'https://pbs.twimg.com/media/other.png'}});
+      localStorage.setItem(key,JSON.stringify(data));
+    });
+    await page.reload();
+    await page.locator('#rows [data-plan-product=no-box] .gallery-sheet').click();
+    assert.equal(await dialog.locator('.menu-sheet img').getAttribute('src'),(await saved())[0]);
+    assert.equal(await page.locator('#rows [data-plan-product=unrelated] button.gallery-image').count(),0);
+    assert.deepEqual(writes,['/api/personal/photo']);
     assert.deepEqual(errors,[]);
     assert.deepEqual(requests,[full,full,full,full]);
-    console.log(engine.name()+': original bytes, shared decode, selective recrop, failed download, reload, compact layout and preview passed');
+    console.log(engine.name()+': original bytes, shared decode, selective recrop, failed download, reload, 18+ offline recovery, preview and fallback passed');
   } finally { await browser.close(); }
 }

@@ -23,7 +23,7 @@ test('imports cropped X art for purchase options while excluding bundle componen
     assert.equal(payload.input[0].content.at(-1).image_url,photo);
     assert.equal(payload.input[0].content.at(-1).detail,'high');
     const items=[
-      {name:'新刊セット',kind:'set',price:1500,stock:'unknown',evidence:'',purchasable:true,imageIndex:0,imageBox:[50,70,700,500]},
+      {name:'新刊セット',kind:'set',price:1500,stock:'unknown',evidence:'',adult:true,purchasable:true,imageIndex:0,imageBox:[50,70,700,500]},
       {name:'セット内のしおり',kind:'single',price:null,stock:'unknown',evidence:'',purchasable:false,imageIndex:0,imageBox:[55,72,150,240]}
     ];
     return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({items})}]}],
@@ -36,7 +36,7 @@ test('imports cropped X art for purchase options while excluding bundle componen
   const response=await api(request,{COMITOMO_LOCAL_DEVELOPMENT:true,DB:db,X_BEARER_TOKEN:'mock-x',OPENAI_API_KEY:'mock-key'},'/api/import-x');
   assert.equal(response.status,200);
   const output=await response.json();
-  assert.deepEqual(output.items,[{name:'新刊セット',kind:'set',price:1500,stock:'unknown',evidence:'',
+  assert.deepEqual(output.items,[{name:'新刊セット',kind:'set',price:1500,stock:'unknown',adult:true,evidence:'',
     art:{url:photo,width:1000,height:2000,box:[50,70,700,500]},source}]);
   assert.deepEqual(output.usage,{inputTokens:2200,outputTokens:450,cachedTokens:256,writtenTokens:1024,estimatedUsd:0.0089256});
 });

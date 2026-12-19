@@ -1,5 +1,7 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Items marked 18+ now show their thumbnails directly. Tap to enlarge. Missing crops can be restored from saved menus offline.":["18+の商品の画像もそのまま表示し、タップで拡大できます。保存済みのお品書きから、オフラインでも不足している商品画像を復元します。","标注 18+ 的商品也会直接显示缩略图，点击即可放大。离线时也能从已保存的品书补回缺图。","標示 18+ 的商品也會直接顯示縮圖，點擊即可放大。離線時也能從已儲存的品書補回缺圖。","Items marked 18+ now show their thumbnails directly. Tap to enlarge. Missing crops can be restored from saved menus offline.","18+ 표시가 있는 상품도 썸네일이 바로 표시되며 누르면 확대됩니다. 저장한 메뉴에서 오프라인으로 누락된 이미지를 복원합니다."],
+  "Menu sheet":["お品書き","品书","品書","Menu","메뉴"],
   "The downloaded menu is smaller. Your saved images were kept.":["取得したお品書きの解像度が低いため、保存済みの画像を残しました。","下载到的品书分辨率更低，已保留本机图片。","下載到的品書解析度較低，已保留本機圖片。","The downloaded menu is smaller. Your saved images were kept.","다운로드한 메뉴의 해상도가 더 낮아 저장된 이미지를 유지했습니다."],
   "Item thumbnails now fit beside the title. Tap to enlarge, or refresh saved crops from the original X menu image.":["商品画像を商品名の横に小さく表示。タップで拡大でき、Xのお品書きの原寸画像から切り出し直せます。","商品缩略图移到名称旁，点击可放大。已保存的商品图可用 X 品书原图重新裁切。","商品縮圖移到名稱旁，點擊可放大。已儲存的商品圖可用 X 品書原圖重新裁切。","Item thumbnails now fit beside the title. Tap to enlarge, or refresh saved crops from the original X menu image.","상품명 옆의 작은 이미지를 누르면 확대됩니다. X의 원본 메뉴 이미지에서 다시 잘라낼 수도 있습니다."],
   "Refresh from the original X image":["Xの原寸画像から切り出し直す","用 X 原图重切","用 X 原圖重新裁切","Refresh from the original X image","X 원본 이미지에서 다시 자르기"],

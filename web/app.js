@@ -87,7 +87,6 @@ const eventDays = DAYS.map((_,i)=>i+1);
 const editionPath=event=>appBase+'?event='+event+'&lang='+encodeURIComponent(locale);
 const eventPath = appBase+'?event='+EVENT;
 const priorEdition=previousEdition(EVENT);
-const archiveReveal=new Set();
 const gallerySession='comitomo-gallery-session';
 const gallerySessionChange='comitomo-gallery-session-change';
 const defaultDay=EVENT==='C108'?1:2;
@@ -160,21 +159,19 @@ function productArtwork(p,localId='',allowRemote=false,linked=true,large=false) 
 function cover(circle,large=false,useLocal=true) {
   if (!circle) return '';
   const src=useLocal && localArtwork('circle',circle.id);
-  const poster=useLocal && !src && !circle.products.some(p=>p.adult) && localArtwork('menu',circle.id);
+  const poster=useLocal && !src && localArtwork('menu',circle.id);
   const title=circle.name+' · '+tr(poster?fullMenuLabel:'Circle cover');
   const art=src || poster?localImage(src || poster,title):
     productArtwork({id:circle.id,name:title,art:circle.cover},'',circle.shared===true,false);
   return zoomButton(art,title,large?'detail-cover':'tile cover-tile');
 }
-function zoomButton(art,title,classes,adult=false) {
+function zoomButton(art,title,classes) {
   if (!art) return '';
-  const label=tr(adult?'Show the image marked 18+ in the original post:':'Zoom in')+' · '+title;
-  const content=adult?'18+<template>'+art+'</template>':art;
-  return '<button class="cover-button '+classes+'" type="button" data-action="cover-preview" aria-haspopup="dialog" aria-controls="cover-preview" aria-label="'+esc(label)+'" title="'+esc(label)+'" data-title="'+esc(title)+'">'+content+'</button>';
+  const label=tr('Zoom in')+' · '+title;
+  return '<button class="cover-button '+classes+'" type="button" data-action="cover-preview" aria-haspopup="dialog" aria-controls="cover-preview" aria-label="'+esc(label)+'" title="'+esc(label)+'" data-title="'+esc(title)+'">'+art+'</button>';
 }
 function showCoverPreview(trigger) {
-  const source=trigger.querySelector('template')?.content || trigger;
-  const artwork=source.querySelector('img,svg')?.cloneNode(true);
+  const artwork=trigger.querySelector('img,svg')?.cloneNode(true);
   if (!viewer || !artwork) return;
   if (artwork instanceof HTMLImageElement) artwork.loading='eager';
   coverPreview.innerHTML='<form method="dialog" class="dialog-head"><h2 id="cover-preview-title">'+esc(trigger.dataset.title)+'</h2>'+
@@ -679,17 +676,24 @@ function planningFields(p,key=p.id) {
   return {min,toggle,quantity};
 }
 const stockFor=(p,group)=>group?.products.find(item=>item.key===productKey(p)) || p;
+function matchingMenu(circle,p) {
+  if (!circle || p.privateHistory) return '';
+  const sameSheet=p.art?.url ? p.art.url===circle.menuArt?.url :
+    postUrl(p.source) && postUrl(p.source)===postUrl(circle.menuSource);
+  return sameSheet?localArtwork('menu',circle.id):'';
+}
 function galleryProduct(circle,p,group,key=p.id) {
   const sample=key.startsWith('sample:');
   const shared=!!circle && sharedProduct(circle,p);
   const stock=stockFor(p,shared?group:null);
   const {toggle,quantity}=planningFields(p,key);
   const cardStatus=stockBadge(stock) || (shared?pill(tr('Group'),'blue'):'');
-  const adult=p.adult && !archiveReveal.has(key);
-  const art=adult?'18+':galleryArtwork(p,circle,sample);
-  const photo=art?'<button class="gallery-image'+(adult?' sample-adult':'')+'" type="button" data-action="gallery-preview" data-id="'+esc(key)+'" aria-label="'+esc(tr(adult?'Show the image marked 18+ in the original post:':'View item image')+' · '+p.name)+'">'+art+'</button>':'<div class="gallery-image gallery-placeholder" role="img" aria-label="'+esc(tr('No item image'))+'">—</div>';
+  const art=galleryArtwork(p,circle,sample);
+  const sheet=!art && matchingMenu(circle,p);
+  const label=tr(sheet?fullMenuLabel:'View item image')+' · '+p.name;
+  const photo=art || sheet?'<button class="gallery-image'+(sheet?' gallery-sheet':'')+'" type="button" data-action="gallery-preview" data-id="'+esc(key)+'" aria-label="'+esc(label)+'">'+(art || tr('Menu sheet'))+'</button>':'<div class="gallery-image gallery-placeholder" role="img" aria-label="'+esc(tr('No item image'))+'">—</div>';
   return '<article class="sample-product gallery-product'+(p.qty?' selected':'')+'" data-plan-product="'+esc(key)+'">'+photo+
-    '<div class="gallery-product-body">'+toggle+'<div class="gallery-price"><span>'+esc(p.price==null?tr('Price to confirm'):yen(p.price))+'</span>'+cardStatus+'</div>'+(stock.limit?'<p class="stock-hint">'+esc(limitNote(stock))+'</p>':'')+
+    '<div class="gallery-product-body">'+toggle+'<div class="gallery-price"><span>'+esc(p.price==null?tr('Price to confirm'):yen(p.price))+'</span>'+(p.adult?pill('18+','gray'):'')+cardStatus+'</div>'+(stock.limit?'<p class="stock-hint">'+esc(limitNote(stock))+'</p>':'')+
     '<div class="gallery-controls"><button class="gallery-memo" type="button" data-action="gallery-memo" data-id="'+esc(key)+'">'+tr(p.memo?'Edit note':'Add note')+'</button>'+quantity+'</div>'+
     (p.memo?'<p class="gallery-note">'+esc(p.memo)+'</p>':'')+'</div></article>';
 }
@@ -702,7 +706,7 @@ function planProducts(circle,products,group,{edit=false}={}) {
     if (riskStock(stock.stock)) details.push(stockLabels[stock.stock]);
     if (stock.limit) details.push(limitNote(stock));
     if (min && !p.privateHistory) details.push(tr('Bought')+' × '+min);
-    return '<div class="plan-item" data-plan-product="'+esc(p.id)+'">'+(p.adult?pill('18+','gray'):productArtwork(p,p.id,shared))+'<div class="grow">'+(p.privateHistory?'<strong>'+esc(p.name)+'</strong>':toggle)+'<small>'+esc(details.join(' · '))+'</small></div>'+(p.privateHistory?'':quantity)+(edit?mini(tr('Edit'),'plan-edit',p.id):'')+'</div>';
+    return '<div class="plan-item" data-plan-product="'+esc(p.id)+'">'+productArtwork(p,p.id,shared)+'<div class="grow">'+(p.privateHistory?'<strong>'+esc(p.name)+'</strong>':toggle)+'<small>'+esc(details.join(' · '))+'</small></div>'+(p.privateHistory?'':quantity)+(edit?mini(tr('Edit'),'plan-edit',p.id):'')+'</div>';
   }).join('');
 }
 function purchaseOverview() {
@@ -991,7 +995,7 @@ function routeDayChecklist(route) {
     const head='<div class="stop-content"><span class="stop-index '+(!i&&!skipped?'next':'')+'">'+(skipped?'✓':i+1)+'</span><div class="grow"><strong>'+esc(c.name)+'</strong>'+'<div class="route-priority">'+priorityBadge(c.priority)+browse+(!skipped && urgent?pill(tr('Visit sooner')+' · '+stockLabels[urgent],stockColors[urgent]):'')+'</div>'+'<p>'+esc([place?zoneLabel(place):'',c.booth].filter(Boolean).join(' · ') || tr('Booth not set'))+(pending.length?' · '+purchaseTotals(pending.flatMap(e=>e.lines)).remaining+' '+tr('left to buy'):'')+'</p></div>'+(myRoute?mini(tr(skipped?'Restore stop':'Skip stop'),'visit',c.key,day)+outings.circleButton(c.key,day):'')+'</div>';
     const products=pending.map(({p,lines})=>{
       const owners=lines.map(l=>'<div class="purchase-person"><div class="grow"><p>'+esc(person(board.people,l.owner))+' × '+(l.qty-l.bought)+(l.bought?' · '+tr('Bought')+' × '+l.bought:'')+'</p>'+(l.owner===me() && l.product.memo?'<p class="private-memo">'+esc(l.product.memo)+'</p>':'')+'</div>'+(myRoute && !c.shared?mini(tr('Record purchase'),'buy',l.id,day):'')+'</div>').join('');
-      return '<div class="purchase purchase-group">'+(p.adult?'':productArtwork(p,lines.find(l=>l.owner===me())?.product.id,c.shared))+'<div class="grow"><strong>'+esc(p.name)+' × '+purchaseTotals(lines).remaining+'</strong>'+stockInfo(p,purchaseTotals(lines).remaining)+owners+
+      return '<div class="purchase purchase-group">'+productArtwork(p,lines.find(l=>l.owner===me())?.product.id,c.shared)+'<div class="grow"><strong>'+esc(p.name)+' × '+purchaseTotals(lines).remaining+'</strong>'+stockInfo(p,purchaseTotals(lines).remaining)+owners+
         (myRoute?purchaseBatchButton(c,p):'')+'</div></div>';
     }).join('');
     return '<article class="stop"'+stopId+'>'+head+outings.stop(c,day,board,visits.get(c.key),myRoute)+products+'</article>';
@@ -1089,15 +1093,14 @@ function teamCover(group) {
   return '';
 }
 function teamProductThumb(group,product) {
-  let localId='', adult=false;
+  let localId='';
   for (const {circle,owner} of group.variants) {
     for (const item of circle.products) {
       if (productKey(item)!==product.key) continue;
-      if (item.adult) adult=true;
       if (owner===me() && localArtwork('product',item.id)) localId=item.id;
     }
   }
-  return zoomButton(productArtwork(product,localId,true,false),product.name,'team-product-thumb',adult);
+  return zoomButton(productArtwork(product,localId,true,false),product.name,'team-product-thumb');
 }
 function teamView(board) {
   if (localDemo && !local.demoGroup) return '<section class="card panel"><h2>'+esc(tr('Manage group'))+'</h2><p>'+esc(tr(demoGroupHelp))+'</p></section>';
@@ -1578,8 +1581,11 @@ function galleryPreview(key) {
   if (!product && !original) return;
   const item={...original,...product};
   const art=galleryArtwork(item,circle,!!sample,true);
-  if (!art) return;
-  if (item.adult) { archiveReveal.add(key); render(); }
+  if (!art) {
+    const sheet=matchingMenu(circle,item);
+    if (sheet) modal(item.name+' · '+tr(fullMenuLabel),'<a class="menu-sheet" href="'+esc(sheet)+'" target="_blank" rel="noopener">'+localImage(sheet,tr(fullMenuLabel))+'</a>');
+    return;
+  }
   const source=postUrl(item.source || sample?.source);
   modal(item.name,'<div class="gallery-art-preview">'+art+'</div>'+(source?'<div class="dialog-actions"><a class="btn link" href="'+esc(source)+'" target="_blank" rel="noopener noreferrer">'+tr('Original X post')+' ↗</a></div>':''));
 }
@@ -1686,7 +1692,7 @@ function mediaWork(circle) {
   return !!circle.pendingArtworkPost || missing.cover || missing.menu || needsCrops(circle) || pendingCrops(circle);
 }
 function pendingCrops(circle) {
-  return circle.products.some(p=>!p.privateHistory && !p.adult && artworkCrop(p.art) && !localArtwork('product',p.id));
+  return circle.products.some(p=>!p.privateHistory && artworkCrop(p.art) && !localArtwork('product',p.id));
 }
 function mediaStatus() {
   if (localDemo) return tr('Cover and menu images can be added from your device.');
@@ -1766,12 +1772,12 @@ function artworkInventory(circles) {
     const missingCover=!savedCover && !!coverRef?.url, missingMenu=!savedMenu && !!menuRef?.url;
     pending+=Number(missingCover)+Number(missingMenu);
     if (!savedCover && !savedMenu && !missingCover && !missingMenu) continue;
-    const image=(src,label,waiting,hide=false)=>src || waiting?'<span class="inventory-image">'+
-      (src && !hide?localImage(src,label):'')+'<small>'+esc(label+(waiting?' · '+tr('Download pending'):''))+'</small></span>':'';
+    const image=(src,label,waiting)=>src || waiting?'<span class="inventory-image">'+
+      (src?localImage(src,label):'')+'<small>'+esc(label+(waiting?' · '+tr('Download pending'):''))+'</small></span>':'';
     cards.push('<button class="inventory-card" type="button" data-action="circle-media" data-id="'+esc(circle.id)+'"><b>'+
       esc(circle.name)+'</b><small>'+esc(dateLabel(circle.day) || tr('Date unconfirmed'))+'</small><span class="inventory-images">'+
       image(savedCover,tr(circle.bookCover?'New book cover':circle.placementImage?'Booth announcement image':'Circle cover'),missingCover)+
-      image(savedMenu,tr(fullMenuLabel),missingMenu,circle.products.some(p=>p.adult))+'</span></button>');
+      image(savedMenu,tr(fullMenuLabel),missingMenu)+'</span></button>');
   }
   return '<section class="inventory"><p>'+esc(tr('On this device: {covers} covers, {menus} menus. Another {pending} image links are known but not yet saved.',{covers,menus,pending}))+'</p>'+
     '<p>'+esc(tr('Item crops saved: {count}',{count:crops}))+'</p>'+(cards.length?'<div class="inventory-grid">'+cards.join('')+'</div>':'')+'</section>';
@@ -2010,7 +2016,7 @@ function inlineMediaNote(circle) {
   return note?'<small class="media-outcome">'+esc(tr(note))+'</small>':'';
 }
 function recropProducts(circle) {
-  return circle.products.filter(p=>!p.privateHistory && !p.adult && xPhotoSize(p.art?.url) && artworkCrop(p.art));
+  return circle.products.filter(p=>!p.privateHistory && xPhotoSize(p.art?.url) && artworkCrop(p.art));
 }
 function recropOptions(circle) {
   if (localDemo) return '';
@@ -2027,7 +2033,7 @@ async function refreshSheet(circle,fields,context) {
   const menu=localArtwork('menu',circle.id);
   const current=()=>dialog.open && currentModal===context && local.circles.includes(circle) &&
     context.sheet===circle.menuArt?.url && localArtwork('menu',circle.id)===menu &&
-    products.every(({p,art,src})=>circle.products.includes(p) && !p.adult && !p.privateHistory && p.art===art && localArtwork('product',p.id)===src);
+    products.every(({p,art,src})=>circle.products.includes(p) && !p.privateHistory && p.art===art && localArtwork('product',p.id)===src);
   const urls=new Set(products.map(({art})=>art.url));
   if (xPhotoSize(context.sheet)) urls.add(context.sheet);
   if (!urls.size) throw Error(tr('Choose an image.'));
@@ -2069,7 +2075,7 @@ function circleMediaForm(circle,onlinePreview=false) {
   const sources=[[circle.personalCoverSource,tr('Original X post')],[circle.linkedMenuPost,tr('Open the artist’s linked menu')]].filter(([src])=>postUrl(src))
     .map(([src,label])=>'<a class="artwork-source" target="_blank" rel="noopener noreferrer" href="'+esc(postUrl(src))+'">'+esc(label)+' ↗</a>').join('');
   const pending=(!menu && menuReference(circle)) || (!localArtwork('circle',circle.id) && (circle.personalCover || circle.cover)) ||
-    circle.products.some(p=>!p.adult && artworkCrop(p.art) && !localArtwork('product',p.id));
+    pendingCrops(circle);
   modal(circle.name+' · '+tr(mediaLabel),'<p class="form-note">'+esc(EVENT+' · '+tr('Add images from this device or look up this circle’s public artwork on X.'))+'</p>'+
     (matchMessages[circle.artworkMatch]?'<p class="form-note">'+tr(matchMessages[circle.artworkMatch])+'</p>':'')+
     (circle.artworkCheckedAt?'<p class="form-note">'+esc(tr('Last checked')+' · '+new Date(circle.artworkCheckedAt).toLocaleString(languageTag))+'</p>':'')+
@@ -2100,7 +2106,7 @@ function discoveryPreview(account,result,circle,placementMessage='') {
   const note=localDemo?'':result.items.length?tr('Check the items, event day, and booth. After saving, pick items and set quantities in prep mode.'):result.accountOnly?tr(autoMediaNote):tr('No items were found. Save the account to search again later or paste a link to the original post.');
   modal(tr('Review X import'),form('x-discover-confirm',
     (placementMessage?'<p class="form-note placement-result" role="status">'+esc(placementMessage)+(result.placementSource?' · <a href="'+esc(result.placementSource)+'" target="_blank" rel="noopener noreferrer">'+tr(postUrl(result.placementSource)?'Original X post':'View X profile')+'</a>':'')+'</p>':'')+(note?'<p class="form-note">'+esc(note)+'</p>':'')+cleanupPreview()+
-    (result.menuArt && !result.items.some(p=>p.adult)?'<div class="menu-sheet">'+productArtwork({name:tr(fullMenuLabel),art:result.menuArt},'',true,false,true)+'</div>':'')+
+    (result.menuArt?'<div class="menu-sheet">'+productArtwork({name:tr(fullMenuLabel),art:result.menuArt},'',true,false,true)+'</div>':'')+
     (profile.cover?productArtwork({name:profile.name,art:profile.cover},'',true,false,true):'')+
     (circle?'':input(tr('Circle name'),'name',profile.name,'required maxlength="160"'))+
     (needsLocation?'<div class="fields triple">'+select(tr('Date'),'day',option(0,tr('Date unconfirmed'),day)+DAYS.map((d,i)=>option(i+1,d,day)).join(''))+
@@ -2108,7 +2114,7 @@ function discoveryPreview(account,result,circle,placementMessage='') {
     (source?'<a class="artwork-source" href="'+esc(source)+'" target="_blank" rel="noopener noreferrer">'+tr('Original X post')+' ↗</a>':'')+
     (result.menuLink?'<a class="artwork-source" href="'+esc(result.menuLink)+'" target="_blank" rel="noopener noreferrer">'+tr('Open the artist’s linked menu')+' ↗</a>':'')+
     analysisNote(result)+
-    result.items.map(p=>'<div class="payment x-preview-item">'+(p.adult?pill(tr('Marked 18+ in original'),'gray'):productArtwork(p,'',!!artworkCrop(p.art),false))+'<div class="grow"><strong>'+esc(p.name)+'</strong><p>'+esc([p.kind==='set'?tr('Set'):tr('Single'),p.price==null?tr('Price to confirm'):yen(p.price)].join(' · '))+'</p></div></div>').join(''),tr('Save on this device'))+
+    result.items.map(p=>'<div class="payment x-preview-item">'+productArtwork(p,'',!!artworkCrop(p.art),false)+(p.adult?pill('18+','gray'):'')+'<div class="grow"><strong>'+esc(p.name)+'</strong><p>'+esc([p.kind==='set'?tr('Set'):tr('Single'),p.price==null?tr('Price to confirm'):yen(p.price)].join(' · '))+'</p></div></div>').join(''),tr('Save on this device'))+
     '<div class="dialog-actions">'+button(tr('Back to search'),'x-discover',{id:circle?.id})+'</div>',{cid:circle?.id,account,result});
 }
 function mergeDiscoveredCircle(planner,draft,{cid,account,result}) {
@@ -2139,7 +2145,7 @@ function mergeDiscoveredCircle(planner,draft,{cid,account,result}) {
   const items=result.items.filter(item=>!circle.products.some(p=>sharedProduct(circle,p) && productKey(p)===productKey(item)));
   putProducts(circle,items,result.source,false);
   if (result.menuArt && !localArtwork('menu',circle.id)) { circle.menuArt=result.menuArt; circle.menuSource=postUrl(result.source); }
-  if (result.menuArt && result.items.length) { circle.menuAnalyzedPost=postUrl(result.source); circle.analysisPending=result.items.some(p=>!p.adult && !artworkCrop(p.art)); }
+  if (result.menuArt && result.items.length) { circle.menuAnalyzedPost=postUrl(result.source); circle.analysisPending=result.items.some(p=>!artworkCrop(p.art)); }
   if (result.pendingSource) { circle.pendingArtworkPost=result.pendingSource; delete circle.mediaNextAt; }
   if (result.circle.artist && (!circle.artist || circle.artist==='@'+account)) circle.artist=xDisplayName(result.circle.artist,EVENT).artist;
   tidyCircleNames(circle);
@@ -2190,7 +2196,7 @@ async function saveFoundMenu(circle,result,current) {
     putProducts(circle,items,source,false);
     if (source) circle.menuAnalyzedPost=source;
   }
-  circle.analysisPending=!!result.analysisPending || !!result.items?.some(item=>!item.adult && !artworkCrop(item.art));
+  circle.analysisPending=!!result.analysisPending || !!result.items?.some(item=>!artworkCrop(item.art));
   if (result.analysisPending) return tr('Item analysis pending');
   if (result.unchanged) return tr('No newer menu found');
   return manual?tr('Local menu kept. The X post is available.'):tr('Found this event’s menu');
@@ -2207,18 +2213,19 @@ async function cacheDiscoveryArtwork(circle,items,quiet=false) {
   if (!quiet && failed) flash(tr('Some images could not be saved. Open Cover & menu to retry when online.'));
   return failed;
 }
-async function downloadMissingArtwork(circle,items) {
+async function downloadMissingArtwork(circle,items,localOnly=false) {
   const assets=new Map();
   const queue=(type,key,art)=>{
     if (!xPhotoSize(art?.url) || localArtwork(type,key)) return;
     const sheet=type==='product' && circle.menuArt?.url===art.url && localArtworkBlob('menu',circle.id);
+    if (localOnly && !sheet) return;
     const input=sheet || artworkUrl(art.url);
     if (!assets.has(input)) assets.set(input,[]);
     assets.get(input).push({type,key,art});
   };
   queue('circle',circle.id,circle.personalCover || circle.cover);
   queue('menu',circle.id,menuReference(circle));
-  for (const p of items) if (!p.adult && !p.privateHistory && artworkCrop(p.art)) queue('product',p.id,p.art);
+  for (const p of items) if (!p.privateHistory && artworkCrop(p.art)) queue('product',p.id,p.art);
   // Share a single decode and crop sequentially to bound mobile canvas memory.
   const results=await Promise.allSettled(Array.from(assets,async ([input,jobs])=>{
     const source=await openArtwork(input instanceof Blob?input:await readPublicPhoto(input));
@@ -2231,7 +2238,7 @@ async function downloadMissingArtwork(circle,items) {
     } finally { source.close(); }
   }));
   if (!local.circles.includes(circle)) return;
-  if (assets.size) {
+  if (assets.size && !localOnly) {
     artworkRedrawPending=true;
     redrawSavedArtwork();
   }
@@ -3524,7 +3531,6 @@ function clearViewer() {
   dialog.replaceChildren();
   currentModal={};
   toast.hidden=true;
-  archiveReveal.clear();
   clearArtwork();
   render();
 }
@@ -3601,7 +3607,17 @@ function openViewer(profile) {
   const stoppedSharing=!hasPlanningGroup() && stopSharingCircles();
   if (inherited.changed || stoppedSharing) modify(inherited.shared,false);
   render();
-  artworkReady=loadArtwork(viewer);
+  // Older versions skipped some crops. Recover them from the matching saved sheet
+  // before scheduling any network work, including when launched offline.
+  const planner=local;
+  artworkReady=loadArtwork(viewer).then(async()=>{
+    for (const circle of planner.circles) {
+      if (local!==planner || viewer?.id!==profile.id || backupRestoring) return;
+      if (circle.menuArt?.url && localArtwork('menu',circle.id) && pendingCrops(circle)) {
+        await downloadMissingArtwork(circle,circle.products,true);
+      }
+    }
+  });
   artworkReady.then(()=>{ if (viewer?.id===profile.id) { scheduleArtwork(); if (!dialog.open && !typing()) render(); } }).catch(()=>{});
   if (!localDemo && location.hash.startsWith('#invite=')) act('join').catch(error=>flash(error.message));
   const link=location.hash.match(/^#(support|task|stock|meeting)=([123])$/);
