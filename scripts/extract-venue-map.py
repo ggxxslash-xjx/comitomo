@@ -185,15 +185,13 @@ def write_region(event, page, region, bounds, size, font, floor, stalls):
         grid.polygon(relative(polygon),fill=1)
     for polygon in walls:
         grid.polygon(relative(polygon),fill=0)
-    margin = size/2 + 1
+    # Block the printed table footprint, including half the outline stroke.
+    # Round inward to grid points on both axes so white cross-aisles survive.
+    stroke = '.36'
+    margin = (size + float(stroke))/2
     for (x,y) in placed.values():
         start,end = relative([(x-margin,y-margin),(x+margin,y+margin)])
-        if region == 'east':
-            # In East 1–3 the narrow aisles run between columns. Truncating
-            # the left edge can block their only grid point. Keep the existing
-            # row ends so small breaks within a column do not become crossings.
-            start = (math.ceil(start[0]), start[1])
-        grid.rectangle([start,end],fill=0)
+        grid.rectangle([tuple(map(math.ceil,start)),tuple(map(math.floor,end))],fill=0)
     raw = image.tobytes()
     path_data = base64.b64encode(raw).decode('ascii')
 
@@ -206,7 +204,7 @@ def write_region(event, page, region, bounds, size, font, floor, stalls):
     svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="{left} {top} {right-left} {bottom-top}">
 <path fill="#fffcf8" stroke="#b6abb7" stroke-width="1" d="{polygon_path(floor)}"/>
 <path fill="#76677d" d="{polygon_path(walls)}"/>
-<path fill="#eae4f0" stroke="#b3a1bf" stroke-width=".36" d="{table_path}"/>
+<path fill="#eae4f0" stroke="#b3a1bf" stroke-width="{stroke}" d="{table_path}"/>
 <path stroke="#a78faa" stroke-dasharray="2 2" d="{division}"/>
 <g font-family="system-ui,sans-serif" fill="#62526c" text-anchor="middle" font-size="{font*.66:.2f}">{small_text}</g>
 <g font-family="system-ui,sans-serif" fill="#745a81" text-anchor="middle" font-weight="700" font-size="{font*1.45:.2f}">{blocks}</g>

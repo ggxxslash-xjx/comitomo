@@ -81,9 +81,16 @@ test('keeps both sides of the narrow East 1 aisles connected without crossing st
   for (const event of ['C109','C108']) {
     const {mapped,legs}=venueRoute(stops,{hall},event);
     assert.equal(legs.length,stops.length);
-    const tables=Object.values(floorView(hall,event).stalls);
-    // Approach カ07 via a side aisle, going around the end of the row.
-    assert.ok(legs[2].path.some(([,y])=>y>mapped[3].location.point[1]));
+    const {stalls}=floorView(hall,event);
+    const tables=Object.values(stalls);
+    // Cross immediately above カ07 in C109. In C108 the gap is two rows higher.
+    const [column,lower]=stalls[event==='C109'?'カ07':'カ09'];
+    const [,upper]=stalls[event==='C109'?'カ08':'カ10'];
+    const edge=(7.7+0.36)/2;
+    const cross=legs[2].path;
+    assert.ok(cross.some(([x,y],i)=>i && y===cross[i-1][1] &&
+      y>upper+edge && y<lower-edge && cross[i-1][0]<column && x>=column),event);
+    assert.ok(cross.every(([,y])=>y<=cross[0][1]),'no detour to the bottom of the row');
     for (const [i,{path}] of legs.entries()) {
       const label=event+' '+stops[i].booth;
       assert.ok(path.length>1,label);
@@ -93,10 +100,10 @@ test('keeps both sides of the narrow East 1 aisles connected without crossing st
       for (let j=1;j<path.length;j++) {
         const [x,y]=path[j-1], [u,v]=path[j];
         assert.ok(x===u || y===v);
-        // East hall tables are 7.7 map units wide, with one unit of clearance.
+        // The line must clear every table and its printed outline.
         assert.ok(!tables.some(([tx,ty])=>
-          tx>=Math.min(x,u)-4.85 && tx<=Math.max(x,u)+4.85 &&
-          ty>=Math.min(y,v)-4.85 && ty<=Math.max(y,v)+4.85),label);
+          tx>=Math.min(x,u)-edge && tx<=Math.max(x,u)+edge &&
+          ty>=Math.min(y,v)-edge && ty<=Math.max(y,v)+edge),label);
       }
     }
   }

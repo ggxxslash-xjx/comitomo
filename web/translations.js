@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Routes now use the white cross-aisles between booths to avoid detours.": ["島の間の白い横通路も使い、遠回りを減らしました。", "路线可穿过摊位间的白色横向通道，减少绕行。", "路線可穿過攤位間的白色橫向通道，減少繞行。", "Routes now use the white cross-aisles between booths to avoid detours.", "부스 사이의 흰색 가로 통로를 이용해 우회 경로를 줄였습니다."],
   "Fixed route gaps in narrow aisles in East Halls 1 to 3.": ["東1〜3ホールの狭い通路で途切れていたルートを修正しました。", "修复了东1至3馆部分狭窄通道的路线中断问题。", "修正了東1至3館部分狹窄通道的路線中斷問題。", "Fixed route gaps in narrow aisles in East Halls 1 to 3.", "동1~3홀의 좁은 통로에서 경로가 끊기는 문제를 수정했습니다."],
   "The offline day sheet shows a buyer only after they claim the item.": ["オフライン用しおりには、商品の購入を引き受けた人だけを表示します。", "离线一页纸只在代买人确认领取商品后显示姓名。", "離線一頁行程只在代購人確認領取商品後顯示姓名。", "The offline day sheet shows a buyer only after they claim the item.", "오프라인 일정표에는 구매를 맡은 사람의 이름만 표시됩니다."],
   "Group total": ["グループ合計","全团合计","全團合計","Group total","그룹 합계"],
