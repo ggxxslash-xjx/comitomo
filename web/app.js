@@ -2517,6 +2517,12 @@ function markStopComplete(key,day) {
   if (!modify(!!teamId)) return;
   flash(teamId?tr('Stop completed. The group route clue was updated.'):tr('Stop completed.'));
 }
+function circleAccount(value) {
+  const input=norm(value);
+  if (!/^@?[a-z0-9_]{1,15}$/i.test(input) &&
+      !/^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/@?[a-z0-9_]{1,15}(?:\/status\/\d+)?\/?(?:[?#]\S*)?$/i.test(input)) return '';
+  return handle(input);
+}
 function circleForm(c) {
   const locked = !!c && c.products.some(p=>p.bought || local.claims[me()+':'+p.id]?.qty);
   const board=stateBoard(c?.day || ui.day);
@@ -2530,7 +2536,9 @@ function circleForm(c) {
     input(tr('Lead creator (pen name)'),'artist',c && circleArtist(c),'maxlength="160"')+'</div>'+
     '<div class="fields triple">'+select(tr('Date'),'day',option(0,tr('Date unconfirmed'),c?.day??ui.day)+DAYS.map((d,i)=>option(i+1,d,c?.day??ui.day)).join(''))+
     select(tr('Hall'),'hall',hallOptions(c?.hall))+input(tr('Booth number'),'booth',c?.booth,'placeholder="ア-14a" maxlength="16"')+'</div>'+
-    '<div class="fields">'+input(tr('Circle\'s X account'),'x',c?.x?'@'+c.x:'',('placeholder="'+tr('@handle or profile URL')+'" maxlength="110"'))+
+    '<div class="fields circle-account-row"><div class="circle-account"><div><label for="circle-x">'+tr('Circle\'s X account')+'</label>'+
+    '<a hidden target="_blank" rel="noopener noreferrer">'+tr('Open X')+'</a></div>'+
+    '<input id="circle-x" name="x" value="'+esc(c?.x?'@'+c.x:'')+'" placeholder="'+esc(tr('@handle or profile URL'))+'" autocapitalize="none" spellcheck="false" maxlength="110"></div>'+
     select(tr('Visit priority'),'priority',priorityOptions(circlePriority(c?.priority)))+'</div>'+
     (hasPlanningGroup()?check(tr('Share this circle’s details with the group'),'shared',c?.shared):'')+
     (board.people.length>1?select(tr('Buyer (when shared)'),'assignee',option('',tr('Assign automatically'),c?.assignee)+board.people.map(p=>option(p.id,p.name,c?.assignee)).join('')):'')+
@@ -2538,6 +2546,16 @@ function circleForm(c) {
     textArea(tr('Private notes'),'memo',c?.memo,'rows="1" maxlength="1000"')+
     ('<p class="form-note">'+tr('Imports and new circles are private by default. Unsharing stops future access; members can retain copies they already saved.')+'</p>'),
   c?tr('Save circle'):tr('Add circle'))+products+(c?'<div class="dialog-actions">'+(locateBooth(c,EVENT)?button(tr('View booth map'),'map-circle',{id:c.id,day:c.day,icon:'pin'}):'')+(locked?'':button(tr('Delete circle'),'circle-delete',{id:c.id,class:'danger'}))+'</div>':''),{cid:c?.id});
+  const account=dialog.querySelector('#circle-x');
+  const profile=dialog.querySelector('.circle-account a');
+  const updateProfile=()=>{
+    const x=circleAccount(account.value);
+    profile.hidden=!x;
+    if (x) profile.href='https://x.com/'+x;
+    else profile.removeAttribute('href');
+  };
+  account.addEventListener('input',updateProfile);
+  updateProfile();
 }
 function peerCircle(group) {
   modal(group.name,cover(group.variants[0].circle,true)+'<p class="panel-text">'+esc([DAYS[group.day-1],group.hall?zoneLabel(group.hall):'',group.booth].filter(Boolean).join(' · '))+' · '+pill(tr('Shared'),'blue')+'</p>'+
@@ -3321,7 +3339,7 @@ dialog.addEventListener('submit',async event=>{
     } else if (type==='circle') {
       const previous=local.circles.find(c=>c.id===context.cid);
       const c=previous || {id:id(),products:[],memo:'',catalog:''};
-      const x=handle(field('x'));
+      const x=circleAccount(field('x'));
       if (field('x')&&!x) throw Error(tr('Enter a valid X handle or profile URL.'));
       const booth=boothName(field('booth'));
       if (field('booth')&&!booth) throw Error(tr('Enter a booth number such as ア-14a or け07b.'));

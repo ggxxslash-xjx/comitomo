@@ -220,6 +220,10 @@ input[type=checkbox]{appearance:none;min-height:0;width:20px!important;height:20
 input[type=checkbox]:checked{background:var(--blue);border-color:var(--blue)}
 input[type=checkbox]:checked:after{content:'✓';color:white;font-size:14px;font-weight:900}
 .fields{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.fields.circle-account-row{align-items:end;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+.circle-account{display:grid;gap:3px;min-width:0}
+.circle-account>div{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 5px}
+.circle-account a{color:var(--blue);font-size:.86rem;font-weight:650;line-height:24px;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
 .fields.triple{grid-template-columns:1fr 1fr 1fr}
 .dialog-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:6px;justify-content:flex-end}
 .form-note{color:var(--muted);font-size:.82rem}

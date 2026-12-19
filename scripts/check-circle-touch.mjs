@@ -75,6 +75,20 @@ for (const engine of [webkit,chromium]) {
       const save=editor.locator('[type=submit]'),memo=editor.locator('textarea[name=memo]');
       await editor.waitFor();
       const name=await editor.locator('[name=name]').inputValue();
+      const x=editor.locator('[name=x]'), profile=editor.locator('.circle-account a');
+      assert.equal(await profile.getAttribute('href'),'https://x.com/fixture_user');
+      assert.equal(await profile.getAttribute('target'),'_blank');
+      assert.equal(await profile.getAttribute('rel'),'noopener noreferrer');
+      for (const invalid of ['', 'https://invalid.example/name', 'fixture_user@invalid', 'f/other', '@abcdefghijklmnop']) {
+        await x.fill(invalid);
+        assert.equal(await profile.isVisible(),false);
+        assert.equal(await profile.getAttribute('href'),null);
+      }
+      await x.fill('https://twitter.com/TEST_02?lang=ja');
+      assert.equal(await profile.getAttribute('href'),'https://x.com/test_02');
+      await x.fill('@fixture_user');
+      assert.ok(await profile.isVisible());
+      assert.equal(await profile.getAttribute('href'),'https://x.com/fixture_user');
       assert.equal(await memo.getAttribute('rows'),'1');
       assert.ok((await memo.boundingBox()).height<50);
       const priority=editor.locator('[name=priority]');
