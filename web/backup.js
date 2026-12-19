@@ -48,7 +48,7 @@ function itemRecord(source,claim) {
     qty:Math.max(number(source.qty,99) || 0,purchased),bought:purchased,paid:number(personalReceipt?claim.paid:source.paid,9999999),
     price:number(source.price,9999999),shared:false,memo:text(source.memo,500),stock:stockState(source.stock),limit:stockLimit(source.limit),
     stockAt:number(source.stockAt) || 0,source:postUrl(source.source),
-    ...(art?{art}:{}),...(bool(source.adult)?{adult:true}:{}),...(bool(source.privateHistory)?{privateHistory:true}:{})};
+    ...(art?{art}:{}),...(bool(source.adult)?{adult:true}:{}),...(bool(source.keepPrivate)?{keepPrivate:true}:{}),...(bool(source.privateHistory)?{privateHistory:true}:{})};
 }
 function circleRecord(source,days,receiptFor) {
   if (!object(source) || !validId(source.id) || !text(source.name).trim() || !Array.isArray(source.products)) throw invalid();

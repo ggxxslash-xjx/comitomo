@@ -11,7 +11,7 @@ import {c108Samples,c108Artwork} from './c108-samples.js';
 import {circleInitial,dailyXMessages,clearXCreditAlert,hasCreditPause,xCreditNotice,updateArtworkAllowance,loadArtwork,clearArtwork,savedMenuTypes,localArtwork,localArtworkBlob,openArtwork,prepareArtwork,saveArtwork,saveArtworkBatch,backupArtwork,restoreBackupArtwork,catalogPage} from './artwork.js';
 import {floorDistance,floorView,locateBooth} from './venue.js';
 import {venuePanel} from './venue-view.js';
-import {menuPages,xPhotoSize,HALLS,id,yen,integer,price,norm,titleKey,cleanName,xDisplayName,placementSource,handle,postUrl,hallName,boothName,parseCatalog,decodeCatalog,localItems,putProducts,buildBoard,makeRoute,ledger,settlement,person,plannedPurchases,productKey,purchaseTotals,sameCircle,sharedProduct,observedStock,stockLimit,routeRisk,purchaseTaskKey,sharedReceipts,circlePriorities,circlePriority,priorityRank,ticketTypes,entryTickets,entryTicket,activeEntryTickets,sameCircleIdentity,inheritedEdition,inheritCircles,mergeCatalogCircles} from './core.js';
+import {menuPages,xPhotoSize,HALLS,id,yen,integer,price,norm,titleKey,cleanName,xDisplayName,placementSource,handle,postUrl,hallName,boothName,parseCatalog,decodeCatalog,localItems,putProducts,buildBoard,makeRoute,ledger,settlement,person,plannedPurchases,productKey,purchaseTotals,sameCircle,sharedProduct,pendingRequests,shareRequests,splitPrivateReceipt,observedStock,stockLimit,routeRisk,purchaseTaskKey,sharedReceipts,circlePriorities,circlePriority,priorityRank,ticketTypes,entryTickets,entryTicket,activeEntryTickets,sameCircleIdentity,inheritedEdition,inheritCircles,mergeCatalogCircles} from './core.js';
 import {createOutings,outingNoticeText} from './outings.js';
 import {backupArtworkKeys,exportBackup,importBackup,mergeBackup} from './backup.js';
 import {downloadFile} from './day-export.js';
@@ -967,7 +967,7 @@ function circleList(board) {
     const visible=products.filter(product=>!product.privateHistory);
     const plan=visible.length ?
       (ui.mode==='prep'?
-      '<div class="plan-bar"><span data-plan-count="'+esc(circle.id)+'">'+tr('Selected')+' × '+planCount(products)+'</span></div>':'')+
+      '<div class="plan-bar"><span data-plan-count="'+esc(circle.id)+'">'+tr('Selected')+' × '+planCount(products)+'</span><span data-share-pending>'+requestButton(circle)+'</span></div>':'')+
       (visible.length?'<div class="sample-products own-gallery">'+visible.map(product=>galleryProduct(circle,product,group)).join('')+'</div>':''):'';
     return '<div class="circle-entry">'+exampleLabel(circle)+'<div class="circle-row"><span class="circle-title">'+(cover(circle) || coverPlaceholder(circle.name))+'<button type="button" class="grow circle-open" data-action="circle-open" data-id="'+esc(circle.id)+'"'+dayAttribute(circle.day)+'><b>'+esc(circle.name)+'</b><small>'+esc([artist,circle.x && titleKey(circle.name)!==titleKey('@'+circle.x)?'@'+circle.x:'',itemCount].filter(Boolean).join(' · '))+'</small>'+inlineMediaNote(circle)+'</button></span><span class="cell place">'+esc(circle.booth || tr('Not set'))+'<small>'+esc(circle.hall?zoneLabel(circle.hall):tr('Hall not set'))+'</small></span><span class="cell">'+(shared?pill(tr('Group'),'blue','team'):pill(tr('Local'),'gray','lock'))+'</span><span class="cell circle-status">'+status+'</span><span class="cell row-chevron">'+icon('chevron')+'</span></div>'+plan+'</div>';
   }).join('');
@@ -1136,12 +1136,22 @@ function teamProductThumb(group,product) {
   }
   return zoomButton(productArtwork(product,localId,true,false),product.name,'team-product-thumb');
 }
+function sharedCircleRow(circle) {
+  const mine=circle.variants.filter(v=>v.owner===me());
+  const lines=circle.products.flatMap(p=>p.lines);
+  const total=purchaseTotals(lines).wanted;
+  const own=purchaseTotals(lines.filter(l=>l.owner===me())).wanted;
+  const place=[circle.hall?zoneLabel(circle.hall):'',circle.booth].filter(Boolean).join(' · ');
+  const summary=total?'<p>'+esc(tr('Group total {total} · My requests {mine}',{total,mine:own}))+'</p>':'';
+  return '<div class="payment team-circle-row">'+teamCover(circle)+'<div class="grow"><strong>'+esc(circle.name)+'</strong><p>'+esc(place)+'</p>'+summary+'</div>'+
+    mini(tr('View circle'),'circle-open',(mine[0] || circle.variants[0]).circle.id,circle.day)+'</div>'+
+    mine.map(v=>requestButton(local.circles.find(item=>item.id===v.circle.id))).join('');
+}
 function teamView(board) {
   if (localDemo && !local.demoGroup) return '';
   const shared=board.groups.filter(c=>c.shared).sort((a,b)=>priorityRank(a.priority)-priorityRank(b.priority));
   const catalog=hasPlanningGroup() && shared.length?'<section class="card"><div class="card-head"><div><h2>'+tr('Circles shared with the group')+'</h2><p>'+esc(dateLabel())+'</p></div></div><div class="panel">'+
-    shared.map(c=>'<div class="payment team-circle-row">'+teamCover(c)+'<div class="grow"><strong>'+esc(c.name)+'</strong><p>'+esc([c.hall?zoneLabel(c.hall):'',c.booth].filter(Boolean).join(' · '))+'</p></div>'+
-      mini(tr('View circle'),'circle-open',c.variants[0].circle.id,c.day)+'</div>').join('')+'</div></section>':'';
+    shared.map(sharedCircleRow).join('')+'</div></section>':'';
   const ownRoute=routeForDate(ui.day,board,me()).open;
   const nearby=new Set(ownRoute.map(c=>locateBooth(c,EVENT)?.hall || c.hall).filter(Boolean));
   const mySpot=local.currentSpot?.[ui.day];
@@ -1165,7 +1175,7 @@ function teamView(board) {
   return '<div class="stack">'+outings.meetingsCard(board,ui.day)+'<section class="card" id="team-tasks"><div class="card-head"><div><h2>'+tr('Group assignments')+'</h2><p>'+
     esc(dateLabel())+'</p></div></div><div class="panel">'+
     '<p class="panel-text">'+tr(ui.mode==='prep'?'Claim purchases by item. Quantities for the same item are combined.':'Offer to buy a group item on your route. The remaining quantity moves after the current buyer approves.')+'</p>'+
-    (rows || '<p class="empty">'+tr('No shared requests yet. Share a circle and enter the quantity you want.')+'</p>')+'</div></section>'+catalog+'</div>';
+    (rows || '<p class="empty">'+tr('No shared requests yet. Select items and share your requests from the circle list.')+'</p>')+'</div></section>'+catalog+'</div>';
 }
 const paymentRecords = () => snapshot?.payments || [];
 const involvingMe = row => row.from===me() || row.to===me();
@@ -1683,7 +1693,12 @@ function planChange(control,operation) {
     row.querySelector('[data-delta="1"]').disabled=next>=99;
   }
   const count=circle && root.querySelector('[data-plan-count="'+CSS.escape(circle.id)+'"]');
-  if (count) count.textContent=tr('Selected')+' × '+planCount(circleListProducts(circle));
+  if (count) {
+    count.textContent=tr('Selected')+' × '+planCount(circleListProducts(circle));
+    const pending=count.parentElement.querySelector('[data-share-pending]');
+    if (pending) pending.innerHTML=requestButton(circle);
+  }
+  if (circle && dialog.open && currentModal.cid===circle.id) refreshShareOptions(circle);
 }
 const batchTitle='Fill missing covers & menus';
 const matchMessages={noPost:'No matching announcement for this event',noPhoto:'Announcement found without a retrievable picture',noMatch:'Images found, but none identified as a cover or menu',unresolvedArtist:'Neither the circle name nor the pen name confirmed an X account. Enter it in circle details.',unresolved:'Could not identify an X account from the circle name. Enter the account in the circle details.'};
@@ -2563,6 +2578,33 @@ function circleAccount(value) {
       !/^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/@?[a-z0-9_]{1,15}(?:\/status\/\d+)?\/?(?:[?#]\S*)?$/i.test(input)) return '';
   return handle(input);
 }
+function requestButton(circle) {
+  if (!circle?.shared || !hasPlanningGroup()) return '';
+  const qty=pendingRequests(circle).reduce((sum,p)=>sum+p.qty-(p.bought || 0),0);
+  return qty?mini(tr('Share selected items')+' × '+qty,'share-requests',circle.id):'';
+}
+function requestChoices(circle,choices=new Map()) {
+  const products=pendingRequests(circle);
+  if (!products.length) return '';
+  return '<div class="request-choices"><p class="form-note">'+esc(tr('Only checked items and remaining quantities are shared. Notes and local images stay private.'))+'</p>'+
+    products.map(p=>{
+      const checked=choices.get(p.id) ?? !p.keepPrivate;
+      return '<label class="check"><input type="checkbox" name="request-item" value="'+esc(p.id)+'"'+(checked?' checked':'')+'>'+
+        '<span>'+esc(p.name)+'</span><strong>× '+(p.qty-(p.bought || 0))+'</strong></label>';
+    }).join('')+'</div>';
+}
+function refreshShareOptions(circle) {
+  const panel=dialog.querySelector('[data-share-options]');
+  if (!panel) return;
+  const choices=currentModal.requestChecks ??= new Map();
+  for (const n of panel.querySelectorAll('input')) choices.set(n.value,n.checked);
+  panel.innerHTML=requestChoices(circle,choices);
+  panel.hidden=!dialog.querySelector('[name=shared]').checked;
+}
+function reviewRequests(circle) {
+  if (!circle?.shared || !hasPlanningGroup() || !pendingRequests(circle).length) return;
+  modal(circle.name+' · '+tr('Share selected items'),form('share-requests',requestChoices(circle),tr('Share selected items')),{cid:circle.id});
+}
 function circleForm(c) {
   const locked = !!c && c.products.some(p=>p.bought || local.claims[me()+':'+p.id]?.qty);
   const board=stateBoard(c?.day || ui.day);
@@ -2580,7 +2622,8 @@ function circleForm(c) {
     '<a hidden target="_blank" rel="noopener noreferrer">'+tr('Open X')+'</a></div>'+
     '<input id="circle-x" name="x" value="'+esc(c?.x?'@'+c.x:'')+'" placeholder="'+esc(tr('@handle or profile URL'))+'" autocapitalize="none" spellcheck="false" maxlength="110"></div>'+
     select(tr('Visit priority'),'priority',priorityOptions(circlePriority(c?.priority)))+'</div>'+
-    (hasPlanningGroup()?check(tr('Share this circle’s details with the group'),'shared',c?.shared):'')+
+    (hasPlanningGroup()?check(tr(c && !c.shared?'Share this circle and its requests with the group':'Share this circle’s details with the group'),'shared',c?.shared)+
+      (c && !c.shared?'<div data-share-options hidden></div>':''):'')+
     (board.people.length>1?select(tr('Buyer (when shared)'),'assignee',option('',tr('Assign automatically'),c?.assignee)+board.people.map(p=>option(p.id,p.name,c?.assignee)).join('')):'')+
     input(tr('Official catalog URL · On this device'),'catalog',catalogPage(c?.catalog),'type="url" placeholder="https://webcatalog.circle.ms/…" maxlength="250"')+
     textArea(tr('Private notes'),'memo',c?.memo,'rows="1" maxlength="1000"')+
@@ -2656,11 +2699,9 @@ async function storeProduct(circle,draft,candidate={}) {
     delete local.checks[key];
     for (const entry of local.completed || []) if (entry.circleId===circle.id) delete entry.teamId;
   }
-  if (!wasShared && values.shared && product.bought>0) {
-    circle.products.push({...product,id:id(),qty:product.bought,shared:false,privateHistory:true});
-    values.qty=Math.max(0,values.qty-product.bought);
-    product.bought=0; product.paid=null;
-  }
+  if (!wasShared && values.shared) splitPrivateReceipt(circle,product,values);
+  if (values.shared) delete product.keepPrivate;
+  else if (wasShared || circle.shared) product.keepPrivate=true;
   if (riskStock(values.stock) && (product.stock!==values.stock || product.limit!==values.limit)) {
     local.notices.unshift({id:id(),title:circle.name,item:values.name,at:Date.now(),source:values.source,day:circle.day,circleId:circle.id});
   }
@@ -3051,6 +3092,7 @@ async function act(action,target,day=ui.day) {
       focusRouteDay(day,point);
     }
   }
+  else if (action==='share-requests') reviewRequests(local.circles.find(c=>c.id===target));
   else if (action==='manage-group' || (action==='nav' && target==='team')) {
     ui.tab='team';
     render();
@@ -3255,6 +3297,10 @@ dialog.addEventListener('change',event=>{
     field.querySelector('input').required=event.target.checked;
   }
   const target=event.target;
+  if (target.name==='shared' && target.form?.dataset.form==='circle') {
+    const circle=local.circles.find(c=>c.id===currentModal.cid);
+    if (circle) refreshShareOptions(circle);
+  }
   if (target.name==='priority' && target.form?.dataset.form==='circle') {
     // Reveal Save on shorter screens only if the priority label can stay in view.
     const save=target.form.querySelector('[type=submit]');
@@ -3525,6 +3571,13 @@ dialog.addEventListener('submit',async event=>{
     } else if (type==='support-report') {
       await supportMutation({action:'report',day:context.supportDay,zone:field('zone'),method:context.locationSource});
       finish(tr('Location shared with the group.'));
+    } else if (type==='share-requests') {
+      const circle=local.circles.find(c=>c.id===context.cid);
+      if (!circle?.shared || !hasPlanningGroup()) throw Error(tr('Share this circle with the group first.'));
+      const selected=new Set(fields.getAll('request-item'));
+      if (!selected.size) throw Error(tr('Select at least one item.'));
+      shareRequests(circle,selected,new Set([...formNode.querySelectorAll('[name=request-item]')].map(n=>n.value)));
+      finish(tr('Circle saved.'),true);
     } else if (type==='circle') {
       const previous=local.circles.find(c=>c.id===context.cid);
       const c=previous || {id:id(),products:[],memo:'',catalog:''};
@@ -3545,7 +3598,10 @@ dialog.addEventListener('submit',async event=>{
         for (const entry of local.completed || []) if (entry.circleId===c.id) delete entry.teamId;
       }
       if (previous?.shared && !shared) stopSharingCircle(c);
-      if (!previous?.shared && shared) for (const p of c.products) if (p.shared===undefined) p.shared=false;
+      if (!previous?.shared && shared) {
+        const offered=new Set([...formNode.querySelectorAll('[name=request-item]')].map(n=>n.value));
+        shareRequests(c,new Set(fields.getAll('request-item')),offered);
+      }
       const priority=circlePriority(field('priority'));
       const edited=priority!==circlePriority(c.priority) || c.priorityEdited===true;
       if (c.boothSource && (c.day!==day || c.hall!==hall || c.booth!==booth || c.x!==x)) delete c.boothSource;

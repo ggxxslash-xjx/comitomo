@@ -1,5 +1,10 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Group total {total} · My requests {mine}": ["合計 {total} 点 · 自分 {mine} 点","拼团共 {total} 件 · 我选了 {mine} 件","團購共 {total} 件 · 我選了 {mine} 件","Group total {total} · My requests {mine}","그룹 총 {total}개 · 내 요청 {mine}개"],
+  "Review selected items when sharing a circle. You can also add requests to a circle already shared.": ["サークル共有時に選択済みの商品を確認できます。共有済みのサークルにも購入希望を追加できます。", "共享社团时可核对已选商品，也可为已共享的社团补充待购需求。", "共享社團時可以核對已選商品，也可為已共享的社團補充待購需求。", "Review selected items when sharing a circle. You can also add requests to a circle already shared.", "서클을 공유할 때 선택한 상품을 확인하고 이미 공유한 서클에도 구매 요청을 추가할 수 있습니다."],
+  "Share selected items": ["選択した商品を共有", "共享已选商品", "共享已選商品", "Share selected items", "선택한 상품 공유"],
+  "Only checked items and remaining quantities are shared. Notes and local images stay private.": ["チェックした商品と未購入の数量だけを共有します。メモと端末の画像は共有しません。", "只共享下方勾选的商品及待购数量。备注和本机图片不共享。", "只共享下方勾選的商品與待購數量。備註與本機圖片不會共享。", "Only checked items and remaining quantities are shared. Notes and local images stay private.", "체크한 상품과 남은 구매 수량만 공유합니다. 메모와 기기 이미지는 공유하지 않습니다."],
+  "No shared requests yet. Select items and share your requests from the circle list.": ["購入希望の共有はまだありません。サークル一覧から商品を選んで共有してください。", "还没有共享的购买需求。请在社团清单中选择商品，再共享给拼团。", "還沒有共享的購買需求。請在社團清單中選擇商品，再共享給團員。", "No shared requests yet. Select items and share your requests from the circle list.", "아직 공유된 구매 요청이 없습니다. 서클 목록에서 상품을 선택하고 공유하세요."],
   "Reusable group codes now work until revoked. Manage group takes you to the controls.": ["参加コードは無効にするまで何度でも使えます。「グループ管理」で管理欄に移動します。", "拼团码可重复使用，直至团长作废或换码。「拼团管理」会直接定位到管理区。", "團購碼可重複使用，直到團長停用或換碼。「團購管理」會直接跳到管理區。", "Reusable group codes now work until revoked. Manage group takes you to the controls.", "그룹 코드를 폐기할 때까지 다시 쓸 수 있습니다. 그룹 관리에서 관리 영역으로 바로 이동합니다."],
   "Manage invite code": ["招待コードの管理", "邀请码管理", "邀請碼管理", "Manage invite code", "초대 코드 관리"],
   "Replace code": ["コードを再発行", "更换邀请码", "更換邀請碼", "Replace code", "코드 재발급"],
@@ -566,7 +571,6 @@ export const translations = {
   "Leave group": ["グループから退出","退出拼团","退出團購","Leave group","그룹 나가기"],
   "Shared requests are combined by circle and item, then assigned by starting hall and group size. You can choose a buyer in the shared circle's details.": ["共有した購入希望をサークルと商品ごとにまとめ、出発地と人数をもとに担当を割り当てます。担当者は共有サークルの詳細で指定できます。","共享社团的需求按社团和商品归并，再按起点和人数分配代买。可在自己的共享社团详情里指定买手。","共享社團的需求按社團和商品歸並，再按起點和人數分配代購。可在自己的共享社團詳細資料里指定購買負責人。","Shared requests are combined by circle and item, then assigned by starting hall and group size. You can choose a buyer in the shared circle's details.","공유한 구매 요청은 서클과 상품별로 합산한 뒤 출발 위치와 인원에 따라 배정합니다. 내가 공유한 서클의 상세 화면에서 담당자를 정할 수도 있습니다."],
   "· Buyer": ["· 購入担当","· 买手","· 購買負責人","· Buyer","· 구매 담당"],
-  "No shared requests yet. Share a circle and enter the quantity you want.": ["共有した購入希望がありません。サークルをグループ共有に設定し、希望数を入力してください。","还没有共享购买需求。先把愿意分享的社团设为「拼团共享」，再填写想买的数量。","還沒有共享購買需求。先把願意分享的社團設為「團購共享」，再填寫想買的數量。","No shared requests yet. Share a circle and enter the quantity you want.","공유 구매 요청이 없습니다. 원하는 서클을 그룹에 공유하고 구매할 수량을 입력하세요."],
   "Member": ["メンバー","成员","成員","Member","멤버"],
   "Cash help history": ["現金支援の記録","现金支援账目","現金支援帳目","Cash help history","현금 지원 정산"],
   "gave cash to": ["→","已交给","已交給","gave cash to","전달 완료"],

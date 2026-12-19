@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:109, date:'2026-12-19', notes:['Review selected items when sharing a circle. You can also add requests to a circle already shared.']},
   {version:108, date:'2026-12-19', notes:['Reusable group codes now work until revoked. Manage group takes you to the controls.']},
   {version:107, date:'2026-12-19', notes:['Updates are checked on launch, on return and every 30 minutes. The app reloads when idle.']},
   {version:106, date:'2026-12-19', notes:['One release across editions, with separate settings for each site.']},

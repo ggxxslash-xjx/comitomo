@@ -225,6 +225,35 @@ export function placementSource(value,account) {
 }
 
 export const sharedProduct = (circle,product) => circle.shared===true && product.shared!==false && !product.privateHistory;
+
+// Only the remaining personal demand may be offered to the group. The list
+// shown in the form is also the allowlist when a new menu arrives mid-edit.
+export function pendingRequests(circle) {
+  return circle.products.filter(p=>!p.privateHistory && !sharedProduct(circle,p) && p.qty>(p.bought || 0));
+}
+export function splitPrivateReceipt(circle,product,values) {
+  if (!(product.bought>0)) return;
+  circle.products.push({...product,id:id(),qty:product.bought,shared:false,privateHistory:true});
+  values.qty=Math.max(0,values.qty-product.bought);
+  product.bought=0;
+  product.paid=null;
+}
+export function shareRequests(circle,selected,offered) {
+  const candidates=pendingRequests(circle);
+  if (!circle.shared) {
+    for (const product of circle.products) product.shared=false;
+  }
+  for (const product of candidates) {
+    if (!offered.has(product.id)) continue;
+    if (!selected.has(product.id)) {
+      product.keepPrivate=true;
+      continue;
+    }
+    splitPrivateReceipt(circle,product,product);
+    product.shared=true;
+    delete product.keepPrivate;
+  }
+}
 export const productKey = p => [p.kind, titleKey(p.name)].join(':');
 const stockOrder=['unknown','available','limited','low','sold'];
 export const stockState = value => stockOrder.includes(value)?value:'unknown';

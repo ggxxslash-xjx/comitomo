@@ -216,6 +216,12 @@ dialog::backdrop{background:#171a3459;backdrop-filter:blur(2px)}
 [data-form="circle"] .dialog-actions{margin-top:0}
 [data-form="circle"] [type=submit]{scroll-margin-bottom:12px}
 @media(max-width:360px){.circle-names{grid-template-columns:1fr}}
+.request-choices{padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--soft,#f7f8ff)}
+.request-choices .check{min-height:38px;font-size:.86rem;line-height:1.35}
+.request-choices .check span{flex:1;overflow-wrap:anywhere}
+.request-choices .check strong{color:var(--blue);white-space:nowrap}
+.plan-bar{flex-wrap:wrap}
+.team-circle-row + [data-action="share-requests"]{margin:0 0 10px}
 .form .check{display:flex;align-items:center;gap:8px}
 input[type=checkbox]{appearance:none;min-height:0;width:20px!important;height:20px;flex:none;margin:0;padding:0;border-color:#a8b0d1;display:inline-grid;place-items:center;cursor:pointer}
 input[type=checkbox]:checked{background:var(--blue);border-color:var(--blue)}
