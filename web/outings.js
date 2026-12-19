@@ -252,8 +252,10 @@ export function createOutings(app,markup) {
         const lines=p.lines.filter(l=>(personal?l.owner:l.buyer)===me && l.qty>l.bought);
         if (!lines.length || !personal && p.stock==='sold') continue;
         const qty=lines.reduce((n,l)=>n+l.qty-l.bought,0);
-        const buyers=[...new Set(lines.map(l=>l.buyer).filter(b=>b && b!==me))];
-        const note=personal?[p.stock==='sold'?t('Sold out'):'',...buyers.map(b=>person(board.people,b))].filter(Boolean).join(' · '):'';
+        // A route suggestion or circle assignment is not an accepted item task.
+        const buyer=p.task?.buyer;
+        const confirmed=buyer && buyer===p.buyer && buyer!==me;
+        const note=personal?[p.stock==='sold'?t('Sold out'):'',confirmed?person(board.people,buyer):''].filter(Boolean).join(' · '):'';
         const ids=[...lines.map(l=>l.product.id),p.id];
         const image=p.adult || lines.some(l=>l.product.adult)?'':await thumbnail('product',ids);
         items.push({name:p.name,qty,note,image});

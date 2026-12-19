@@ -98,9 +98,52 @@ for (const engine of [webkit,chromium]) {
     }
     assert.equal(await book(b).locator('[data-action=share-item]').count(),0);
     assert.equal(await book(b,4).locator('[data-action=share-item]').count(),1);
+    // Both people want this item, but neither has accepted the suggested assignment.
+    for (const page of [a,b]) {
+      await nav(page,'route');await act(page,'outing-export').click();
+      const section=dlg(page).locator('section').filter({has:page.getByRole('heading',{name:'My remaining purchases'})});
+      const item=section.locator('.sheet-item').filter({hasText:names[3]});
+      await item.waitFor();assert.equal(await item.locator('small').count(),0);
+      await close(page);
+    }
+    // A circle-level assignment alone does not mean the person has claimed a product.
+    await nav(a,'circles');await edit();
+    await field(a,'assignee').selectOption({label:'Peer'});await submit(a,'circle');await dlg(a).waitFor({state:'hidden'});
+    await check(a,4);await check(b,4);
+    const task=async action=>{
+      await act(book(b),'task-'+action).click();await submit(b,'purchase-task');
+      await dlg(b).waitFor({state:'hidden'});await check(a,4);
+    };
+    async function sheet(claimed) {
+      await nav(a,'route');await act(a,'outing-export').click();
+      const shopping=dlg(a).locator('section').filter({has:a.getByRole('heading',{name:'My remaining purchases'})});
+      const item=shopping.locator('.sheet-item').filter({hasText:names[3]});
+      await item.waitFor();
+      assert.match(await item.innerText(),/× 1/);
+      assert.deepEqual(await shopping.locator('.sheet-item small').allTextContents(),claimed?['Peer']:[]);
+      await a.evaluate(()=>{
+        window.print=()=>{window.printed=[...document.querySelectorAll('#printed-day-plan .sheet-item small')].map(n=>n.textContent);};
+        window.printed=null;
+        window.drawn=[];
+        const ctx=CanvasRenderingContext2D.prototype;
+        window.originalText ??= ctx.fillText;
+        ctx.fillText=function(text,...args){window.drawn.push(text);return window.originalText.call(this,text,...args);};
+      });
+      await act(dlg(a),'outing-print').click();await a.waitForFunction(()=>window.printed!==null);
+      assert.deepEqual(await a.evaluate(()=>window.printed),claimed?['Peer']:[]);
+      const download=a.waitForEvent('download');await act(dlg(a),'outing-png').click();
+      assert.match((await download).suggestedFilename(),/\.png$/);
+      const drawn=await a.evaluate(()=>{CanvasRenderingContext2D.prototype.fillText=window.originalText;return window.drawn;});
+      assert.ok(drawn.includes(names[3]));
+      assert.equal(drawn.filter(text=>text==='Peer').length,claimed?1:0);
+      await close(a);
+    }
+    await sheet(false);
+    await task('claim');await sheet(true);
+    await task('release');await sheet(false);
     const sent=JSON.stringify(server.writes);
     for(const text of ['secret-circle-note',names[2],names[5],names[6]]) assert.ok(!sent.includes(text));
     assert.deepEqual(errors,[]);assert.deepEqual(server.errors,[]);
-    console.log(engine.name()+': C109 day 3, four of eight selected, peer counts, cancel, add, edit, same-item requests and private opt-in passed');
+    console.log(engine.name()+': C109 day 3, four of eight selected, peer counts, cancel, add, edit, same-item requests, private opt-in and confirmed offline buyers passed');
   } finally { await browser.close();await server.close(); }
 }

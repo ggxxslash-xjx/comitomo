@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "The offline day sheet shows a buyer only after they claim the item.": ["オフライン用しおりには、商品の購入を引き受けた人だけを表示します。", "离线一页纸只在代买人确认领取商品后显示姓名。", "離線一頁行程只在代購人確認領取商品後顯示姓名。", "The offline day sheet shows a buyer only after they claim the item.", "오프라인 일정표에는 구매를 맡은 사람의 이름만 표시됩니다."],
   "Group total": ["グループ合計","全团合计","全團合計","Group total","그룹 합계"],
   "Sharing this request will also share this circle’s details with the group.": ["この購入希望を共有すると、サークル情報もグループに共有されます。","共享这件商品的需求时，也会向拼团共享该社团的资料。","分享這件商品的需求時，也會向團員分享該社團的資料。","Sharing this request will also share this circle’s details with the group.","이 구매 요청을 공유하면 서클 정보도 그룹에 공유됩니다."],
   "Buyer {name}": ["購入担当 {name}", "代买人 {name}", "代購人 {name}", "Buyer {name}", "구매 담당 {name}"],
