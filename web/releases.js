@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:112, date:'2026-12-20', notes:['Fixed route gaps in narrow aisles in East Halls 1 to 3.']},
   {version:111, date:'2026-12-19', notes:['The offline day sheet shows a buyer only after they claim the item.']},
   {version:110, date:'2026-12-19', notes:['The app now asks before closing a circle with unsaved changes.', 'Group assignments now show the buyer separately from each member’s pending and purchased quantities.']},
   {version:109, date:'2026-12-19', notes:['Review selected items when sharing a circle. You can also add requests to a circle already shared.']},

@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Fixed route gaps in narrow aisles in East Halls 1 to 3.": ["東1〜3ホールの狭い通路で途切れていたルートを修正しました。", "修复了东1至3馆部分狭窄通道的路线中断问题。", "修正了東1至3館部分狹窄通道的路線中斷問題。", "Fixed route gaps in narrow aisles in East Halls 1 to 3.", "동1~3홀의 좁은 통로에서 경로가 끊기는 문제를 수정했습니다."],
   "The offline day sheet shows a buyer only after they claim the item.": ["オフライン用しおりには、商品の購入を引き受けた人だけを表示します。", "离线一页纸只在代买人确认领取商品后显示姓名。", "離線一頁行程只在代購人確認領取商品後顯示姓名。", "The offline day sheet shows a buyer only after they claim the item.", "오프라인 일정표에는 구매를 맡은 사람의 이름만 표시됩니다."],
   "Group total": ["グループ合計","全团合计","全團合計","Group total","그룹 합계"],
   "Sharing this request will also share this circle’s details with the group.": ["この購入希望を共有すると、サークル情報もグループに共有されます。","共享这件商品的需求时，也会向拼团共享该社团的资料。","分享這件商品的需求時，也會向團員分享該社團的資料。","Sharing this request will also share this circle’s details with the group.","이 구매 요청을 공유하면 서클 정보도 그룹에 공유됩니다."],

@@ -74,3 +74,40 @@ test('keeps successive east hall wall booths on the entrance-connected aisle',()
     assert.deepEqual(back.at(-1),legs[3].path[0]);
   }
 });
+
+test('keeps both sides of the narrow East 1 aisles connected without crossing stalls',()=>{
+  const hall='东1';
+  const stops=['ク-48a','キ-05b','カ-07b','ク-01a','ケ-07b','ケ-28a'].map(booth=>({hall,booth,day:1}));
+  for (const event of ['C109','C108']) {
+    const {mapped,legs}=venueRoute(stops,{hall},event);
+    assert.equal(legs.length,stops.length);
+    const tables=Object.values(floorView(hall,event).stalls);
+    // Approach カ07 via a side aisle, going around the end of the row.
+    assert.ok(legs[2].path.some(([,y])=>y>mapped[3].location.point[1]));
+    for (const [i,{path}] of legs.entries()) {
+      const label=event+' '+stops[i].booth;
+      assert.ok(path.length>1,label);
+      if (i) assert.deepEqual(path[0],legs[i-1].path.at(-1),label);
+      const [cx,cy]=mapped[i].location.point, [ax,ay]=path.at(-1);
+      assert.ok(Math.hypot(cx-ax,cy-ay)<9,label);
+      for (let j=1;j<path.length;j++) {
+        const [x,y]=path[j-1], [u,v]=path[j];
+        assert.ok(x===u || y===v);
+        // East hall tables are 7.7 map units wide, with one unit of clearance.
+        assert.ok(!tables.some(([tx,ty])=>
+          tx>=Math.min(x,u)-4.85 && tx<=Math.max(x,u)+4.85 &&
+          ty>=Math.min(y,v)-4.85 && ty<=Math.max(y,v)+4.85),label);
+      }
+    }
+  }
+});
+
+test('every mapped stall can be approached from its own hall entrance',()=>{
+  for (const event of ['C108','C109']) for (const hall of venueHalls) {
+    const {entry,stalls}=floorView(hall,event);
+    for (const [code,point] of Object.entries(stalls)) {
+      const path=walkingLeg(hall,entry,point,event);
+      assert.ok(path.length,event+' '+hall+' '+code);
+    }
+  }
+});

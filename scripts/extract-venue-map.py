@@ -8,6 +8,7 @@ Sources: https://www.comiket.co.jp/info-c/C108/C108AppealEnclosure.pdf
 import base64
 import collections
 import json
+import math
 from pathlib import Path
 import re
 import sys
@@ -186,7 +187,13 @@ def write_region(event, page, region, bounds, size, font, floor, stalls):
         grid.polygon(relative(polygon),fill=0)
     margin = size/2 + 1
     for (x,y) in placed.values():
-        grid.rectangle(relative([(x-margin,y-margin),(x+margin,y+margin)]),fill=0)
+        start,end = relative([(x-margin,y-margin),(x+margin,y+margin)])
+        if region == 'east':
+            # In East 1–3 the narrow aisles run between columns. Truncating
+            # the left edge can block their only grid point. Keep the existing
+            # row ends so small breaks within a column do not become crossings.
+            start = (math.ceil(start[0]), start[1])
+        grid.rectangle([start,end],fill=0)
     raw = image.tobytes()
     path_data = base64.b64encode(raw).decode('ascii')
 
