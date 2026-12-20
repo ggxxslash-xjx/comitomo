@@ -81,7 +81,7 @@ export function circleKey(c) {
 export function sameCircle(a,b) {
   if (a.day !== b.day) return false;
   if (a.hall && b.hall && a.hall !== b.hall && !a.hall.startsWith(b.hall) && !b.hall.startsWith(a.hall)) return false;
-  if (a.booth && b.booth && a.booth.replace(/ab$/, 'a') !== b.booth.replace(/ab$/, 'a') && a.booth.replace(/ab$/, 'b') !== b.booth.replace(/ab$/, 'b')) return false;
+  if (!compatibleBooth(a.booth,b.booth)) return false;
   return !!(a.booth && b.booth && a.hall && b.hall) || !!(a.x && a.x===b.x) || circleKey(a) === circleKey(b);
 }
 export const circlePriorities=['must','want','optional','hold'];
@@ -149,10 +149,16 @@ export function inheritCircles(current,previous,fromEdition) {
 
 const announcedBooth=/([東东西南])\s*(?:地区\s*)?(?:([1237])\s*(?:ホール|館|馆)?)?\s*[-:：・]?\s*["“「『(]?([ァ-ンぁ-んA-Za-z])["”」』)]?\s*(?:ブロック)?\s*[‐‑–—―−-]?\s*(\d{1,2})\s*(ab|a\s*[・/]\s*b|a|b)(?![a-z])/gi;
 
+// An allocation for both halves covers either catalog entry, but a and b alone differ.
+function compatibleBooth(a,b) {
+  if (!a || !b) return true;
+  return a===b || ['a','b'].some(side=>a.replace(/ab$/,side)===b.replace(/ab$/,side));
+}
+
 // A day or hall may be absent from the post or less precise than the saved value.
 export function compatiblePlacement(a,b) {
   return !a || !b || ((!a.day || !b.day || a.day===b.day) &&
-    (!a.booth || !b.booth || a.booth.toLowerCase()===b.booth.toLowerCase()) &&
+    compatibleBooth(a.booth?.toLowerCase(),b.booth?.toLowerCase()) &&
     (!a.hall || !b.hall || a.hall.startsWith(b.hall) || b.hall.startsWith(a.hall)));
 }
 
@@ -214,6 +220,28 @@ export function announcedPlacement(text,event) {
   }
   return {...(days.size===1?{day:[...days][0]}:{}),...(placements.size===1?[...placements.values()][0]:{})};
 }
+// Pair dates only with the booth in their own section. Never zip two lists by index.
+export function datedBooths(text,event) {
+  const caption=norm(text);
+  if (mentionsComitia(caption) || /委託|お手伝い|売り子|ゲスト|欠席|不参加|落選|訂正前|変更前/.test(caption)) return [];
+  const ids=[...caption.matchAll(/(?:コミックマーケット|コミケ|[冬夏]コミ|\bC)\s*(\d{3})(?!\d)/gi)];
+  if (!ids.length || ids.some(m=>'C'+m[1]!==event)) return [];
+  const booths=[...caption.matchAll(announcedBooth)];
+  if (booths.length<2 || booths.length>editions[event].days.length) return [];
+  const sections=[];
+  let start=0;
+  for (const m of booths) {
+    const end=m.index+m[0].length;
+    const section=caption.slice(start,end);
+    const place=announcedPlacement(event+' '+section,event);
+    if (!place.day || !place.booth || !place.hall || sections.some(entry=>entry.place.day===place.day)) return [];
+    const label=caption.slice(end).match(/^\s*([「『][^」』\n]{1,160}[」』])/);
+    sections.push({place,text:section+(label?.[1] || '')});
+    start=end+(label?.[0].length || 0);
+  }
+  return sections;
+}
+
 // Preserve the spelling and width of the artist name before the placement.
 const displayEdition=String.raw`#?(?:C|コミケ|コミックマーケット|[冬夏]コミ)\s*(?<number>\d{3})[\s:・-]*`;
 const displayDay=String.raw`(?:(?<ordinal>[123一二三])日目\s*)?(?:(?<month>\d{1,2})[月/](?<date>\d{1,2})日?\s*)?(?:\(?(?<weekday>[月火水木金土日])(?:曜日?)?\)?\s*)?`;

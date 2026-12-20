@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:121, date:'2026-12-20', notes:['Import multiple event days from one X account and check account mismatches before updating menus.']},
   {version:120, date:'2026-12-20', notes:['Booth notes and map buttons now sit beside the circle name to keep the route list compact.']},
   {version:119, date:'2026-12-20', notes:['Tap the map icon at a stop to highlight its number on the hall map, then jump back to the list.']},
   {version:118, date:'2026-12-20', notes:['The map area menu now stays closed after you select a hall.']},

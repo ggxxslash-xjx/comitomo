@@ -95,11 +95,13 @@ test('a bracketed booth in a display name works before creator promotions withou
     'C109・3日目(火)【東1・ウ-29ab】',
     'C109・3日目【東1・ウ-29ab】🍀FANBOX・コミティア158',
     'C109・3日目【東1・ウ-29ab】欠席します',
-    'C109・3日目【東1・ウ-29ab】🍀FANBOX・2日目【西2・さ-31a】',
     '1日目【東1・ウ-29ab】/3日目【西2・さ-31a】',
     'C109・3日目【東1・ウ-29ab】/東2・ア-49a',
     'C109・3日目【東1・ウ-29ab】🍀FANBOX・C110'
   ]) assert.equal((await query(suffix)).status,'missing',suffix);
+  const multi=await query('C109・3日目【東1・ウ-29ab】🍀FANBOX・2日目【西2・さ-31a】');
+  assert.equal(multi.status,'multiple');
+  assert.deepEqual(multi.placements.map(e=>e.placement.day),[2,3]);
   const conflict=await lookup({profile:{name:'星の見本🍀C109・3日目【東1・ウ-29ab】🍀FANBOX更新'}});
   assert.equal(conflict.status,'ambiguous');
 });
@@ -172,4 +174,93 @@ test('single-circle refresh combines current menu and profile, checks the pin on
   assert.equal(conflict.placementConflict,true);
   assert.equal(conflict.items,undefined);
   assert.equal(pins,1);
+});
+
+test('multiple dates remain paired with their own booth, source and circle',async t=>{
+  const {lookup}=setup(t);
+  const first='C109 1日目 東1 ア14a「架空の森」';
+  const last='C109 お品書き 12/31(木) 西め-57ab「架空の海」';
+  for (const search of [[last,first,last],[first+' / '+last],[first+'\n12/31(木) 西め57ab「架空の海」']]) {
+    const r=await lookup({search});
+    assert.equal(r.status,'multiple');
+    assert.deepEqual(r.placements.map(({placement,circleName})=>[placement.day,placement.hall,placement.booth,circleName]),
+      [[1,'东1','ア-14a','架空の森'],[3,'西','め-57ab','架空の海']]);
+    assert.ok(r.placements.every(p=>p.source.startsWith('https://x.com/i/web/status/')));
+  }
+  for(const search of [[first,first.replace('14a','13a')],[first,first.replace('14a','14ab'),first.replace('14a','14b')]]) {
+    const r=await lookup({search});
+    assert.equal(r.status,'ambiguous');
+    assert.equal(r.placements,undefined);
+  }
+  for(const other of ['COMITIA '+last,'お手伝い '+last,last.replace('C109','C108')]){
+    assert.equal((await lookup({search:[first,other]})).placement.day,1);
+  }
+});
+
+test('refresh selects only the requested menu and can recover a pinned sheet outside the search page',async t=>{
+  t.mock.method(Date,'now',()=>Date.UTC(2026,11,20));
+  const env={COMITOMO_LOCAL_DEVELOPMENT:true,X_BEARER_TOKEN:'fixture',DB:{prepare:()=>({bind:()=>({run:()=>({meta:{changes:1}}),first:()=>null})})}};
+  const user={id:'12345',username:account,name:'星印@C109 12/31西め-57a',pinned_tweet_id:'900001'};
+  const sample=(id,text)=>({id,author_id:user.id,created_at:'2026-12-18T08:00:00Z',text,attachments:{media_keys:[id]}});
+  const first=sample('900002','C109 お品書き 1日目 東1 ア14a「架空の森」');
+  const last=sample('900001','❄️#C109 お品書き❄️\n12/31(木) 西め-57ab「架空の海」\n新刊セット ￥3,000');
+  const includes={users:[user],media:[first,last].map(({id})=>({media_key:id,type:'photo',url:'https://pbs.twimg.com/media/'+id+'.jpg'}))};
+  let posts=[first,last],pin=last;
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async target=>{
+    const {pathname}=new URL(target);
+    calls.push(pathname);
+    if (pathname==='/2/tweets/search/all') return Response.json({data:posts,includes});
+    if (pathname==='/2/users/by/username/'+account) return Response.json({data:user,includes:{tweets:[pin]}});
+    assert.equal(pathname,'/2/tweets/'+last.id);
+    return Response.json({data:last,includes});
+  });
+  async function refresh(id) {
+    calls.length=0;
+    const route='/api/personal/artwork';
+    const res=await api(new Request('https://example.test'+route,{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({event:'C109',account,profile:true,menu:true,refresh:true,refreshCircle:true,knownSource:'https://x.com/i/web/status/'+id})}),env,route);
+    assert.equal(res.status,200);
+    return res.json();
+  }
+  for (const search of [[first,last],[last,first]]) {
+    posts=search;
+    const r=await refresh(first.id);
+    assert.equal(r.menuDay,1);
+    assert.equal(r.placementConflict,undefined);
+    assert.equal(r.placements.length,2);
+    assert.equal(r.unchanged,true);
+    assert.ok(r.menuArt.url.includes(first.id));
+    assert.deepEqual(r.otherMenus.map(m=>m.day),[3]);
+    assert.ok(r.otherMenus[0].menuArt.url.includes(last.id));
+    assert.equal(calls.length,1);
+  }
+  posts=[{...first,text:'C109 新刊のお知らせ'}];
+  const result=await refresh(last.id);
+  assert.equal(result.circleName,'架空の海');
+  assert.equal(result.unchanged,true);
+  assert.equal(calls.length,3);
+  pin={...last,author_id:'987654'};
+  assert.equal((await refresh(last.id)).menuArt,undefined);
+  assert.equal(calls.length,2);
+});
+
+test('circle name recheck can match an exact menu caption and the creator beside a double booth',async t=>{
+  const author={id:'12345',name:'架空ペン@C109 12/31西め-57ab',username:'fiction121'};
+  const post={id:'987651',author_id:author.id,text:'❄️#C109 お品書き❄️\n12/31(木) 西め-57ab「QA STUDIO」\n・新刊セット ￥3,000\nカタログ表紙記念',attachments:{media_keys:['q']}};
+  t.mock.method(globalThis,'fetch',async url=>{
+    assert.equal(new URL(url).pathname,'/2/tweets/search/all');
+    return Response.json({data:[post],includes:{users:[author],media:[{media_key:'q',type:'photo',url:'https://pbs.twimg.com/media/test.png'}]}});
+  });
+  const env={COMITOMO_LOCAL_DEVELOPMENT:true,X_BEARER_TOKEN:'fixture',DB:{prepare:()=>({bind:()=>({run:()=>({meta:{changes:1}}),first:()=>null})})}};
+  const route='/api/personal/artwork';
+  const response=await api(new Request('https://example.test'+route,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({circleName:'QA STUDIO',event:'C109',menu:true,profile:true,refresh:true,refreshCircle:true,knownSource:'https://x.com/i/web/status/987651'})}),env,route);
+  const m=await response.json();
+  assert.equal(m.artist,'架空ペン');
+  assert.equal(m.circleName,'QA STUDIO');
+  assert.equal(m.account,author.username);
+  assert.deepEqual(m.placement,{day:3,hall:'西',booth:'め-57ab'});
+  assert.ok(m.unchanged);
+  assert.ok(m.menuArt);
 });

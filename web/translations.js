@@ -1,5 +1,9 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Import multiple event days from one X account and check account mismatches before updating menus.": ["同じXアカウントの複数日の配置を取り込めます。お品書きの更新時にアカウントの取り違えを確認できます。","支持从同一 X 账号导入多天的摊位，更新品书时可核对疑似关联错误的账号。","支援從同一 X 帳號匯入多天的攤位，更新品書時可核對疑似關聯錯誤的帳號。","Import multiple event days from one X account and check account mismatches before updating menus.","같은 X 계정의 여러 참가일을 가져오고 메뉴 갱신 시 계정 불일치를 확인할 수 있습니다."],
+  "Also add this day": ["この日も追加","同时添加这一天","同時新增這一天","Also add this day","이 날짜도 추가"],
+  "Use account and import": ["このアカウントで取り込む","采用此账号并导入","採用此帳號並匯入","Use account and import","이 계정으로 가져오기"],
+  "The saved X account may belong to another circle. Check the suggested account before importing.": ["保存したXアカウントが別のサークルの可能性があります。候補を確認してから取り込んでください。","已保存的 X 账号可能属于其他社团。请核对候选账号后再导入。","已儲存的 X 帳號可能屬於其他社團。請核對候選帳號後再匯入。","The saved X account may belong to another circle. Check the suggested account before importing.","저장된 X 계정이 다른 서클의 것일 수 있습니다. 후보를 확인한 후 가져오세요."],
   "Booth notes and map buttons now sit beside the circle name to keep the route list compact.": ["立ち寄り先の一覧で、訪問メモと地図のボタンを小さくしてサークル名の横に移しました。","到摊事项和地图按钮已缩小并移至社团名右侧，站点清单更紧凑。","到攤事項與地圖按鈕已縮小並移至社團名稱右側，站點清單更精簡。","Booth notes and map buttons now sit beside the circle name to keep the route list compact.","동선 목록에서 방문 메모와 지도 버튼을 줄여 서클 이름 옆으로 옮겼습니다."],
   "Tap the map icon at a stop to highlight its number on the hall map, then jump back to the list.": ["各立ち寄り先の地図アイコンでホール内の番号を強調表示し、元の一覧に戻れます。","点击站点旁的地图图标可在对应场馆高亮站点编号，再一键返回清单。","點選站點旁的地圖圖示可在對應展館醒目顯示站點編號，再一鍵返回清單。","Tap the map icon at a stop to highlight its number on the hall map, then jump back to the list.","경유지의 지도 아이콘을 누르면 전시관 지도에서 해당 번호가 강조되고 목록으로 바로 돌아갈 수 있습니다."],
   "Show stop {number} on map": ["地図で{number}番目の立ち寄り先を表示","在地图上查看第 {number} 站","在地圖上查看第 {number} 站","Show stop {number} on map","지도에서 {number}번째 경유지 보기"],

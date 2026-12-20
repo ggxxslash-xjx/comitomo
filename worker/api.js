@@ -4,7 +4,7 @@ import {conflictsWithComitia,menuEditions,menuScore,menuSources,announcementDay,
 import {sendSiteEmail,emailAuthRoute,emailLoginConfigured,findEmailInvite,emailInviteViewer,activeEmailViewer} from './email-auth.js';
 import {c108Artwork,c108Samples} from '../web/c108-samples.js';
 import {defaultEdition,editions,mentionsComitia,editionExists,editionEnded} from '../web/events.js';
-import {xPhotoSize,buildBoard,ledger,settlement,stockState,stockLimit,observedStock,purchaseTaskKey,purchaseTotals,circlePriority,entryTicket,activeEntryTickets,announcedPlacement,announcedCircleName,compatiblePlacement,xDisplayName,shortageReasons} from '../web/core.js';
+import {xPhotoSize,buildBoard,ledger,settlement,stockState,stockLimit,observedStock,purchaseTaskKey,purchaseTotals,circlePriority,entryTicket,activeEntryTickets,announcedPlacement,datedBooths,announcedCircleName,compatiblePlacement,xDisplayName,shortageReasons} from '../web/core.js';
 import {queueStates,queueLifetime,meetingPoints,scheduleStates,clockMinutes} from '../web/day-plans.js';
 
 const json = (data, status = 200) => Response.json(data, {status, headers:{'Cache-Control':'no-store'}});
@@ -751,6 +751,10 @@ async function accountDisplayName(env,account) {
 function withDisplayPlacement(base,display,event,account) {
   const {artist,placement,explicit}=xDisplayName(display,event);
   const result=artist?{...base,artist}:base;
+  if (base.placements?.length) {
+    if (placement && !base.placements.some(e=>compatiblePlacement(e.placement,placement))) return {status:'ambiguous',artist,retryAt:base.retryAt};
+    return result;
+  }
   if (base.status==='ambiguous') return {status:'ambiguous',artist,retryAt:base.retryAt};
   const {year,month,dates}=editions[event];
   const last=Date.UTC(year,month-1,dates.at(-1)+1,-9);
@@ -788,7 +792,7 @@ function boothAnnouncement(post,event,start,end) {
 async function boothProfile(env,account,start,end) {
   const {data,includes}=await xResource(env,'users/by/username/'+account,{
     'user.fields':'name,username,pinned_tweet_id,protected',expansions:'pinned_tweet_id',
-    'tweet.fields':'author_id,created_at,note_tweet,entities,referenced_tweets'
+    'tweet.fields':'author_id,created_at,note_tweet,entities,referenced_tweets,attachments'
   });
   if (username(data?.username)!==account || data.protected) return {};
   const display=str(data.name);
@@ -797,7 +801,7 @@ async function boothProfile(env,account,start,end) {
   if (!data.id || !pin || pin.author_id!==data.id || !/^[0-9]{5,24}$/.test(pin.id) ||
       pin.referenced_tweets?.length || !(at>=start && at<end)) return {display};
   const [post]=normalizePosts({data:pin,includes:{...includes,users:[data]}});
-  return {display,post};
+  return {display,post,hasMedia:!!pin.attachments?.media_keys?.length};
 }
 export async function discoverBooth(db,env,input,actor) {
   if (!actor) throw bad('Sign in to look up booths automatically.',401);
@@ -840,11 +844,48 @@ export async function discoverBooth(db,env,input,actor) {
     if (profile?.post && !posts.some(p=>p.id===profile.post.id)) result=match([...posts,profile.post]);
   }
   if (result.status==='withdrawn') return {status:'missing',retryAt};
+  const profileDays=datedBooths(display,event);
+  const shown=xDisplayName(display,event);
+  if (shown.explicit && shown.placement?.booth && result.placement?.booth && shown.placement.day!==result.placement.day &&
+      posts.some(p=>sourceKey(p.id)===result.source && menuEditions(p.text).includes(event))) {
+    profileDays.push({place:shown.placement},{place:result.placement});
+  }
+  if (profileDays.length && result.status!=='ambiguous') {
+    const entries=profileDays.map(({place})=>({placement:place,source:'https://x.com/'+account}));
+    const existing=result.placements || (result.placement?[result]:[]);
+    for (const found of existing) {
+      const i=entries.findIndex(e=>e.placement.day===found.placement.day);
+      if (i<0 || !compatiblePlacement(entries[i].placement,found.placement)) return {status:'ambiguous',retryAt};
+      if (found.placement.booth) entries[i]=found;
+    }
+    result=multipleDays(entries);
+    display=displayArtist(display);
+  }
   result=withDisplayPlacement({...result,retryAt},display || '',event,account);
+  if (result.placements?.length && input.allowDayOnly===true) result.status='multiple';
   if (searchError && result.status==='missing') throw searchError;
   return result;
 }
 
+function multipleDays(placements) {
+  placements.sort((a,b)=>a.placement.day-b.placement.day);
+  return {status:'ambiguous',placements};
+}
+const displayArtist=name=>name.normalize('NFKC').split(/#?(?:C|コミケ|コミックマーケット|[冬夏]コミ)\s*\d{3}/i)[0].replace(/[@\s|]+$/,'');
+function placementDays(confirmed,account) {
+  const days=new Map();
+  for (const entry of confirmed) {
+    const day=entry.place.day;
+    if (!days.has(day)) days.set(day,[]);
+    const group=days.get(day);
+    if (group.some(other=>!compatiblePlacement(other.place,entry.place))) return [];
+    group.push(entry);
+  }
+  return [...days.values()].map(group=>{
+    group.sort((a,b)=>b.place.hall.length-a.place.hall.length || b.place.booth.length-a.place.booth.length);
+    return {placement:group[0].place,source:group[0].post.profile?'https://x.com/'+account:sourceKey(group[0].post.id),circleName:uniqueCircleName(group)};
+  });
+}
 function matchBoothPosts(posts,account,event,start,end,allowDayOnly) {
   let placement,source;
   const confirmed=[];
@@ -856,8 +897,13 @@ function matchBoothPosts(posts,account,event,start,end,allowDayOnly) {
     // A withdrawal makes an earlier placement unsafe to apply automatically.
     if (withdrawn.test(caption)) {
       if (!menuEditions(caption).includes(event)) continue;
-      if (placement || attendance.size) break;
+      if (confirmed.length || attendance.size) break;
       return {status:'withdrawn'};
+    }
+    const split=datedBooths(caption,event);
+    if (split.length) {
+      for (const {text,place} of split) confirmed.push({post:{...post,text},place});
+      continue;
     }
     const parsed=boothAnnouncement(post,event,start,end);
     if (!parsed.day) continue;
@@ -865,14 +911,13 @@ function matchBoothPosts(posts,account,event,start,end,allowDayOnly) {
       attendance.set(parsed.day,sourceKey(post.id));
     }
     if (!parsed.hall || !parsed.booth) continue;
-    if (!compatiblePlacement(placement,parsed)) return {status:'ambiguous'};
     confirmed.push({post,place:parsed});
-    if (!placement || parsed.hall.length>placement.hall.length) {
-      placement=parsed;
-      source=sourceKey(post.id);
-    }
   }
-  if (attendance.size>1) return {status:'ambiguous'};
+  const groups=placementDays(confirmed);
+  if (confirmed.length && !groups.length) return {status:'ambiguous'};
+  if (groups.length>1) return multipleDays(groups);
+  if (groups.length) ({placement,source}=groups[0]);
+  if (attendance.size>1 || placement && attendance.size && !attendance.has(placement.day)) return {status:'ambiguous'};
   if (!placement && attendance.size) {
     const [[day,post]]=attendance;
     placement={day}; source=post;
@@ -1043,7 +1088,7 @@ export async function editionArtwork(db,env,input) {
       const caption=post.text.normalize('NFKC');
       if (/お手伝い|ゲスト|委託先|売り子|ご紹介|落選|欠席|参加を見送/.test(caption)) continue;
       const participating=/参加します|参加いたします|出展します|配置され(?:ました|ています)|スペースを(?:いただ|頂)きました|当選しました/.test(caption);
-      const menuName=refreshCircle && artworkMenu(post) && announcedCircleName(post.text,announcedPlacement(event+' '+caption,event));
+      const menuName=artworkMenu(post) && announcedCircleName(post.text,announcedPlacement(event+' '+caption,event));
       if (!participating && !menuName && !(byArtist && artworkMenu(post) && post.images.length)) continue;
       const names=[...caption.matchAll(/サークル(?:名)?\s*[:：]?\s*(?:「([^」]+)」|『([^』]+)』)/g)].map(m=>m[1] || m[2]);
       const plain=caption.match(/サークル名\s*:\s*([^、。\n]+)/)?.[1]?.trim();
@@ -1086,6 +1131,7 @@ export async function editionArtwork(db,env,input) {
   const isPlacement=p=>placementWords.test(p.text.normalize('NFKC')) && p.images?.length===1 && !artworkMenu(p);
   const isBookCover=p=>p.images?.length===1 && /新刊.{0,12}表紙|表紙.{0,12}新刊/s.test(p.text) && !/予定|制作中|表紙ラフ/.test(p.text) && !artworkMenu(p);
   const hasCover=posts=>posts.some(p=>p.images?.length && (isCut(p) || isPlacement(p) || isBookCover(p)));
+  const dayOf=p=>announcedPlacement(event+' '+menuCaptionForPlacement(p.text),event).day;
   const hasMenu=posts=>posts.some(p=>p.images?.length && artworkMenu(p));
   let posts=prior;
   if (refreshCircle || (needCover && !hasCover(prior)) || (wantMenu && !hasMenu(prior))) {
@@ -1102,6 +1148,87 @@ export async function editionArtwork(db,env,input) {
       result.retryAt=error.retryAt;
     }
   }
+  // A pinned menu can predate the search window's most recent page. Only fetch
+  // its media after checking ownership, event, date, type and attachment metadata.
+  const shownDay=xDisplayName(liveDisplay,event).placement?.day;
+  const needPin=refreshCircle && (!hasMenu(posts) || !posts.some(p=>dayOf(p)) && !xDisplayName(liveDisplay,event).placement?.booth ||
+    shownDay && !posts.some(p=>dayOf(p)===shownDay && artworkMenu(p)));
+  if (!exact && input.profile && (!liveDisplay || needPin) && (!result.searchError || profileAfterSearchError)) {
+    try {
+      if (needPin) {
+        const {start,end}=artworkWindow(event);
+        const profile=await boothProfile(env,account,start,Math.min(end,now()+1));
+        liveDisplay=profile.display || liveDisplay;
+        const pin=profile.post;
+        if (pin && !posts.some(p=>p.id===pin.id) && !conflictsWithComitia(pin,event)) {
+          if (artworkEdition(pin,event)) {
+            posts.push(pin);
+            if (profile.hasMedia && artworkMenu(pin) && !hasMenu(posts.filter(p=>dayOf(p)===dayOf(pin)))) {
+              const [photo]=await remotePosts(env,'tweets/'+pin.id,{});
+              if (photo?.id===pin.id && eligible(photo) && photo.text===pin.text) pin.images=photo.images;
+            }
+          } else {
+            const place=boothAnnouncement(pin,event,start,end);
+            if (place.day && !withdrawn.test(pin.text) && !otherParticipation.test(pin.text)) posts.push({...pin,text:event+' '+pin.text});
+          }
+        }
+      } else liveDisplay=await accountDisplayName(env,account);
+    } catch (error) {
+      result.searchError=error.message; result.providerIssue=error.providerIssue; result.retryAt=error.retryAt;
+    }
+  }
+  const announcements=posts.filter(p=>(refreshCircle || artworkMenu(p) || placementWords.test(p.text.normalize('NFKC'))) &&
+    !/落選|欠席|ゲスト|委託|お手伝い/.test(p.text) && !otherParticipation.test(p.text));
+  const allEntries=announcements.flatMap(post=>{
+    const text=event+' '+menuCaptionForPlacement(post.text);
+    const split=datedBooths(text,event);
+    if (split.length) return split.map(entry=>({post:{...post,text:entry.text},place:entry.place}));
+    const place=announcedPlacement(text,event);
+    return place.day && place.hall && place.booth?[{post,place}]:[];
+  });
+  const displayDays=datedBooths(liveDisplay,event);
+  const display=xDisplayName(liveDisplay,event);
+  if (display.explicit && display.placement?.booth && allEntries.some(e=>
+      e.place.day!==display.placement.day && menuEditions(e.post.text).includes(event))) {
+    displayDays.push({place:display.placement});
+  }
+  if (displayDays.length) {
+    for (const {place} of displayDays) allEntries.push({place,post:{text:'',profile:true}});
+    liveDisplay=display.artist!==liveDisplay?display.artist:displayArtist(liveDisplay);
+  }
+  const groups=placementDays(allEntries,account);
+  const multi=groups.length>1;
+  // Keep the user's selected date local. Return one verified poster reference
+  // for each additional date, never a mixture of their item lists.
+  const sheets=wantMenu?[...new Map(posts.filter(p=>artworkMenu(p) && p.images?.length).map(p=>[p.id,p])).values()]:[];
+  sheets.sort((a,b)=>b.id.length-a.id.length || b.id.localeCompare(a.id));
+  const day=multi?(sheets.map(dayOf).find(d=>groups.some(e=>e.placement.day===d)) || groups[0].placement.day):0;
+  const confirmed=allEntries.filter(e=>!day || e.place.day===day);
+  const chosen=placementDays(confirmed,account)[0];
+  const cancelled=posts.some(p=>withdrawn.test(p.text));
+  if (multi && !cancelled) result.placements=groups;
+  if (chosen) {
+    result.placement=chosen.placement;
+    result.placementSource=chosen.source;
+    result.circleName=chosen.circleName;
+    result.artist=xDisplayName(confirmed[0].post.authorName,event).artist;
+  }
+  if ((confirmed.length && !chosen) || refreshCircle && cancelled) result.placementConflict=true;
+  if (liveDisplay) {
+    const shown=xDisplayName(liveDisplay,event);
+    const otherDay=multi && shown.placement && shown.placement.day!==day;
+    const profile=withDisplayPlacement({status:result.placementConflict || cancelled?'ambiguous':'missing',placement:result.placement,source:result.placementSource},otherDay?'':liveDisplay,event,account);
+    result.artist=shown.artist;
+    result.placement=profile.placement;
+    result.placementSource=profile.source;
+    if (profile.status==='ambiguous') result.placementConflict=true;
+  }
+  if (day) posts=posts.filter(p=>{
+    const parsed=dayOf(p);
+    if (parsed) return day===parsed;
+    if (!multi || !artworkMenu(p)) return true;
+    return datedBooths(event+' '+p.text,event).some(e=>e.place.day===day);
+  });
   if (needCover) {
     const post=posts.find(p=>p.images?.length && isCut(p)) || posts.find(isPlacement) || posts.find(isBookCover);
     if (post) {
@@ -1111,65 +1238,28 @@ export async function editionArtwork(db,env,input) {
       if (isBookCover(post)) result.bookCover=true;
     }
   }
-  // A single-circle refresh can use ordinary booth and menu captions too.
-  // Only use this account's posts already verified for the selected edition.
-  const announcements=posts.filter(p=>(refreshCircle || placementWords.test(p.text.normalize('NFKC'))) &&
-    !/落選|欠席|ゲスト|委託|お手伝い/.test(p.text) && !otherParticipation.test(p.text));
-  const confirmed=announcements.map(p=>({post:p,place:announcedPlacement(event+' '+p.text,event)}))
-    .filter(entry=>entry.place.day && entry.place.hall && entry.place.booth);
-  confirmed.sort((a,b)=>b.place.hall.length-a.place.hall.length);
-  if (confirmed.length && confirmed.every(({place})=>compatiblePlacement(place,confirmed[0].place))) {
-    const {post,place}=confirmed[0];
-    result.placement=place;
-    result.placementSource=sourceKey(post.id);
-    result.circleName=uniqueCircleName(confirmed);
-    result.artist=xDisplayName(post.authorName,event).artist;
-  }
-  const needPin=refreshCircle && !confirmed.length && !xDisplayName(liveDisplay,event).placement?.booth;
-  if (!exact && input.profile && (!liveDisplay || needPin) && (!result.searchError || profileAfterSearchError)) {
-    try {
-      if (needPin) {
-        const {start,end}=artworkWindow(event);
-        const profile=await boothProfile(env,account,start,Math.min(end,now()+1));
-        liveDisplay=profile.display || liveDisplay;
-        if (profile.post) {
-          const pin=matchBoothPosts([profile.post],account,event,start,end,true);
-          if (pin.status==='found') {
-            result.placement=pin.placement;
-            result.placementSource=pin.source;
-            result.circleName=pin.circleName;
-          } else if (pin.status==='withdrawn') result.placementConflict=true;
-        }
-      } else liveDisplay=await accountDisplayName(env,account);
-    }
-    catch (error) {
-      result.searchError=error.message; result.providerIssue=error.providerIssue; result.retryAt=error.retryAt;
-    }
-  }
-  if (refreshCircle && (confirmed.length && !result.placement || posts.some(p=>withdrawn.test(p.text)))) result.placementConflict=true;
-  if (liveDisplay) {
-    const blocked=result.placementConflict || posts.some(p=>/今回は欠席|欠席(?:します|いたします)|参加を見送/.test(p.text)) || confirmed.length && !result.placement;
-    const profile=withDisplayPlacement({status:blocked?'ambiguous':'missing',placement:result.placement,source:result.placementSource},liveDisplay,event,account);
-    result.artist=profile.artist;
-    result.placement=profile.placement;
-    result.placementSource=profile.source;
-    if (profile.status==='ambiguous') result.placementConflict=true;
-  }
   result.catalogLink=posts.find(p=>p.catalogLink)?.catalogLink;
   result.matchStatus=!posts.length?'noPost':!posts.some(p=>p.images?.length)?'noPhoto':'noMatch';
   const linked=posts.find(p=>artworkMenu(p) && p.menuLinks?.length);
   if (linked) result.linkedMenuPost=sourceKey(linked.id);
-  const menus=wantMenu?[...new Map(posts.filter(p=>artworkMenu(p) && p.images?.length).map(p=>[p.id,p])).values()]:[];
-  // Snowflake IDs order X posts chronologically without losing integer precision.
-  menus.sort((a,b)=>b.id.length-a.id.length || b.id.localeCompare(a.id));
+  const menus=sheets.filter(p=>posts.includes(p));
   const menu=refresh?menus[0]:menuSources(menus,event,true)[0];
   if (!menu) return result;
   result.menuArt=menuArtwork(menu.images);
-  const menuPlace=announcedPlacement(event+' '+menuCaptionForPlacement(menu.text),event);
+  const menuPlace=datedBooths(event+' '+menu.text,event).find(e=>e.place.day===day)?.place ||
+    announcedPlacement(event+' '+menuCaptionForPlacement(menu.text),event);
   result.menuDay=menuPlace.day;
-  result.otherMenus=menus.filter(p=>p.id!==menu.id).map(p=>({
-    day:announcedPlacement(event+' '+menuCaptionForPlacement(p.text),event).day,source:sourceKey(p.id),menuArt:menuArtwork(p.images)
-  })).filter(p=>p.day && p.day!==result.menuDay);
+  result.otherMenus=[];
+  for (const sheet of sheets) {
+    const text=event+' '+menuCaptionForPlacement(sheet.text);
+    const split=datedBooths(text,event);
+    for (const place of split.length?split.map(e=>e.place):[announcedPlacement(text,event)]) {
+      if (!place.day || place.day===menuPlace.day || result.otherMenus.some(e=>e.day===place.day)) continue;
+      const target=groups.find(e=>e.placement.day===place.day);
+      if (multi && (!target || !compatiblePlacement(target.placement,place))) continue;
+      result.otherMenus.push({day:place.day,menuPlacement:place,source:sourceKey(sheet.id),menuArt:menuArtwork(sheet.images)});
+    }
+  }
   result.source=sourceKey(menu.id);
   result.artist ||= xDisplayName(menu.authorName,event).artist;
   if (!result.placementConflict && (!confirmed.length || result.placement) && compatiblePlacement(result.placement,menuPlace)) {
@@ -1178,7 +1268,7 @@ export async function editionArtwork(db,env,input) {
     else if (name && result.circleName!==name) delete result.circleName;
     if (refreshCircle || result.circleName) result.menuPlacement=menuPlace;
   } else delete result.circleName;
-  if (refreshCircle && (result.placementConflict || !compatiblePlacement(result.placement,menuPlace))) {
+  if (result.placementConflict || !compatiblePlacement(result.placement,menuPlace)) {
     return {...result,placementConflict:true};
   }
   if (refresh && !exact && !input.retryCrops && url(input.knownSource)===result.source) return {...result,unchanged:true};
