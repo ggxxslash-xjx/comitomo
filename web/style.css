@@ -807,3 +807,13 @@ html.standalone-app{
 .guide-list summary{padding:8px 0;cursor:pointer;color:var(--blue-dark);font-weight:600}
 @media(prefers-reduced-motion:no-preference){.stack-flow{animation:stack-direction 1.3s linear infinite}}
 @keyframes stack-direction{to{stroke-dashoffset:-36}}
+.stack-exits{display:flex;align-items:center;gap:5px;flex-wrap:wrap;border-top:1px solid var(--line);padding:7px 3px 3px;font-size:.78rem}
+.stack-exits button{flex:auto;padding:4px;min-height:34px;font-size:.78rem}
+.stack-reference{margin:4px 2px 1px;border-radius:7px;background:#fff5e4;color:#874506;font-size:.78rem}
+.stack-reference button{color:inherit;background:none;border:none;width:100%;font-size:inherit;min-height:34px}
+.stack-reference p,.crossing-note{margin:5px 7px;color:#874506;font-size:.8rem}
+.stack-reference ol{padding:7px 10px 12px;display:flex;list-style:none;margin:0;text-align:center}
+.stack-reference li{flex:1;position:relative;padding:16px 2px 0;overflow-wrap:anywhere}
+.stack-reference li:before{content:'';position:absolute;left:50%;top:5px;width:100%;border-top:2px dashed #c68736}
+.stack-reference li:last-child:before{display:none}
+.stack-reference li:after{content:'';position:absolute;top:1px;left:calc(50% - 5px);width:10px;height:10px;border-radius:50%;background:#b1630b}

@@ -10,9 +10,9 @@ const at=Date.parse('2026-12-29T02:00:00Z');
 const sample={id:'11111',author_id:'12345',created_at:new Date(at-10000).toISOString(),text:'東西連絡通路は通行止めです'};
 const feed={data:[sample],includes:{users:[{id:'12345',username:'ComiketOfficial',protected:false}]}};
 test('C109 landmark routes exclude closed paths, renovations and re-entry shortcuts',()=>{
-  assert.deepEqual(passageRoute('东7','南1'),['东7','link','gallery','bridge','central','concourse','connector','南1']);
+  assert.deepEqual(passageRoute('东7','南1'),['东7','link','gallery','bridge','central','concourse','atrium','crossing','南1']);
   assert.deepEqual(passageRoute('西1','exit'),['西1','atrium','concourse','central','exit']);
-  for (const gate of ['bridge','gallery','connector','concourse','central']) {
+  for (const gate of ['bridge','gallery','concourse','central']) {
     assert.deepEqual(passageRoute('南2','东3',new Set([gate])),[]);
   }
   assert.deepEqual(passageRoute('东5','exit'),[]);
@@ -23,9 +23,36 @@ test('C109 landmark routes exclude closed paths, renovations and re-entry shortc
   assert.equal(passageOrigin('',spot,at+1200000),'');
   assert.equal(passageOrigin('南',null,at),'');
 });
+test('separate transport exits, upper floors and alternative transfers respect direction and closures',()=>{
+  assert.deepEqual(passageRoute('east8','东7'),['east8','link','东7']);
+  for (const id of ['taxi','bus','rinkai','yuri']) {
+    assert.deepEqual(passageRoute('central',id),['central','exit',id]);
+    assert.deepEqual(passageRoute(id,'central'),[]);
+    assert.deepEqual(passageRoute('东1',id,new Set(['exit'])),[]);
+    assert.deepEqual(passageRoute('东1',id,new Set(['bridge'])),[]);
+  }
+  assert.deepEqual(passageRoute('exit','central'),[]);
+  assert.deepEqual(passageRoute('atrium','west4'),['atrium','roof','west4']);
+  assert.deepEqual(passageRoute('west4','atrium'),['west4','upperWest','concourse','atrium']);
+  assert.deepEqual(passageRoute('南1','upperSouth'),['南1','near','upperSouth']);
+  assert.deepEqual(passageRoute('南1','upperSouth',new Set(['near'])),['南1','middle','upperSouth']);
+  assert.deepEqual(passageRoute('南2','south4'),['南2','far','south4']);
+  assert.deepEqual(passageRoute('near','exit'),['near','connector','event','exit']);
+  assert.deepEqual(passageRoute('event','roof'),['event','roof']);
+  assert.deepEqual(passageRoute('event','connector',new Set(['roof'])),[]);
+  assert.deepEqual(passageRoute('atrium','南1',new Set(['crossing'])),['atrium','roof','upperSouth','near','南1']);
+  assert.deepEqual(passageRoute('atrium','南1',new Set(['crossing','roof'])),[]);
+  assert.deepEqual(passageRoute('南1','exit',new Set(['crossing','roof','connector'])),[]);
+});
 test('only recent original posts by the public organiser can restrict a passage',()=>{
   const notices=patch=>passageBulletins({...feed,data:[{...sample,...patch}]},at);
   assert.deepEqual(notices({}),[{id:sample.id,at:at-10000,kind:'closed',sections:['bridge']}]);
+  for (const [name,key] of [['屋上展示場','roof'],['西南1階','crossing'],['イベントプラザ','event'],
+    ['エントランスプラザ','exit'],['やぐら橋','rinkai'],['タクシー乗り場','taxi'],['バスターミナル','bus']]) {
+    const [alert]=notices({text:name+'は通行止めです'});
+    assert.deepEqual(alert.sections,[key]);
+    assert.equal(alert.kind,'closed');
+  }
   assert.equal(notices({text:'ガレリアは一方通行です'})[0].kind,'oneway');
   assert.equal(notices({text:'南コンコースが混雑'})[0].kind,'busy');
   for (const text of ['東西連絡通路の通行止め解除','北コンコースは閉鎖予定','ガレリアは混雑していません','南コンコースから北コンコースは一方通行']) {

@@ -7,31 +7,53 @@ import {t} from './locale.js';
 const east=[v.east1,v.east2,v.east3,v.east7],west=[v.west1,v.west2],south=[v.south1,v.south2];
 const halls=[...east,...west,...south];
 const labels={
-  gallery:'East Galleria',link:'Link Space',bridge:'North Concourse / bridge',
-  central:'Entrance Hall',concourse:'South Concourse',atrium:'West Atrium',
-  connector:'South connecting passage',upperWest:'West 3–4',upperSouth:'South 3–4',exit:'Exit · follow exit signs'
+  east8:'East 8 · cosplay area',link:'Link Space',gallery:'East Galleria',bridge:'North Concourse / bridge',
+  dining:'North restaurants / garden',central:'Entrance Hall',concourse:'South Concourse',atrium:'West Atrium',
+  crossing:'West–South outdoor passage',upperWest:'West 3',west4:'West 4',roof:'Rooftop exhibition area',
+  upperSouth:'South 3',south4:'South 4',near:'South 1 side · escalator / lift',middle:'South centre · stairs / escalator',
+  far:'South 2 side · stairs / escalator',connector:'South connecting passage',event:'Event Plaza',
+  exit:'Entrance Plaza',rinkai:'Yagura Bridge → Kokusai-tenjijo',yuri:'Yurikamome → Tokyo Big Sight',
+  bus:'Bus terminal',taxi:'Taxi stand'
 };
 const places=[...halls,...Object.keys(labels)];
 const title=id=>halls.includes(id)?zoneLabel(id):t(labels[id]);
 const location=id=>title(id)+' · '+floor(id)+'F';
-// Landmarks only. In particular no through-route via truck yards, re-entry gates,
-// staff-only passages or East 4–6. Exit is a destination, never a shortcut.
-const connections=[
-  ...east.slice(0,3).map(h=>[h,'gallery']),[v.east7,'link'],['link','gallery'],
-  ['gallery','bridge'],['bridge','central'],['central','exit'],['central','concourse'],
-  ['concourse','atrium'],['concourse','upperWest'],['concourse','connector'],
-  ...west.map(h=>['atrium',h]),...south.map(h=>['connector',h]),['connector','upperSouth']
+// C109 catalogue pp. 12–16 and the C109 international map. Respect marked
+// escalator directions. A station exit or the previous event's truck yard
+// detour must never become an indoor shortcut.
+const twoWay=[
+  ...east.slice(0,3).map(h=>[h,'gallery']),[v.east7,'link'],['east8','link'],['link','gallery'],
+  ['gallery','bridge'],['bridge','central'],['bridge','dining'],['central','concourse'],
+  ['concourse','atrium'],...west.map(h=>['atrium',h]),
+  ['atrium','crossing'],['crossing',v.south1],[v.south1,v.south2],
+  ['upperWest','west4'],['west4','roof'],['upperWest','roof'],['roof','upperSouth'],['upperSouth','south4'],
+  [v.south1,'near'],['near','upperSouth'],[v.south2,'far'],['far','south4'],
+  [v.south1,'middle'],[v.south2,'middle'],['middle','upperSouth'],['middle','south4'],
+  ['near','middle'],['middle','far'],['near','connector']
 ];
+const directed=[
+  ['atrium','roof'],['upperWest','concourse'],['connector','event'],['event','roof'],
+  ['central','exit'],['event','exit'],['exit','rinkai'],['exit','yuri'],['exit','taxi'],['exit','bus']
+];
+const connections=[...twoWay,...twoWay.map(([a,b])=>[b,a]),...directed];
+const selectable=places.filter(id=>connections.some(([a])=>a===id));
+function instruction(a,b) {
+  if(a==='atrium' && b==='concourse') return 'Use the stairs up if permitted';
+  if(a==='event' && b==='roof') return 'Check the rooftop stairs';
+  if((a==='atrium' && b==='roof')||(a==='upperWest' && b==='concourse')) return 'Follow the escalator direction';
+  if(a==='crossing'||b==='crossing'||(a==='roof'&&b==='upperSouth')||(a==='upperSouth'&&b==='roof')) return 'Check the outdoor crossing';
+  if(b==='exit'||(a==='exit'&&b)) return 'Check exit signs and re-entry';
+  return '';
+}
 export function passageRoute(start,end,avoid=new Set()) {
-  if (!places.includes(start)||!places.includes(end)||start==='exit') return [];
+  if (!selectable.includes(start)||!places.includes(end)) return [];
   const seen=new Set([start]),queue=[[start]];
   for (const path of queue) {
     const last=path.at(-1);
     if (last===end) return path;
-    if (avoid.has(last)||last==='exit') continue;
-    for (const [a,b] of connections) {
-      const next=a===last?b:b===last?a:null;
-      if (next&&!seen.has(next)&&!avoid.has(next)) { seen.add(next); queue.push([...path,next]); }
+    if (avoid.has(last)) continue;
+    for (const [a,next] of connections) {
+      if (a===last&&!seen.has(next)&&!avoid.has(next)) { seen.add(next); queue.push([...path,next]); }
     }
   }
   return [];
@@ -47,7 +69,7 @@ const action=(id,key,attr='')=>'<button type="button" data-path="'+id+'" '+attr+
 const link=(url,text)=>'<a rel="noopener noreferrer" target="_blank" href="'+url+'">'+text+' ↗</a>';
 const official='https://x.com/comiketofficial';
 const status={closed:'Closure alert',oneway:'One-way alert',busy:'Crowding alert',check:'Check original'};
-const selectable=places.filter(key=>key!=='exit');
+
 function picker(id,label,selected,choices) {
   return '<label>'+t(label)+'<select data-path-select="'+id+'"><option value="">—</option>'+
     choices.map(key=>'<option value="'+key+'"'+(selected===key?' selected':'')+'>'+location(key)+'</option>').join('')+'</select></label>';
@@ -109,6 +131,7 @@ export function passageGuide(root,request,esc,persist) {
     const blocked=passageRoute(s.start,s.end).filter(id=>avoided.has(id));
     const route=passageRoute(s.start,s.end,avoided);
     const next=route[1];
+    const tips=[...new Set(route.slice(1).map((b,i)=>instruction(route[i],b)).filter(Boolean))];
     const warning=!navigator.onLine?'Offline · check signs':!today?'Event hours only':
       s.limited?'Daily limit reached':s.failed?'Cannot check notices':!fresh?'No fresh notices':'Limited official feed';
     const alerts=notices.filter(n=>/^\d{5,24}$/.test(n.id) && (n.general || n.sections.some(key=>labels[key])));
@@ -117,10 +140,11 @@ export function passageGuide(root,request,esc,persist) {
         (i && floor(id)!==floor(route[i-1])?' <b>'+(floor(id)>floor(route[i-1])?'↑':'↓')+'</b>':'')+'</li>').join('')+'</ol></details>':'';
     const direction=next ? '<div class="stack-next"><div><small>'+t('Next landmark')+'</small><strong>'+
       (floor(next)===floor(s.start)?'':floor(next)>floor(s.start)?'↑ ':'↓ ')+location(next)+'</strong></div>'+
-      (next==='exit'?'':action('arrive','Reached next landmark','class="guide-next"'))+'</div>':route.length?'<p>'+t('Destination reached')+'</p>':
-      blocked.length?'<p class="guide-note">'+esc(blocked.map(title).join(' / '))+' · '+t('No verified bypass')+'</p>':'';
+      (!selectable.includes(next)?'':action('arrive','Reached next landmark','class="guide-next"'))+'</div>':route.length?'<p>'+t('Destination reached')+'</p>':
+      s.start&&s.end?'<p class="guide-note">'+(blocked.length?esc(blocked.map(title).join(' / '))+' · ':'')+t('No verified bypass')+'</p>':'';
     return '<div class="guide-fields">'+picker('start','My location',s.start,selectable)+picker('end','Destination',s.end,places)+'</div>'+
-      passageMap(s,route,avoided,location)+direction+steps+
+      passageMap(s,route,avoided,location,selectable)+direction+
+      tips.map(key=>'<p class="crossing-note">'+t(key)+'</p>').join('')+steps+
       '<p class="guide-note">'+t('Follow staff first')+'</p>'+
       '<div class="guide-actions">'+action('gps',s.finding?'Locating…':'Locate once',s.finding||s.watch!=null?'disabled':'')+
       action('track',s.watch!=null?'Stop location':'Track area while open','aria-pressed="'+(s.watch!=null)+'"')+
@@ -130,7 +154,8 @@ export function passageGuide(root,request,esc,persist) {
         s.gpsFailed?'<p>'+t('Choose your hall manually')+'</p>':'')+
       '<div class="guide-status" role="status">'+t(warning)+(s.feed?' · '+clock(s.feed.checked)+' JST':'')+'</div>'+
       (alerts.length?'<div class="guide-alerts">'+alerts.map(n=>link(official+'/status/'+n.id,clock(n.at)+' JST · '+(n.sections.filter(k=>labels[k]).map(title).join(' / ')||t('Passage notice'))+' · '+t(status[n.kind]))).join('')+'</div>':'')+
-      '<div class="guide-actions">'+link(official,'@comiketofficial')+link('https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf',t('Venue guide'))+
+      '<div class="guide-actions">'+link(official,'@comiketofficial')+link('https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf#page=12',t('Venue guide'))+
+      link('https://comiket.co.jp/info-a/TAFO/C109TAFO/C109_InternationalMap.pdf',t('C109 access map'))+
       (today&&s.enabled?action('refresh',s.pending?'Checking…':s.trial?'Check X (1 use)':'Check X',s.pending||!navigator.onLine?'disabled':'')+
       (!s.trial?action('auto',s.auto?'Stop automatic checks':'Check every 3 min','aria-pressed="'+s.auto+'"'):''):'')+'</div>'+
       '<details class="guide-avoid"'+(s.expanded?' open':'')+'><summary>'+t('Avoid for 20 min')+' · '+avoided.size+'</summary><div class="guide-actions">'+
@@ -170,6 +195,13 @@ export function passageGuide(root,request,esc,persist) {
       box().hidden=!s.open;
       if (!s.open) box().replaceChildren();
     }
+    if (key==='depart' && places.includes(b.dataset.exit)) {
+      s.end=b.dataset.exit; s.pin=''; s.level=0; s.zoom=false;
+    }
+    if (key==='history') {
+      s.history=!s.history;
+      if(s.history) { s.level=0; s.zoom=false; s.pin=''; }
+    }
     if (key==='zoom') s.zoom=!s.zoom;
     if (key==='level') {
       s.level=Number(b.dataset.level);
@@ -178,7 +210,7 @@ export function passageGuide(root,request,esc,persist) {
     if (key==='pin') s.pin=s.pin===b.dataset.landmark?'':b.dataset.landmark;
     if (key==='origin'||key==='target') {
       if (!places.includes(s.pin)) return;
-      if (key==='origin' && s.pin!=='exit') {
+      if (key==='origin' && selectable.includes(s.pin)) {
         s.start=s.pin; s.zone=''; s.autoOrigin=false; s.gpsFailed=false;
       } else s.end=s.pin;
       s.pin=''; s.level=0;
@@ -186,7 +218,7 @@ export function passageGuide(root,request,esc,persist) {
     if (key==='recent') {s.start=passageOrigin('',s.spot);s.pin='';s.level=0;s.autoOrigin=true;s.zone='';}
     if (key==='arrive') {
       const id=box().querySelector('.guide-steps [aria-current]')?.dataset.node;
-      if (id && id!=='exit') {s.start=id; if (s.level) s.level=floor(id);s.pin='';}
+      if (selectable.includes(id)) {s.start=id; if (s.level) s.level=floor(id);s.pin='';}
       s.autoOrigin=false; s.zone='';
     }
     if (key==='avoid') {

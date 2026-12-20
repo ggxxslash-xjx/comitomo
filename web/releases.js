@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:124, date:'2026-12-20', notes:['Explore more hall connections, floor changes and exits by destination.']},
   {version:123, date:'2026-12-20', notes:['Explore hall transfers in 3D or switch floors and tap a landmark to plan a route.']},
   {version:122, date:'2026-12-20', notes:['Hall guidance, aisle restrictions, temporary stop order, draft protection and offline claims.']},
   {version:121, date:'2026-12-20', notes:['Import multiple event days from one X account and check account mismatches before updating menus.']},
