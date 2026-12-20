@@ -1,4 +1,4 @@
-import {menuPages,boothName,circlePriority,entryTicket,hallName,handle,postUrl,stockLimit,stockState} from './core.js';
+import {buildBoard,menuPages,boothName,circlePriority,entryTicket,hallName,handle,postUrl,stockLimit,stockState} from './core.js';
 import {publicLink,giftPolicies,scheduleStates,clockMinutes} from './day-plans.js';
 import {editions,editionExists} from './events.js';
 import {readZip,writeZip} from './zip.js';
@@ -80,10 +80,52 @@ function outingRecords(data) {
       day:number(r.day,3) || 0,done:bool(r.done),at:number(r.at) || 0}),safeKey)
   };
 }
+// A portable record of my part of the group, never a membership or sync document.
+// Project again on import: even a hand-edited ZIP cannot introduce a live task or identity.
+function cleanGroup(record,days) {
+  if (!object(record) || !number(record.at,8640000000000000)) return undefined;
+  const items=list(record.items).filter(row=>object(row) && days.includes(row.day) && text(row.circle) && text(row.item)).map(row=>{
+    const wanted=number(row.wanted)||0;
+    return {day:row.day,circle:text(row.circle),item:text(row.item),wanted,bought:Math.min(wanted,number(row.bought)||0),
+      assigned:bool(row.assigned),helped:number(row.helped)||0,remaining:number(row.remaining)||0};
+  });
+  return {at:record.at,name:text(record.name,80),members:number(record.members)||0,owner:bool(record.owner),
+    shared:number(record.shared)||0,items};
+}
+export function backupGroup(event,state) {
+  const {local,memberId:id,snapshot}=state;
+  const days=editions[event].days.map((_,i)=>i+1);
+  const mine=state.token && id && snapshot?.myId===id && snapshot.team?.event===event &&
+    list(snapshot.members).find(m=>m.id===id);
+  const circles=local.circles.filter(c=>c.shared);
+  if (local.demoGroup || (!mine && !circles.length)) return cleanGroup(local.groupArchive,days);
+  const members=mine?snapshot.members.map(m=>m.id===id?{...m,claims:local.claims,activeDays:local.activeDays}:m):[];
+  const items=[];
+  for (const day of days) {
+    const board=buildBoard({...local,circles},members,id || 'self',day,{},mine?list(snapshot.tasks):[]);
+    for (const group of board.groups.filter(g=>g.shared)) for (const product of group.products) {
+      let wanted=0,bought=0,helped=0,remaining=0;
+      for (const line of product.lines) {
+        if (line.owner===board.myId) {
+          wanted+=line.qty;
+          bought+=line.bought;
+        } else {
+          for (const receipt of line.receipts) if (receipt.buyer===id) helped+=receipt.qty;
+          if (product.explicit && product.buyer===id) remaining+=line.qty-line.bought;
+        }
+      }
+      if (wanted || helped || remaining) items.push({day,circle:group.name,item:product.name,wanted,bought,
+        assigned:product.explicit,helped,remaining});
+    }
+  }
+  return cleanGroup({at:Date.now(),name:mine?snapshot.team.name:'',members:members.length,
+    owner:mine?.role==='owner',shared:circles.length,items},days);
+}
 export function backupEdition(event,saved) {
   if (!editionExists(event) || !object(saved) || !object(saved.local) || !Array.isArray(saved.local.circles)) throw invalid();
   const local=saved.local,days=editions[event].days.map((_,i)=>i+1);
   const dayKey=key=>days.some(day=>String(day)===key);
+  const groupArchive=cleanGroup(local.groupArchive,days);
   const receiptFor=id=>saved.memberId?local.claims?.[saved.memberId+':'+id]:null;
   const circles=local.circles.map(circle=>circleRecord(circle,days,receiptFor));
   const circleIds=new Set(circles.map(circle=>circle.id)),products=circles.flatMap(circle=>circle.products);
@@ -92,7 +134,8 @@ export function backupEdition(event,saved) {
   return {day:days.includes(saved.day)?saved.day:days[0],local:{
     name:text(local.name,32),circles,
     activeDays:Array.isArray(local.activeDays)?days.filter(day=>local.activeDays.includes(day)):days,
-    starts:mapFields(local.starts,hallName,dayKey),tickets:mapFields(local.tickets,entryTicket,dayKey),
+    starts:mapFields(local.starts,v=>hallName(text(v))||null,dayKey),tickets:mapFields(local.tickets,v=>entryTicket(v)||null,dayKey),
+    ...(groupArchive?{groupArchive}:{}),
     claims:{},checks:{},
     visited:mapFields(local.visited,items=>list(items).map(item=>text(item,500)).filter(Boolean),dayKey),
     currentSpot:mapFields(local.currentSpot,item=>object(item)?{hall:hallName(item.hall),booth:boothName(item.booth)}:null,dayKey),
@@ -111,8 +154,13 @@ export function backupArtworkKeys(editions) {
   return [...new Set(Object.values(editions).flatMap(entry=>entry.local.circles.flatMap(circle=>
     ['circle:'+circle.id,'menu:'+circle.id,...menuPages(circle).slice(1).map(p=>p.type+':'+circle.id),...circle.products.map(product=>'product:'+product.id)])))];
 }
-export async function exportBackup(source,artwork) {
-  const chapters=Object.fromEntries(pairs(source).map(([event,state])=>[event,backupEdition(event,state)]));
+export async function exportBackup(source,artwork,{includeGroup=true}={}) {
+  const chapters=Object.fromEntries(pairs(source).map(([event,state])=>{
+    const chapter=backupEdition(event,state);
+    if (includeGroup) chapter.local.groupArchive=backupGroup(event,state);
+    else delete chapter.local.groupArchive;
+    return [event,chapter];
+  }));
   const index=new Set(backupArtworkKeys(chapters));
   const manifest={format:'comitomo-personal',version:1,createdAt:new Date().toISOString(),editions:chapters};
   if (!Object.keys(chapters).length) throw invalid();
@@ -159,8 +207,14 @@ export async function importBackup(file) {
 function uniqueEntries(items,key) {
   return [...new Map(items.map(item=>[key(item),item])).values()];
 }
-export function mergeBackup(current,incoming) {
-  if (!current?.local) return incoming;
+export function hasEntryPlan(event,state) {
+  const local=state?.local;
+  return !!(state?.token || local?.attendanceSet || Object.values(local?.starts || {}).some(Boolean) ||
+    Object.values(local?.tickets || {}).some(entryTicket) ||
+    (Array.isArray(local?.activeDays) && local.activeDays.length!==editions[event].days.length));
+}
+export function mergeBackup(current,incoming,{replacePlan=false}={}) {
+  if (!current?.local) return {...incoming,local:{...incoming.local,attendanceSet:true}};
   const before=current.local, after=incoming.local;
   const productIds=new Set(before.circles.flatMap(circle=>circle.products.map(product=>product.id)));
   const circles=new Map(before.circles.map(circle=>[circle.id,circle]));
@@ -170,8 +224,18 @@ export function mergeBackup(current,incoming) {
     fresh.forEach(product=>productIds.add(product.id));
     circles.set(circle.id,existing?{...existing,artist:existing.artist || circle.artist,products:[...existing.products,...fresh]}:{...circle,products:fresh});
   }
-  const keys=['starts','tickets','visited','currentSpot','catalogColors'];
+  const keys=['visited','currentSpot','catalogColors'];
   const parts=Object.fromEntries(keys.map(key=>[key,{...after[key],...before[key]}]));
+  // A connected account's attendance is shared. Never change it during a file import.
+  if (!current.token) {
+    for (const key of ['starts','tickets']) {
+      const known=pairs(before[key]).filter(([,v])=>v);
+      parts[key]=replacePlan?after[key]:{...after[key],...Object.fromEntries(known)};
+    }
+    if (replacePlan || !Array.isArray(before.activeDays)) parts.activeDays=after.activeDays;
+    if (replacePlan) parts.attendanceSet=true;
+  }
+  if (after.groupArchive && !(before.groupArchive?.at>=after.groupArchive.at)) parts.groupArchive=after.groupArchive;
   const outings={...before.outings};
   for (const kind of Object.keys(after.outings)) outings[kind]={...after.outings[kind],...before.outings?.[kind]};
   return {...current,local:{...before,...parts,outings,circles:[...circles.values()],

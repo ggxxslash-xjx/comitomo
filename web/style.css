@@ -829,3 +829,11 @@ html.standalone-app{
 .route-search .icon{top:50%;transform:translateY(-50%)}
 .route-results{font-size:.8rem;color:var(--blue-dark);margin:6px 0 0}
 .route-results:empty,.route-checklist [hidden]{display:none}
+
+.backup-plan{margin:12px 0 8px;padding:12px 14px;background:#f6f7fd;border-radius:12px;font-size:.85rem;overflow-wrap:anywhere}
+.backup-day{display:grid;grid-template-columns:auto 1fr;gap:12px;margin-top:6px;font-size:.8rem;line-height:1.5}
+.backup-day span,.backup-line span{color:var(--muted)}
+.backup-group,.backup-line{padding-top:8px;margin:8px 0 0;border-top:1px solid #dde1ef}
+.backup-record{overflow-wrap:anywhere;font-size:.87rem}
+.backup-record summary{cursor:pointer;font-weight:700}
+.backup-line{display:grid;gap:3px}

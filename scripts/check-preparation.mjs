@@ -63,6 +63,7 @@ for (const engine of [webkit,chromium]) {
     assert.deepEqual(await tickets.locator('option').evaluateAll(options => options.map(o => o.value)),
       ['', ...Object.keys(extraEntryTickets), 'early', 'am', 'pm']);
     await tickets.selectOption('early');
+    await dialog.locator('[name=day3]').uncheck();
     await submit('profile');
     const saved=p=>p.evaluate(()=>JSON.parse(localStorage.getItem('comike-together-v1')).local);
     assert.equal((await saved(page)).tickets[2],'early');
@@ -76,6 +77,8 @@ for (const engine of [webkit,chromium]) {
     await dialog.locator('[data-action=close]').click();
     assert.deepEqual((await saved(page)).starts,starts);
     await page.locator('[data-action=backup-open]').click();
+    assert.equal(await dialog.locator('.backup-day').count(),3);
+    assert.match(await dialog.locator('.backup-day').nth(1).innerText(),/東7/);
     const exported=page.waitForEvent('download');
     await dialog.locator('[data-action=backup-download]').click();
     const zip=await exported;
@@ -84,14 +87,17 @@ for (const engine of [webkit,chromium]) {
     fresh.on('pageerror',e=>errors.push(e.message));
     await fresh.goto(site);
     assert.equal(await fresh.locator('#rows .circle-entry').count(),0);
-    await fresh.locator('[data-action=backup-open]').click();
+    await fresh.locator('#app [data-action=backup-open]').click();
     const modal=fresh.locator('#dialog[open]');
     await modal.locator('[type=file]').setInputFiles({name:'qa.zip',mimeType:'application/zip',buffer:await readFile(await zip.path())});
     await modal.locator('[data-form=backup-file] [type=submit]').click();
+    assert.equal(await modal.locator('[name=plan-C109]').isChecked(),true);
+    assert.match(await modal.locator('.backup-day').last().innerText(),/不参加/);
     await modal.locator('[data-form=backup-restore] [type=submit]').click();
     await fresh.locator('#rows .circle-entry').first().waitFor();
     const restored=await saved(fresh);
     assert.equal(restored.circles.length,2);
+    assert.deepEqual(restored.activeDays,[1,2]);
     assert.deepEqual(restored.starts,starts);
     assert.equal(restored.tickets[2],'early');
     const product=restored.circles.find(c=>c.name==='QA A').products[0];
@@ -102,7 +108,47 @@ for (const engine of [webkit,chromium]) {
       await fresh.waitForFunction(tag=>document.documentElement.lang===tag,tag);
       assert.match(await fresh.locator('#rows').innerText(),/新刊見本/);
     }
+    // Export a synthetic planner with a cached group. No account or provider calls.
+    const buffer=Buffer.from(await page.evaluate(async()=>{
+      const {exportBackup}=await import('./backup.js');
+      const state=JSON.parse(localStorage.getItem('comike-together-v1'));
+      const circle=state.local.circles.find(c=>c.name==='QA A');
+      circle.shared=true;
+      circle.products[0].shared=true;
+      state.local.activeDays=[2,3];
+      state.local.starts={2:'西2'};
+      state.local.tickets={2:'pm'};
+      state.token='synthetic-session';
+      state.memberId='own';
+      state.snapshot={team:{event:'C109',name:'Sample <b>team</b>'},myId:'own',members:[{id:'own',role:'owner'}]};
+      const file=await exportBackup({C109:state},new Map());
+      return [...new Uint8Array(await file.arrayBuffer())];
+    }));
+    for (const replace of [false,true]) {
+      await fresh.locator('#app [data-action=backup-open]').click();
+      await modal.locator('[type=file]').setInputFiles({name:'group.zip',mimeType:'application/zip',buffer});
+      await modal.locator('[data-form=backup-file] [type=submit]').click();
+      const plan=modal.locator('[name=plan-C109]');
+      assert.equal(await plan.isChecked(),false);
+      assert.match(await modal.locator('.backup-group').innerText(),/Sample <b>team/);
+      if (replace) await plan.check();
+      await modal.locator('[data-form=backup-restore] [type=submit]').click();
+      await modal.waitFor({state:'hidden'});
+      const profile=await saved(fresh);
+      assert.equal(profile.circles.length,2);
+      assert.ok(profile.circles.every(c=>!c.shared));
+      assert.deepEqual(profile.activeDays,replace?[2,3]:[1,2]);
+      assert.deepEqual(profile.starts,replace?{2:'西2'}:starts);
+      assert.equal(profile.tickets[2],replace?'pm':'early');
+    }
+    await fresh.reload();
+    await fresh.locator('[data-action=nav][data-id=team]').first().evaluate(el=>el.click());
+    const record=fresh.locator('.backup-record');
+    await record.locator('summary').click();
+    assert.match(await record.innerText(),/新刊見本/);
+    assert.equal(await record.locator('b').count(),0);
+    assert.equal(await fresh.evaluate(()=>!!JSON.parse(localStorage.getItem('comike-together-v1')).token),false);
     assert.deepEqual(errors,[]);
-    console.log(engine.name()+': manual add, priority, sorting, filtering, quantities, tickets, five languages and ZIP restore passed');
+    console.log(engine.name()+': manual add, priority, sorting, filtering, quantities, tickets, five languages and ZIP plan & private group record restore passed');
   } finally { await browser.close(); }
 }

@@ -86,3 +86,77 @@ test('retains additional menu pages in order and recovers same-post pages from l
     assert.deepEqual([...restored.artwork.keys()],['menu:'+circle.id,'menu_second:'+circle.id]);
   }
 });
+
+test('restores attendance by edition, fills blanks by default and never changes a connected plan',async()=>{
+  const fixture=structuredClone(source);
+  fixture.C109.local.starts={1:'西1',2:'东7',4:'西2'};
+  fixture.C109.local.tickets={1:'early',2:'am',3:'unknown'};
+  fixture.C108.local.activeDays=[2,3];
+  const {editions}=await importBackup(await exportBackup(fixture,new Map()));
+  const incoming=editions.C109;
+  assert.deepEqual(editions.C108.local.activeDays,[2]);
+  assert.deepEqual(incoming.local.starts,{1:'西1',2:'东7'});
+  const local={activeDays:[1,2],tickets:{1:'pm',2:''},starts:{1:'东1',3:'西1'},circles:[]};
+  const fill=mergeBackup({local},incoming).local;
+  assert.deepEqual(fill.activeDays,[1,2]);
+  assert.deepEqual(fill.tickets,{1:'pm',2:'am'});
+  assert.deepEqual(fill.starts,{1:'东1',2:'东7',3:'西1'});
+  const replace=mergeBackup({local},incoming,{replacePlan:true}).local;
+  assert.deepEqual(replace.activeDays,[1,3]);
+  assert.deepEqual(replace.tickets,{1:'early',2:'am'});
+  assert.deepEqual(replace.starts,{1:'西1',2:'东7'});
+  const connected=mergeBackup({token:'mock',local},incoming,{replacePlan:true}).local;
+  for (const field of ['activeDays','starts','tickets']) assert.deepEqual(connected[field],local[field]);
+});
+
+test('group record includes only personal demand, confirmed tasks and purchases, without membership capabilities',async()=>{
+  const state=structuredClone(source.C109);
+  const peer={id:'peer-id',name:'hidden-peer',claims:{'member:shared-good':{qty:1,part:true}},circles:[
+    {...state.local.circles[1],id:'peer-circle',products:[{...goods,id:'peer-good',qty:4},{...goods,id:'peer-private',name:'unrelated request'}]}]};
+  state.snapshot={myId:'member',team:{event:'C109',name:'Sample group',invite:'private-invite'},
+    members:[{id:'member',role:'owner'},peer],payments:[{name:'private-transfer'}]};
+  state.local.claims['peer-id:peer-good']={qty:1};
+  const {buildBoard,purchaseTaskKey}=await import('../web/core.js');
+  const group=buildBoard(state.local,state.snapshot.members,'member',1).groups.find(g=>g.shared);
+  const roundTrip=async()=>importBackup(await exportBackup({C109:state},new Map()));
+  const first=(await roundTrip()).editions.C109.local.groupArchive;
+  assert.equal(first.items[0].remaining,0);
+  assert.equal(first.items[0].assigned,false);
+  state.snapshot.tasks=[{day:1,key:purchaseTaskKey(group,group.products[0]),buyer:'member'}];
+  const zip=await exportBackup({C109:state},new Map());
+  const manifest=new TextDecoder().decode((await readZip(zip)).get('comitomo-backup.json'));
+  assert.doesNotMatch(manifest,/hidden-peer|private-invite|private-team-token|peer-id|unrelated request|private-transfer|peer-good|member:shared-good/);
+  const restored=await importBackup(zip);
+  const data=restored.editions.C109,record=data.local.groupArchive;
+  assert.deepEqual([record.name,record.owner,record.members,record.shared],['Sample group',true,2,1]);
+  assert.deepEqual(record.items,[{day:1,circle:'Fixture Circle 16',item:goods.name,wanted:3,bought:3,helped:1,remaining:3,assigned:true}]);
+  assert.equal(data.token,undefined);
+  assert.ok(data.local.circles.every(c=>!c.shared));
+  assert.deepEqual(data.local.claims,{});
+  const again=await importBackup(await exportBackup(restored.editions,new Map()));
+  assert.deepEqual(again.editions.C109.local.groupArchive,record);
+  for (const input of [restored.editions,{C109:state}]) {
+    const noGroup=await importBackup(await exportBackup(input,new Map(),{includeGroup:false}));
+    assert.equal(noGroup.editions.C109.local.groupArchive,undefined);
+  }
+  state.snapshot.myId='someone-else';
+  assert.equal((await roundTrip()).editions.C109.local.groupArchive.members,0);
+});
+
+test('old ZIP files and untrusted archive fields cannot restore credentials or live permissions',async()=>{
+  const files=await readZip(await exportBackup(source,new Map(),{includeGroup:false}));
+  const key='comitomo-backup.json';
+  const data=JSON.parse(new TextDecoder().decode(files.get(key)));
+  const incoming=data.editions.C109;
+  incoming.token='bad';
+  incoming.local.groupArchive={at:5,token:'bad',items:[{day:1,circle:'circle',item:'card',qty:8,buyer:'bad',wanted:1,bought:3}]};
+  incoming.local.circles[0].shared=true;
+  files.set(key,new TextEncoder().encode(JSON.stringify(data)));
+  const result=(await importBackup(await writeZip(files))).editions;
+  assert.equal(result.C108.local.groupArchive,undefined);
+  assert.doesNotMatch(JSON.stringify(result),/bad/);
+  assert.equal(result.C109.local.circles[0].shared,false);
+  assert.equal(result.C109.local.groupArchive.items[0].bought,1);
+  const current={local:{circles:[],groupArchive:{at:9}}};
+  assert.equal(mergeBackup(current,result.C109).local.groupArchive.at,9);
+});

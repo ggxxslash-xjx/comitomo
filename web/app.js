@@ -14,7 +14,7 @@ import {aislePoint,aisleLifetime,activeAisles,floorDistance,floorView,locateBoot
 import {venuePanel} from './venue-view.js';
 import {menuPages,xPhotoSize,HALLS,id,yen,integer,price,norm,titleKey,cleanName,xDisplayName,compatiblePlacement,placementSource,handle,postUrl,hallName,boothName,parseCatalog,decodeCatalog,localItems,putProducts,buildBoard,makeRoute,ledger,settlement,person,plannedPurchases,productKey,purchaseTotals,sameCircle,sharedProduct,pendingRequests,shareRequests,splitPrivateReceipt,observedStock,stockLimit,routeRisk,purchaseTaskKey,sharedReceipts,circlePriorities,circlePriority,priorityRank,ticketTypes,entryTickets,entryTicket,activeEntryTickets,sameCircleIdentity,inheritedEdition,inheritCircles,mergeCatalogCircles} from './core.js';
 import {createOutings,outingNoticeText} from './outings.js';
-import {backupArtworkKeys,exportBackup,importBackup,mergeBackup} from './backup.js';
+import {backupGroup,hasEntryPlan,backupArtworkKeys,exportBackup,importBackup,mergeBackup} from './backup.js';
 import {downloadFile} from './day-export.js';
 import {profileEditionKey,moveLegacyEditions} from './profile-storage.js';
 import {shortageReasons,proportionalPurchase} from './core.js';
@@ -1583,7 +1583,7 @@ function render() {
   const view = {circles:()=>circlesView(board),route:()=>routeView(board),team:()=>teamView(board),ledger:()=>ledgers.day}[ui.tab];
   const label = ui.mode==='prep'?tr('Shopping planner'):tr('Event-day shopping');
   const dayContent=summary(board,books)+'<div class="layout">'+view()+sides(board)+'</div>';
-  const editionTools=ui.tab==='circles'?editionCircleTools():ui.tab==='team'?teamManagementView():'';
+  const editionTools=ui.tab==='circles'?editionCircleTools():ui.tab==='team'?teamManagementView()+archivedGroupView():'';
   const afterDay=ledgers?ledgers.event:ui.tab==='circles'?inheritedView():'';
   const next=document.createElement('template');
   next.innerHTML = heading()+'<main class="page">'+(localDemo?demoNotice():'')+'<section class="hero"><div class="hero-copy"><div class="hero-meta">'+icon('pin')+(tr('Tokyo Big Sight ·')+' ')+edition.range+'</div><h1>'+label+'</h1><p>'+(ui.mode==='prep'?tr('Organize circles, budget, and group purchases.'):tr('See the next stop, shopping list, and stock updates.'))+'</p></div><div class="ticket" aria-hidden="true"><strong>'+EVENT+'</strong><span>COMIC MARKET</span></div></section>'+editionBar()+'<div class="sync-state" role="status">'+icon(token?'wifi':'shield')+'<span>'+esc(connectionStatus())+'</span></div>'+editionTools+dayWorkspace(dayContent)+afterDay+('<footer class="footer"><span>'+tr('コミとも · Unofficial tool')+'</span><nav><a href="')+editionInfo(EVENT)+'" target="_blank" rel="noopener noreferrer">'+EVENT+(' '+tr('Official information')+'</a><a href="https://docs.circle.ms/webcatalog/ctn/reader/012_02.html" target="_blank" rel="noopener noreferrer">'+tr('Web Catalog export')+'</a></nav></footer></main><nav class="mobile-nav" aria-label="'+tr('Main navigation')+'">')+nav()+'</nav>';
@@ -1629,16 +1629,57 @@ const select = (label,name,options)=>'<label>'+label+'<select name="'+name+'">'+
 const check = (label,name,checked)=>'<label class="check"><input type="checkbox" name="'+name+'" '+(checked?'checked':'')+'>'+label+'</label>';
 const textArea = (label,name,value='',extra='')=>'<label>'+label+'<textarea name="'+name+'" '+extra+'>'+esc(value)+'</textarea></label>';
 const finish = (message, share=false) => { dialog.close(); if (modify(share) && message) flash(message); };
+function groupSummary(record) {
+  const role=record.members?(record.owner?tr('Group leader'):tr('Member')):'';
+  return [record.name,role,record.members?tr('Group members')+' × '+record.members:'',
+    tr('I shared {count} circles',{count:record.shared})].filter(Boolean).join(' · ');
+}
+function archivedGroupView() {
+  const record=local.groupArchive;
+  if (!record) return '';
+  const rows=record.items.map(row=>{
+    const progress=[];
+    if (row.wanted) {
+      progress.push(tr('My requests {wanted} · Bought {bought}',row));
+      if (row.assigned && row.bought<row.wanted) progress.push(tr('Buyer confirmed'));
+    }
+    if (row.helped || row.remaining) progress.push(tr('For others · Bought {helped} · Still to buy {remaining}',row));
+    return '<div class="backup-line"><span>'+esc(dateLabel(row.day)+' · '+row.circle)+'</span><strong>'+esc(row.item)+'</strong><span>'+esc(progress.join(' · '))+'</span></div>';
+  }).join('');
+  return '<details class="card panel backup-record" data-book-details="backup-group"><summary>'+esc(tr('Group backup · Read only'))+
+    ' · '+esc(new Date(record.at).toLocaleString())+'</summary><p>'+esc(groupSummary(record))+
+    '</p><p class="form-note">'+esc(tr('To recover live assignments and settlements, sign in on the original site and restore your group.'))+'</p>'+rows+'</details>';
+}
+function planPreview(event,entry,record) {
+  const rows=editions[event].days.map((date,i)=>{
+    const day=i+1,attends=entry.activeDays?.includes(day) ?? true;
+    const start=entry.starts?.[day];
+    return '<div class="backup-day"><strong>'+esc(tr(date))+'</strong><span>'+esc([tr(attends?'Attend':'Not attending'),
+      ticketLabel(entry.tickets?.[day]),start?tr('My starting hall')+' · '+zoneLabel(start):tr('No starting hall set')].join(' · '))+'</span></div>';
+  }).join('');
+  return '<section class="backup-plan"><strong>'+esc(event)+'</strong> · '+esc(tr('{circles} circles · {products} items',
+    {circles:entry.circles.length,products:entry.circles.reduce((n,c)=>n+c.products.length,0)}))+rows+
+    (record?'<p class="backup-group">'+esc(tr('Group backup · Read only'))+'<br>'+esc(groupSummary(record))+'</p>':'')+'</section>';
+}
 function backupForm() {
-  modal(tr('ZIP backup'),'<p class="form-note">'+tr('Back up your local lists, purchases, reminders, and images. Store the ZIP securely because it contains personal data.')+'</p>'+
+  let hasGroup=false;
+  const details=Object.entries(personalEditions(viewer)).map(([event,state])=>{
+    const record=backupGroup(event,state);
+    if (record) hasGroup=true;
+    return planPreview(event,state.local,record);
+  }).join('');
+  modal(tr('ZIP backup'),'<p class="form-note">'+esc(tr('The ZIP includes attendance, tickets, starts, lists, purchases, reminders and images. It is not encrypted. Keep it private.'))+'</p>'+
+    details+(hasGroup?check(tr('Include my group record (read only, no sign-in or invite codes)'),'includeGroup',true):'')+
     '<div class="actions">'+button(tr('Export ZIP'),'backup-download',{icon:'clip'})+'</div>'+
     '<div class="rule"></div>'+form('backup-file','<label>'+tr('Choose a コミとも ZIP')+
       '<input type="file" name="archive" accept=".zip,application/zip" required></label>',tr('Preview import')));
 }
 function personalEditions(profile) {
   return Object.fromEntries(Object.keys(editions).flatMap(event=>{
-    let state=read(profileEditionKey(event,profile));
-    if (event===EVENT) state={...state,local,memberId,day:ui.day};
+    const key=profileEditionKey(event,profile);
+    let state=read(key);
+    if (event===EVENT) state={...state,local,token,memberId,day:ui.day,snapshot};
+    else if (state?.token) state.snapshot ||= read(key+':team-cache');
     return state?.local?[[event,state]]:[];
   }));
 }
@@ -1646,11 +1687,12 @@ async function downloadPersonalBackup() {
   if (backupExporting || backupRestoring) return;
   const profile=viewer;
   const states=personalEditions(profile);
+  const includeGroup=!!dialog.querySelector('[name=includeGroup]:checked');
   if (!Object.keys(states).length) throw Error(tr('There is no local data to back up yet.'));
   backupExporting=true;
   try {
     const pictures=await backupArtwork(profile,backupArtworkKeys(states));
-    const archive=await exportBackup(states,pictures);
+    const archive=await exportBackup(states,pictures,{includeGroup});
     if (viewer?.id!==profile.id) return;
     downloadFile(archive,'comitomo-backup-'+new Date().toISOString().slice(0,10)+'.zip');
   } finally { backupExporting=false; }
@@ -1659,26 +1701,32 @@ function importsPersonalCircles(backup) {
   return (localDemo || containsDemoData(backup.editions)) && Object.values(backup.editions).some(entry=>entry.local.circles.some(circle=>!isDemoCircle(circle)));
 }
 function previewBackup(backup) {
-  const details=Object.entries(backup.editions).map(([event,{local:entry}])=>'<div class="payment"><strong>'+esc(event)+'</strong>'+
-    '<span>'+esc(tr('{circles} circles · {products} items',{circles:entry.circles.length,
-      products:entry.circles.reduce((n,circle)=>n+circle.products.length,0)}))+'</span></div>').join('');
+  const current=personalEditions(viewer);
+  const details=Object.entries(backup.editions).map(([event,{local:entry}])=>{
+    const state=current[event];
+    const choose=state?.token?'<p class="form-note">'+esc(tr('Group connected. Your current attendance, tickets and starts will stay unchanged.'))+'</p>':
+      check(esc(event+' · '+tr('Use the attendance, tickets and starts in this backup')),'plan-'+event,!hasEntryPlan(event,state));
+    return planPreview(event,entry,entry.groupArchive)+choose;
+  }).join('');
+  const group=Object.values(backup.editions).some(e=>e.local.groupArchive);
   modal(tr('Preview import'),form('backup-restore',details+(importsPersonalCircles(backup)?cleanupPreview(backup.editions):'')+'<p class="form-note">'+esc(tr('{count} local images',{count:backup.artwork.size}))+'</p>'+
-    '<p class="form-note">'+tr('Import merges into your local data and keeps existing entries when there is a conflict. New entries stay on this device.')+'</p>'+
-    '<p class="form-note">'+tr('The ZIP contains your local data. View cloud settlement in the group.')+'</p>',tr('Confirm import'))+
+    '<p class="form-note">'+tr('Existing circles and items take priority. If unchecked, only missing tickets and starts are filled. New entries stay private.')+'</p>'+
+    (group?'<p class="form-note">'+esc(tr('View the latest saved record in Group. Import does not join a group, share items or change settlements.'))+'</p>':''),tr('Confirm import'))+
     '<div class="dialog-actions">'+button(tr('Back'),'backup-open')+'</div>',{backup});
 }
-async function restorePersonalBackup(backup) {
+async function restorePersonalBackup(backup,fields) {
   if (backupRestoring) return;
   backupRestoring=true;
   try {
-    await applyPersonalBackup(backup,viewer);
+    const plans=Object.keys(backup.editions).filter(event=>fields.has('plan-'+event));
+    await applyPersonalBackup(backup,viewer,plans);
   } finally { backupRestoring=false; scheduleArtwork(); }
 }
-async function applyPersonalBackup(backup,profile) {
+async function applyPersonalBackup(backup,profile,plans) {
   if (backupExporting) throw Error(tr('Wait for the ZIP export to finish before importing.'));
   await Promise.allSettled([syncPromise,refreshPromise]);
   const {active,removed}=await savePlannerChanges(profile,{
-    incoming:backup.editions,files:backup.artwork,clearSamples:importsPersonalCircles(backup)
+    incoming:backup.editions,plans,files:backup.artwork,clearSamples:importsPersonalCircles(backup)
   });
   if (viewer?.id!==profile.id) return;
   if (active) { ui.tab='circles'; ui.mode='prep'; }
@@ -1688,7 +1736,7 @@ async function applyPersonalBackup(backup,profile) {
 }
 
 // Stage every affected edition before committing the import and the demo opt-out together.
-async function savePlannerChanges(profile,{incoming={},files=new Map(),clearSamples=false,editActive}={}) {
+async function savePlannerChanges(profile,{incoming={},plans=[],files=new Map(),clearSamples=false,editActive}={}) {
   const changes=[],deletions=new Set();
   let active,removed=false;
   function stage(key,previous,data) {
@@ -1700,7 +1748,12 @@ async function savePlannerChanges(profile,{incoming={},files=new Map(),clearSamp
     const key=profileEditionKey(event,profile), previous=localStorage.getItem(key);
     let next=previous===null?null:JSON.parse(previous);
     if (event===EVENT && (localDemo || editActive) && !next) next=structuredClone(saved);
-    if (incoming[event]) next=mergeBackup(next,structuredClone(incoming[event]));
+    if (incoming[event]) {
+      const replacePlan=plans.includes(event);
+      const chapter=structuredClone(incoming[event]);
+      if (!next?.local && !replacePlan) chapter.local.activeDays=editions[event].days.map((_,i)=>i+1);
+      next=mergeBackup(next,chapter,{replacePlan});
+    }
     if (!next?.local) continue;
     if (clearSamples && hasDemoData(next.local)) {
       for (const [type,id] of removeDemoData(next.local,event)) deletions.add(type+':'+id);
@@ -4074,7 +4127,7 @@ dialog.addEventListener('submit',async event=>{
     else if (type==='backup-file') {
       const backup=await importBackup(fields.get('archive'));
       if (currentModal===context && viewer) previewBackup(backup);
-    } else if (type==='backup-restore') await restorePersonalBackup(context.backup);
+    } else if (type==='backup-restore') await restorePersonalBackup(context.backup,fields);
     else if (type==='email-invite') {
       await request('email/invites',{action:'invite',email:field('email'),paid:fields.has('paid')},{using:''});
       await emailInviteForm();
@@ -4438,6 +4491,7 @@ dialog.addEventListener('submit',async event=>{
       finish(tr('Purchase updated.'),c.shared);
     } else if (type==='profile') {
       local.name=field('name').slice(0,32);
+      local.attendanceSet=true;
       local.activeDays=eventDays.filter(n=>fields.has('day'+n));
       local.tickets=Object.fromEntries(eventDays.map(day=>[day,entryTicket(field('ticket'+day))]).filter(([,ticket])=>ticket));
       local.starts=Object.fromEntries(eventDays.map(day=>[day,hallName(field('start'+day))]).filter(([,hall])=>hall));
