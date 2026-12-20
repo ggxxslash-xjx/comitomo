@@ -141,9 +141,22 @@ try {
       const notes=stop.locator('[data-action=outing-circle]');
       for (const width of [320,390,768]) {
         await page.setViewportSize({width,height:844});
-        const info=await stop.locator('.stop-content > .grow').boundingBox();
-        const button=await notes.boundingBox();
-        assert.ok(Math.abs(info.x-button.x)<1 && button.y>=info.y+info.height-1,'notes align below booth at '+width);
+        const layout=await stop.locator('.stop-content').evaluate(head=>{
+          const notes=head.querySelector('[data-action=outing-circle]');
+          const map=head.querySelector('[data-action=locate-stop]');
+          const name=head.querySelector('strong').getBoundingClientRect();
+          const details=head.querySelector('.stop-details').getBoundingClientRect();
+          const visit=head.querySelector('[data-action=visit]').getBoundingClientRect();
+          const a=notes.getBoundingClientRect(), b=map.getBoundingClientRect();
+          return {
+            besideName:name.right<=a.left && name.top<a.bottom && a.top<name.bottom && a.right<=b.left,
+            compact:a.height===b.height && b.height<=34 && a.top===b.top && b.bottom<=details.top,
+            clear:b.right<=visit.left || b.bottom<=visit.top,
+            fits:head.scrollWidth<=head.clientWidth+1,
+            matching:getComputedStyle(notes).backgroundColor===getComputedStyle(map).backgroundColor,
+          };
+        });
+        for (const [check,ok] of Object.entries(layout)) assert.ok(ok,check+' at width '+width);
       }
       await page.setViewportSize({width:390,height:844});
       // Jump across halls, return to the same row, then try the reverse direction.

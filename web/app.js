@@ -1035,11 +1035,17 @@ function routeDayChecklist(route) {
     const place=location?.hall || c.hall;
     const mapLabel=esc(tr('Show stop {number} on map',{number:i+1})+' · '+c.name);
     const mapButton=!skipped && location?'<button type="button" class="icon-btn locate-stop" data-action="locate-stop" data-id="'+esc(c.key)+'"'+dayAttribute(day)+' aria-label="'+mapLabel+'" title="'+mapLabel+'">'+icon('map')+'</button>':'';
-    const tools=myRoute?'<div class="stop-tools">'+outings.circleButton(c.key,day)+mapButton+'</div>':mapButton;
+    const title='<div class="stop-title"><strong>'+esc(c.name)+'</strong>'+
+      (myRoute?outings.circleButton(c.key,day):'')+mapButton+'</div>';
     const urgent=routeRisk(c,buyer);
     const stopId=skipped?'':' id="route-stop-'+day+'-'+(i+1)+'" tabindex="-1"';
     const browse=visits.get(c.key)?.browse?pill(tr('Browse only'),'gray'):'';
-    const head='<div class="stop-content"><span class="stop-index '+(!i&&!skipped?'next':'')+'">'+(skipped?'✓':i+1)+'</span><div class="grow"><strong>'+esc(c.name)+'</strong>'+'<div class="route-priority">'+priorityBadge(c.priority)+browse+(!skipped && urgent?pill(tr('Visit sooner')+' · '+stockLabels[urgent],stockColors[urgent]):'')+'</div>'+'<p>'+esc([place?zoneLabel(place):'',c.booth].filter(Boolean).join(' · ') || tr('Booth not set'))+(pending.length?' · '+purchaseTotals(pending.flatMap(e=>e.lines)).remaining+' '+tr('left to buy'):'')+'</p></div>'+(myRoute?mini(tr(skipped?'Restore stop':'Skip stop'),'visit',c.key,day):'')+tools+'</div>';
+    const head='<div class="stop-content"><span class="stop-index '+(!i&&!skipped?'next':'')+'">'+(skipped?'✓':i+1)+'</span>'+title+
+      '<div class="stop-details"><div class="route-priority">'+priorityBadge(c.priority)+browse+
+      (!skipped && urgent?pill(tr('Visit sooner')+' · '+stockLabels[urgent],stockColors[urgent]):'')+'</div>'+
+      '<p>'+esc([place?zoneLabel(place):'',c.booth].filter(Boolean).join(' · ') || tr('Booth not set'))+
+      (pending.length?' · '+purchaseTotals(pending.flatMap(e=>e.lines)).remaining+' '+tr('left to buy'):'')+'</p></div>'+
+      (myRoute?mini(tr(skipped?'Restore stop':'Skip stop'),'visit',c.key,day):'')+'</div>';
     const products=pending.map(({p,lines})=>{
       const owners=lines.map(l=>'<div class="purchase-person"><div class="grow"><p>'+esc(person(board.people,l.owner))+' × '+(l.qty-l.bought)+(l.bought?' · '+tr('Bought')+' × '+l.bought:'')+'</p>'+(l.owner===me() && l.product.memo?'<p class="private-memo">'+esc(l.product.memo)+'</p>':'')+'</div>'+(myRoute && !c.shared?mini(tr('Record purchase'),'buy',l.id,day):'')+'</div>').join('');
       return '<div class="purchase purchase-group">'+productArtwork(p,lines.find(l=>l.owner===me())?.product.id,c.shared)+'<div class="grow"><strong>'+esc(p.name)+' × '+purchaseTotals(lines).remaining+'</strong>'+stockInfo(p,purchaseTotals(lines).remaining)+owners+
