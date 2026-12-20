@@ -1089,6 +1089,57 @@ function taskShortcut(board) {
   const label=incoming?tr('View handover requests')+' · '+incoming:tr('See group items you can buy');
   return '<div class="route-task-link">'+button(label,'nav',{id:'team',icon:'team'})+'</div>';
 }
+// Search is local to the displayed checklist. Never filter the route model:
+// stop numbers, map markers, purchases and the offline sheet use the full day.
+let routeQuery='',routeScope='';
+function routeText(value) {
+  return titleKey(value).replace(/東/g,'东').replace(/[-‐‑–—−]/g,'');
+}
+function routeFields(circle,names=[],hall=circle.hall) {
+  const variants=circle.variants?.map(v=>v.circle)||[circle];
+  const fields=[circle.name,circle.booth,hall,zoneLabel(hall),...(hall&&circle.booth?[hall+circle.booth,hall[0]+circle.booth]:[]),
+    ...variants.flatMap(c=>[c.name,circleArtist(c),c.x?'@'+handle(c.x):'']),...names];
+  return ' data-route-find="'+esc(fields.filter(Boolean).map(routeText).join('\n'))+'"';
+}
+function routeSearch() {
+  const label=esc(tr('Search this route'));
+  return '<div class="route-search"><div class="search">'+icon('search')+
+    '<input type="search" id="route-query" maxlength="120" autocomplete="off" enterkeyhint="search" aria-label="'+label+
+    '" placeholder="'+esc(tr('Circle, booth, item or #stop'))+'" value="'+esc(routeQuery)+'">'+
+    '<button type="button" data-action="route-clear" aria-label="'+esc(tr('Clear search'))+'" hidden>'+icon('close')+'</button>'+
+    '</div><p role="status" class="route-results"></p></div>';
+}
+function filterRoute(value) {
+  const card=root.querySelector('.route-checklist');
+  if (!card) return;
+  routeQuery=value;
+  const query=routeText(value);
+  let matches=0,heading;
+  for (const row of card.querySelectorAll('.route-checklist-date > .subheading,[data-route-find]')) {
+    if (row.classList.contains('subheading')) {
+      heading=row;
+      heading.hidden=!!query;
+      continue;
+    }
+    const number=row.id.split('-').at(-1);
+    row.hidden=/^#\d+$/.test(query)?number!==query.slice(1):
+      number!==query && !row.dataset.routeFind.includes(query);
+    if (!row.hidden) {
+      matches++;
+      if (heading) heading.hidden=false;
+    }
+  }
+  card.querySelector('[data-action="route-clear"]').hidden=!value;
+  card.querySelector('.route-results').textContent=!query?'':matches?
+    tr('{count} matches · Map shows the full route',{count:matches}):tr('No matches on this route.');
+}
+function focusRouteSearch(clear=false) {
+  const input=root.querySelector('#route-query');
+  if (!input) return;
+  if (clear) { input.value=''; filterRoute(''); }
+  input.focus({preventScroll:true});
+  input.scrollIntoView({block:'start'});
+}
 function routeDayChecklist(route) {
   const {day,board,buyer,open,deferred,visits}=route;
   const myRoute=buyer===me();
@@ -1115,14 +1166,14 @@ function routeDayChecklist(route) {
       return '<div class="purchase purchase-group">'+productArtwork(p,lines.find(l=>l.owner===me())?.product.id,c.shared)+'<div class="grow"><strong>'+esc(p.name)+' × '+purchaseTotals(lines).remaining+'</strong>'+stockInfo(p,purchaseTotals(lines).remaining)+owners+
         (myRoute?purchaseBatchButton(c,p):'')+'</div></div>';
     }).join('');
-    return '<article class="stop"'+stopId+'>'+head+outings.stop(c,day,board,visits.get(c.key),myRoute)+products+'</article>';
+    return '<article class="stop"'+stopId+routeFields(c,pending.map(({p})=>p.name),place)+'>'+head+outings.stop(c,day,board,visits.get(c.key),myRoute)+products+'</article>';
   }).join('');
   const sold=board.groups.flatMap(c=>c.products.filter(p=>p.stock==='sold' && p.lines.some(l=>(l.buyer===buyer || myRoute && l.owner===me()) && l.bought<l.qty)).map(p=>({c,p})));
   const bought=board.groups.flatMap(c=>c.products.flatMap(p=>p.lines.flatMap(l=>l.receipts.filter(r=>r.buyer===buyer).map(receipt=>({c,p,l,receipt})))));
   const delegated=myRoute?board.groups.flatMap(c=>c.products.filter(p=>p.stock!=='sold').flatMap(p=>
     p.lines.filter(l=>l.owner===me() && l.buyer!==buyer && l.bought<l.qty).map(l=>({c,p,l}))
   )):[];
-  const unavailable=outings.unavailable(route);
+  const unavailable=outings.unavailable(route,routeFields);
   const restock=p=>{
     const own=p.lines.find(l=>l.owner===me() && l.bought<l.qty);
     return own?mini(tr('Back in stock'),'route-restock',own.product.id,day):'';
@@ -1132,16 +1183,18 @@ function routeDayChecklist(route) {
   const checkIn=myRoute && doneShops.length ? '<h4 class="subheading">'+tr('Completed shopping stops')+'</h4>'+doneShops.map(c=>{
     const history=c.shared && token ? shareableCompletions() : (local.completed || []).filter(entry=>!entry.teamId);
     const completed=history.some(report=>c.variants.some(v=>v.circle.id===report.circleId));
-    return '<div class="payment"><div class="grow"><strong>'+esc(c.name)+'</strong><p>'+esc(zoneLabel(c.hall))+'</p></div>'+(completed?pill(tr('Done'),'green'):mini(tr('Complete stop'),'complete-stop',c.key,day))+'</div>';
+    return '<div class="payment"'+routeFields(c)+'><div class="grow"><strong>'+esc(c.name)+'</strong><p>'+esc(zoneLabel(c.hall))+'</p></div>'+(completed?pill(tr('Done'),'green'):mini(tr('Complete stop'),'complete-stop',c.key,day))+'</div>';
   }).join(''):'';
   return '<section class="route-checklist-date" data-checklist-day="'+day+'">'+(myRoute?routeTools(route):'')+stops(open)+unavailable+
     (deferred.length?'<h4 class="subheading">'+tr('Skipped stops')+'</h4>'+stops(deferred,true):'')+
-    (delegated.length?'<h4 class="subheading">'+tr('Waiting to be bought by a teammate')+'</h4>'+delegated.map(({c,p,l})=>'<div class="payment"><div class="grow"><strong>'+esc(p.name)+' × '+(l.qty-l.bought)+'</strong><p>'+esc(c.name+' · '+(l.buyer?person(board.people,l.buyer):tr('No buyer assigned')))+'</p></div>'+(l.buyer?mini(tr('View buyer’s route'),'view-buyer-route',l.buyer,day):'')+'</div>').join(''):'')+
-    (sold.length?'<h4 class="subheading">'+tr('Removed from route when sold out')+'</h4>'+sold.map(({c,p})=>'<div class="payment route-sold"><div class="grow"><strong>'+esc(p.name)+'</strong><p>'+esc(c.name)+'</p></div>'+pill(tr('Sold out'),'red')+(myRoute?restock(p)+outings.laterButton(c,p,day):'')+'</div>').join(''):'')+
-    (bought.length?'<h4 class="subheading">'+tr('Recorded purchases')+'</h4>'+bought.map(({c,p,l,receipt})=>'<div class="payment"><div class="grow"><strong>'+esc(p.name)+' × '+receipt.qty+'</strong><p>'+esc(c.name)+' · '+esc(person(board.people,l.owner))+'</p></div>'+(myRoute?mini(tr('Correct'),'buy',l.id,day):'')+'</div>').join(''):'')+checkIn+'</section>';
+    (delegated.length?'<h4 class="subheading">'+tr('Waiting to be bought by a teammate')+'</h4>'+delegated.map(({c,p,l})=>'<div class="payment"'+routeFields(c,[p.name])+'><div class="grow"><strong>'+esc(p.name)+' × '+(l.qty-l.bought)+'</strong><p>'+esc(c.name+' · '+(l.buyer?person(board.people,l.buyer):tr('No buyer assigned')))+'</p></div>'+(l.buyer?mini(tr('View buyer’s route'),'view-buyer-route',l.buyer,day):'')+'</div>').join(''):'')+
+    (sold.length?'<h4 class="subheading">'+tr('Removed from route when sold out')+'</h4>'+sold.map(({c,p})=>'<div class="payment route-sold"'+routeFields(c,[p.name])+'><div class="grow"><strong>'+esc(p.name)+'</strong><p>'+esc(c.name)+'</p></div>'+pill(tr('Sold out'),'red')+(myRoute?restock(p)+outings.laterButton(c,p,day):'')+'</div>').join(''):'')+
+    (bought.length?'<h4 class="subheading">'+tr('Recorded purchases')+'</h4>'+bought.map(({c,p,l,receipt})=>'<div class="payment"'+routeFields(c,[p.name])+'><div class="grow"><strong>'+esc(p.name)+' × '+receipt.qty+'</strong><p>'+esc(c.name)+' · '+esc(person(board.people,l.owner))+'</p></div>'+(myRoute?mini(tr('Correct'),'buy',l.id,day):'')+'</div>').join(''):'')+checkIn+'</section>';
 }
 function routeView(board) {
   const buyer=board.people.some(p=>p.id===ui.buyer)?ui.buyer:me();
+  const scope=JSON.stringify([ui.day,buyer]);
+  if (routeScope!==scope) { routeQuery=''; routeScope=scope; }
   if (mapReturn && (mapReturn.day!==ui.day || mapReturn.buyer!==buyer || mapReturn.mode!==ui.mode)) mapReturn=null;
   const route=routeForDate(ui.day,board,buyer);
   const {open,start,visits}=route;
@@ -1155,12 +1208,15 @@ function routeView(board) {
   if (returnIndex<0) mapReturn=null;
   const returnButton=mapReturn?button(mapReturn.toList?tr('Back to stop {number}',{number:returnIndex+1}):tr('Back to route map'),
     'route-map-return',{id:mapReturn.key,day:ui.day,icon:mapReturn.toList?'list':'pin',class:'map-return'}):'';
-  const selectors='<div class="toolbar"><label>'+tr('View member')+'<select id="buyer">'+board.people.map(p=>option(p.id,p.name,buyer)).join('')+'</select></label></div>';
+  const checklist=routeDayChecklist(route);
+  if (!checklist) routeQuery='';
+  const search=checklist?button(tr('Search this route'),'route-search',{icon:'search'}):'';
+  const selectors='<div class="toolbar route-toolbar"><label>'+tr('View member')+'<select id="buyer">'+board.people.map(p=>option(p.id,p.name,buyer)).join('')+'</select></label>'+search+'</div>';
   const map=venuePanel(open,start,{aisles:local.aisles,returnButton:mapReturn?.toList?returnButton:'',hall:ui.mapHall,zoom:ui.mapZoom,pin:ui.mapPin,event:EVENT,browse:stop=>visits.get(stop.key)?.browse,meetingPoint:ui.meetingPin?.day===ui.day?ui.meetingPin.point:'',risk:stop=>routeRisk(stop,buyer)},esc);
   return '<div class="stack"><section class="card"><div class="card-head"><div><h2>'+tr('Event route')+'</h2><p>'+esc(dateLabel())+'</p></div><div class="actions">'+outings.actionBar()+'</div></div><div class="panel">'+selectors+
     guidePanel+taskShortcut(board)+(local.circles.some(c=>placementPending(c) && inheritedEdition(c))?
       '<div class="route-task-link">'+button(tr('Review carried-over circles'),'open-inherited')+'</div>':'')+outings.nextReminder(route)+'<div class="route-map" tabindex="-1" data-map-day="'+ui.day+'">'+map+'</div></div></section>'+outings.meetingsCard(board,ui.day)+(localDemo?'':supportCard(board))+
-    '<section class="card route-checklist"><div class="card-head"><div><h2>'+tr('Today’s stops and shopping list')+'</h2><p>'+esc(dateLabel())+'</p></div></div><div class="panel">'+(routeDayChecklist(route) || '<p class="empty">'+tr('No stops left to shop.')+'</p>')+'</div></section>'+(mapReturn?.toList?'':returnButton)+'</div>';
+    '<section class="card route-checklist"><div class="card-head"><div><h2>'+tr('Today’s stops and shopping list')+'</h2><p>'+esc(dateLabel())+'</p></div></div><div class="panel">'+(checklist?routeSearch()+checklist:'<p class="empty">'+tr('No stops left to shop.')+'</p>')+'</div></section>'+(mapReturn?.toList?'':returnButton)+'</div>';
 }
 function supportCard(board) {
   const current = supportRequests().filter(r=>r.day===ui.day && supportVisible(r));
@@ -1512,7 +1568,7 @@ function renderLocked() {
 let artworkRedrawPending=false;
 function render() {
   artworkRedrawPending=false;
-  if (!viewer || ui.tab!=='route') { mapReturn=null; guide.reset(); }
+  if (!viewer || ui.tab!=='route') { mapReturn=null; guide.reset(); routeQuery=''; routeScope=''; }
   if (!viewer) { renderLocked(); return; }
   if (root.dataset.view!=='workspace') {
     root.replaceChildren();
@@ -1543,6 +1599,7 @@ function render() {
       current.replaceChildren(...replacement.childNodes);
     } else current.replaceWith(replacement);
   });
+  if (routeQuery && root.querySelector('#route-query')) filterRoute(routeQuery);
   const nextViewport=root.querySelector('.venue-viewport');
   if (nextViewport && viewport!==nextViewport && oldScroll && viewport.dataset.hall===nextViewport.dataset.hall) {
     const [x,y,w,h]=oldScroll;
@@ -3289,6 +3346,7 @@ function jumpRouteStop(key,toMap,returning=false) {
   if (!number) return;
   if (!toMap) {
     const row=root.querySelector('#route-stop-'+ui.day+'-'+number);
+    if (row?.hidden) { root.querySelector('#route-query').value=''; filterRoute(''); }
     row?.focus({preventScroll:true});
     row?.scrollIntoView({block:'start'});
     return;
@@ -3309,6 +3367,7 @@ function jumpRouteStop(key,toMap,returning=false) {
   if (back && back.getBoundingClientRect().top<85) back.scrollIntoView({block:'start'});
 }
 async function act(action,target,day=ui.day) {
+  if (action==='route-search'||action==='route-clear') return focusRouteSearch(action==='route-clear');
   if (action==='changelog') return showChangelog();
   if (action==='close') return requestDialogClose();
   if (!viewer) return;
@@ -3803,7 +3862,7 @@ if (resumeView) {
   history.replaceState(rest,'');
 }
 function updateBlocked() {
-  return checkingVersion || dialog.open || coverPreview.open || typing() || ui.q ||
+  return checkingVersion || dialog.open || coverPreview.open || typing() || ui.q || routeQuery ||
     document.activeElement?.isContentEditable || workingForms.size || pendingActions ||
     viewerRequest || viewerLoading || emailForCode || root.querySelector('input[name=email]')?.value ||
     saveFailed || needsSync() || conflict || syncPromise || teamMutationBusy ||
@@ -3954,7 +4013,11 @@ root.addEventListener('keydown',event=>{
   event.preventDefault();
   event.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));
 });
+root.addEventListener('keydown',e=>{
+  if (e.target.id==='route-query' && e.key==='Enter' && !e.isComposing) e.target.blur();
+});
 root.addEventListener('input',e=>{
+  if (e.target.id==='route-query') return filterRoute(e.target.value);
   if (e.target.id!=='query') return;
   ui.q=e.target.value;
   const view=document.createElement('template');

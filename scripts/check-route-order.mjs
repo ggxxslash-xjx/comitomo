@@ -17,7 +17,7 @@ for (const engine of [webkit,chromium]) {
       const key='comike-together-v1';
       if (localStorage.getItem(key)) return;
       const circles=['A','B','C','D','E'].map((name,i)=>({id:'circle-'+name,name:'Fixture '+name,day:i===4?2:1,
-        hall:'东1',booth:'ア-1'+i+'a',priority:'must',products:[{id:'p-'+name,name:'Book '+name,qty:1,kind:'single',price:200,stock:i===3?'sold':'available'}]}));
+        artist:'Painter '+name,x:'sample_'+name,hall:'东1',booth:'ア-1'+i+'a',priority:'must',products:[{id:'p-'+name,name:'Book '+name,qty:1,kind:'single',price:200,stock:i===3?'sold':'available'}]}));
       localStorage.setItem(key,JSON.stringify({day:1,local:{circles,name:'Test',activeDays:[1,2,3],notices:[],checks:{},
         claims:{},tickets:{},starts:{},completed:[],currentSpot:{},visited:{},shortfalls:[]},token:''}));
     });
@@ -31,6 +31,43 @@ for (const engine of [webkit,chromium]) {
     const before=await names();
     assert.equal(before.length,3);
     const last=before.at(-1);
+    const query=page.locator('#route-query');
+    const result=page.locator('.route-checklist .stop:visible');
+    const match=async(text,name)=>{
+      await query.fill(text);
+      assert.deepEqual(await result.locator('.stop-title strong').allTextContents(),[name]);
+    };
+    const original=await saved();
+    await action('route-search').click();
+    assert(await query.evaluate(el=>el===document.activeElement));
+    await match('＃３',last);
+    assert.equal(await result.locator('.stop-index').innerText(),'3');
+    await action('locate-stop',result).click();
+    assert.equal(await page.locator('.venue-marker.located').getAttribute('data-id'),'3');
+    await action('route-map-return').click();
+    assert.equal(await query.inputValue(),'＃３');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'route-stop-1-3');
+    await page.locator('.venue-stop-chip[data-id="1"]').click();
+    assert.equal(await query.inputValue(),'');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'route-stop-1-1');
+    await match('東１ ｱ１１Ａ','Fixture B');
+    await match('book b','Fixture B');
+    await match('Painter B','Fixture B');
+    await match('@Sample_B','Fixture B');
+    await query.fill('Book D');
+    assert.equal(await result.count(),0);
+    assert.equal(await page.locator('.route-sold:visible').count(),1);
+    await query.fill('missing <em>');
+    assert.equal(await page.locator('.route-checklist [data-route-find]:visible').count(),0);
+    assert.equal(await page.locator('.route-checklist .subheading:visible').count(),0);
+    assert.match(await page.locator('.route-results').innerText(),/No matches/);
+    await action('route-clear').click();
+    assert.equal(await result.count(),3);
+    assert.deepEqual(await saved(),original);
+    await match('#1',before[0]);
+    await page.locator('#day-tag-2').click();
+    assert.equal(await query.inputValue(),'');
+    await page.locator('#day-tag-1').click();
     await action('stop-options',stops.last()).click();
     await action('route-next').click();
     assert.equal((await names())[0],last);
@@ -45,6 +82,9 @@ for (const engine of [webkit,chromium]) {
     await action('route-auto').click();
     assert.deepEqual(await names(),before);
     await action('visit',stops.first()).click();
+    await match(before[0],before[0]);
+    assert.equal(await result.locator('.stop-index').innerText(),'✓');
+    await action('route-clear').click();
     await action('stop-options',stops.last()).click();
     await action('route-later').click();
     assert.equal((await names()).length,1);
@@ -55,6 +95,7 @@ for (const engine of [webkit,chromium]) {
     await action('stop-options',stops.last()).click();
     await action('route-later').click();
     assert.deepEqual(await names(),before.slice(0,2));
+    await match('#1',before[0]);
     await action('outing-export').click();
     await page.locator('.outing-sheet').waitFor();
     const sheet=page.locator('.outing-sheet');

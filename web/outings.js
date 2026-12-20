@@ -132,7 +132,7 @@ export function createOutings(app,markup) {
     return reminders.length?'<aside class="outing-next" role="status"><strong>'+esc(t('Next-stop reminder')+' · '+first.name)+'</strong><p>'+
       esc(reminders.join(' / '))+'</p>'+circleButton(first.key,route.day)+'</aside>':'';
   }
-  function unavailable(route) {
+  function unavailable(route,fields) {
     const {board,buyer,day,open,visits:plans}=route;
     const mine=buyer===app.me();
     const blocked=board.groups.filter(g=>{
@@ -142,7 +142,7 @@ export function createOutings(app,markup) {
         (!route.deferred.includes(g) && (v.gift && !v.gift.done || v.reservation && !v.reservation.done)));
     });
     return blocked.length?'<h4 class="subheading">'+t('Visits on hold or to confirm')+'</h4>'+blocked.map(group=>
-      '<article class="outing-item"><div class="outing-title"><strong>'+esc(group.name)+'</strong>'+
+      '<article class="outing-item"'+fields(group,group.products.filter(p=>p.lines.some(l=>l.buyer===buyer && l.bought<l.qty)).map(p=>p.name))+'><div class="outing-title"><strong>'+esc(group.name)+'</strong>'+
       (mine?circleButton(group.key,day):'')+'</div>'+boothStatus(plans.get(group.key),board)+
       (mine?remindRows(group,day,plans.get(group.key),true):'')+'</article>').join(''):'';
   }

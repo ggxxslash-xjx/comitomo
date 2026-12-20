@@ -1,5 +1,11 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Search this route": ["巡回リストを検索", "搜索当日路线", "搜尋當日路線", "Search this route", "동선 검색"],
+  "Clear search": ["検索をクリア", "清空搜索", "清除搜尋", "Clear search", "검색 지우기"],
+  "Circle, booth, item or #stop": ["サークル・スペース・商品・#番号", "社团、摊位、商品或 #站号", "社團、攤位、商品或 #站號", "Circle, booth, item or #stop", "서클, 부스, 상품 또는 #순번"],
+  "{count} matches \u00b7 Map shows the full route": ["{count}件一致 · 地図は全ルートを表示", "匹配 {count} 条 · 地图保留完整路线", "符合 {count} 筆 · 地圖保留完整路線", "{count} matches · Map shows the full route", "{count}건 일치 · 지도에는 전체 동선 표시"],
+  "No matches on this route.": ["この巡回リストに該当する項目はありません。", "当日路线中没有匹配项。", "當日路線中沒有符合的項目。", "No matches on this route.", "이 동선에 일치하는 항목이 없습니다."],
+  "Search stops and items without changing the route or stop numbers.": ["巡回順や番号を変えずに、立ち寄り先や商品を検索できます。", "当日路线支持搜索站点和商品，保留原路线和站号。", "當日路線支援搜尋站點和商品，保留原路線和站號。", "Search stops and items without changing the route or stop numbers.", "동선과 순번을 유지하면서 방문지와 상품을 검색할 수 있습니다."],
   "East 8 \u00b7 cosplay area": ["東8・コスプレエリア", "东8馆 · Cosplay 区", "東8館 · Cosplay 區", "East 8 · cosplay area", "동8 · 코스프레 구역"],
   "North restaurants / garden": ["北コンコース飲食店街・庭園側", "北通廊餐饮街・庭园侧", "北通廊餐飲街・庭園側", "North restaurants / garden", "북쪽 식당가・정원 방면"],
   "West\u2013South outdoor passage": ["西・南間の屋外通路", "西南馆间室外通道", "西南館間室外通道", "West–South outdoor passage", "서관·남관 야외 통로"],
