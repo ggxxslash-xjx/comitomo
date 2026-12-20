@@ -7,7 +7,7 @@ const source = new URL('web/', root);
 const output = new URL('dist/demo/', root);
 const assets = [
   'app.js', 'app.webmanifest', 'artwork.js', 'backup.js', 'core.js', 'day-export.js',
-  'day-plans.js', 'events.js', 'locale.js', 'outings.js', 'profile-storage.js',
+  'day-plans.js', 'events.js', 'locale.js', 'outings.js', 'passages.js', 'profile-storage.js',
   'releases.js', 'screen-fit.js', 'style.css', 'support.js',
   'translations.js', 'venue-ids.js', 'venue-view.js', 'venue.js', 'zip.js',
   'demo-group.js', 'provider-keys.js',

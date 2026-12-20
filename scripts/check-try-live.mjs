@@ -34,6 +34,9 @@ for(const engine of [chromium,webkit]){
      if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:{...headers,'access-control-allow-headers':'authorization, content-type, x-comitomo, x-operation'}})
      const body=req.postDataJSON()
      calls.push(body)
+     if(body.action==='passages')return r.fulfill({headers,json:{remaining:8,result:{
+       checked:Date.parse('2026-12-29T02:00Z'),notices:[{id:'123456',at:Date.parse('2026-12-29T01:50Z'),sections:['gallery'],kind:'oneway'}]
+     }}})
      assert.ok(!Object.keys(body).some(k=>['memo','qty','buyer','group','products'].includes(k)))
      const result=body.action==='watch'?{cursor:'552223',events:[{name:'雲の旅',kind:'single',at:Date.now(),source:post,stock:'sold'}]}:fixture
      if(body.account==='limited')return r.fulfill({status:429,headers,json:{error:'limit'}})
@@ -104,6 +107,20 @@ for(const engine of [chromium,webkit]){
  await submit()
  await p.locator('form[data-form=x-discover-confirm]').waitFor()
  assert.equal(calls.at(-1).event,'C108')
+ const beforeGuide=calls.length
+ await p.addInitScript(()=>{Date.now=()=>Date.parse('2026-12-29T02:00Z')})
+ await go()
+ await p.locator('[data-action=nav][data-id=route]:visible').click()
+ await p.locator('#day-tag-1').click()
+ await p.locator('[data-path=toggle]').click()
+ await p.locator('[data-path-select=start]').selectOption('东1')
+ await p.locator('[data-path-select=end]').selectOption('西2')
+ assert.equal(await p.locator('[data-path=auto]').count(),0)
+ assert.equal(calls.length,beforeGuide)
+ await p.locator('[data-path=refresh]').click()
+ await p.locator('.guide-alerts a').waitFor()
+ assert.equal(await p.locator('.guide-steps').count(),0)
+ assert.deepEqual(calls.at(-1),{action:'passages',day:1,event:'C109'})
  assert.deepEqual(errors,[])
  console.log(engine.name(),'OK')
  }finally{await browser.close()}

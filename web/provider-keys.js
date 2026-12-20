@@ -1,10 +1,10 @@
 // The unlocked keys live in this page's memory. The backup format never reads this entry.
 export const vaultName = 'comitomo-provider-vault-v1';
 export const providerPaths = new Set([
-  'personal/artwork','personal/placement','team/placement','public-catalog/discover',
+  'personal/artwork','personal/passages','personal/placement','team/placement','public-catalog/discover',
   'public-catalog/find-cover','public-catalog/cover','import-x','watch',
 ]);
-const xOnly = new Set(['personal/placement','team/placement','public-catalog/find-cover','public-catalog/cover']);
+const xOnly = new Set(['personal/passages','personal/placement','team/placement','public-catalog/find-cover','public-catalog/cover']);
 export const acceptsAI = path => providerPaths.has(path) && !xOnly.has(path);
 let unlocked = {};
 let revision = 0;

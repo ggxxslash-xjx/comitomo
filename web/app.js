@@ -1,3 +1,4 @@
+import {passageGuide} from './passages.js';
 // @standard imports
 import {vaultName,hasSavedKeys,keyHeaders,keyStatus,lockKeys,forgetKeys,saveKeys,unlockKeys} from './provider-keys.js';
 // @endstandard
@@ -9,7 +10,7 @@ import {t as tr,locale,languages,languageTag,localizedError,matchesTranslation,r
 import {defaultEdition,editionExists,editionInfo,editionMap,editionEnded,editions,previousEdition,editionTickets} from './events.js';
 import {c108Samples,c108Artwork} from './c108-samples.js';
 import {circleInitial,dailyXMessages,clearXCreditAlert,hasCreditPause,xCreditNotice,updateArtworkAllowance,loadArtwork,clearArtwork,savedMenuTypes,localArtwork,localArtworkBlob,openArtwork,prepareArtwork,saveArtwork,saveArtworkBatch,backupArtwork,restoreBackupArtwork,catalogPage} from './artwork.js';
-import {floorDistance,floorView,locateBooth} from './venue.js';
+import {aislePoint,aisleLifetime,activeAisles,floorDistance,floorView,locateBooth} from './venue.js';
 import {venuePanel} from './venue-view.js';
 import {menuPages,xPhotoSize,HALLS,id,yen,integer,price,norm,titleKey,cleanName,xDisplayName,compatiblePlacement,placementSource,handle,postUrl,hallName,boothName,parseCatalog,decodeCatalog,localItems,putProducts,buildBoard,makeRoute,ledger,settlement,person,plannedPurchases,productKey,purchaseTotals,sameCircle,sharedProduct,pendingRequests,shareRequests,splitPrivateReceipt,observedStock,stockLimit,routeRisk,purchaseTaskKey,sharedReceipts,circlePriorities,circlePriority,priorityRank,ticketTypes,entryTickets,entryTicket,activeEntryTickets,sameCircleIdentity,inheritedEdition,inheritCircles,mergeCatalogCircles} from './core.js';
 import {createOutings,outingNoticeText} from './outings.js';
@@ -96,6 +97,7 @@ if (standalone) {
   installScreenFit();
 }
 const root = document.querySelector('#app');
+const guide=passageGuide(root,request,value=>esc(value),persist);
 const dialog = document.querySelector('#dialog');
 const coverPreview = document.querySelector('#cover-preview');
 const toast = document.querySelector('#toast');
@@ -990,14 +992,76 @@ let activeRoute = [];
 let mapReturn=null;
 function routeForDate(day,board,buyer) {
   const member=board.people.find(p=>p.id===buyer);
-  const seen=new Set(buyer===me()?local.visited[day] || []:[]);
+  const order=buyer===me()?local.routeOrder?.[day]:null;
+  const later=new Map((order?.later || []).map(entry=>[entry.key,entry.at]));
+  const seen=new Set(buyer===me()?[...(local.visited[day] || []),...later.keys()]:[]);
   const previous=buyer===me()?local.currentSpot?.[day]:null;
   const start={...(previous || {hall:member?.starts?.[day] || '',booth:''}),day};
   const distance=(from,to)=>floorDistance(from,to,EVENT);
   const visits=outings.visits(day,board,buyer);
-  const open=makeRoute(board,buyer,start,seen,distance,visits);
+  const open=makeRoute(board,buyer,start,seen,distance,visits,order?.next);
   const deferred=seen.size?makeRoute(board,buyer,start,new Set(open.map(c=>c.key)),distance,visits).filter(c=>seen.has(c.key)):[];
-  return {day,board,buyer,start,open,deferred,visits};
+  const revisits=deferred.filter(c=>later.has(c.key)).map(c=>({key:c.key,name:c.name,at:later.get(c.key)})).sort((a,b)=>a.at-b.at);
+  const next=open.length && open[0].key===order?.next?order.next:null;
+  return {day,board,buyer,start,open,deferred,visits,revisits,next};
+}
+function routeTools({day,open,deferred,revisits,next}) {
+  const skipped=new Set(deferred.map(c=>c.key));
+  const last=[...(local.visited[day] || [])].reverse().find(key=>skipped.has(key));
+  const undo=last && deferred.find(c=>c.key===last);
+  const automatic=next || revisits.length?mini(tr('Restore automatic order'),'route-auto','',day):'';
+  return (automatic?'<div class="route-change"><span>'+esc(next?tr('Next stop')+' · '+open[0].name:tr('Temporary route'))+'</span>'+automatic+'</div>':'')+
+    (undo?'<div class="route-change"><span>'+esc(tr('Skipped stops')+' · '+undo.name)+'</span>'+mini(tr('Undo skip'),'route-restore',last,day)+'</div>':'')+
+    revisits.map(({key,name,at})=>{
+      const due=at<=Date.now();
+      const label=due?tr('Time to revisit'):tr('Revisit at {time}',{time:new Date(at).toTimeString().slice(0,5)});
+      return '<div role="status" class="route-change"'+(due?' data-revisit-due':' data-remind-at="'+at+'"')+'><span>'+esc(label)+' · <b>'+esc(name)+'</b></span>'+mini(tr('Go here next'),'route-next',key,day)+'</div>';
+    }).join('');
+}
+function changeRoute(action,key,day) {
+  const route=routeForDate(day,stateBoard(day),me());
+  const stop=[...route.open,...route.deferred].find(c=>c.key===key);
+  if (!stop && action!=='route-auto') return finish(tr('No stops left to shop.'));
+  if (action==='stop-options') {
+    const choice=(label,action)=>button(tr(label),action,{id:key,day});
+    return modal(stop.name,'<div class="stack">'+choice('Go here next','route-next')+
+      choice('Revisit in 20 minutes','route-later')+
+      (route.next || route.revisits.length?choice('Restore automatic order','route-auto'):'')+
+      '<p class="form-note">'+esc(tr('Only this day on this device. Revisit reminders appear on the route screen. Automatic order clears reminders but keeps skipped stops.'))+'</p></div>');
+  }
+  const orders=local.routeOrder ||= {};
+  if (action==='route-auto') delete orders[day];
+  else {
+    const order=orders[day] ||= {};
+    const skipped=new Set(local.visited[day] || []);
+    skipped.delete(key);
+    order.later=(order.later || []).filter(entry=>entry.key!==key);
+    if (order.next===key) delete order.next;
+    if (action==='route-next') order.next=key;
+    if (action==='route-later') order.later.push({key,at:Date.now()+20*60000});
+    if (action==='visit' && route.open.includes(stop)) skipped.add(key);
+    local.visited[day]=[...skipped];
+  }
+  if (dialog.open) dialog.close();
+  if (!modify()) return;
+  if (action==='route-next') {
+    const row=root.querySelector('#route-stop-'+day+'-1');
+    row?.focus({preventScroll:true});
+    row?.scrollIntoView({block:'start'});
+  } else if (action==='route-later') flash(tr('Revisit in 20 minutes')+' · '+stop.name);
+  else if (action==='visit' && route.open.includes(stop)) flash(tr('Skipped stops')+' · '+stop.name);
+}
+function restoreStock(id,day,confirmed) {
+  const circle=local.circles.find(c=>c.day===day && c.products.some(p=>p.id===id));
+  const product=circle?.products.find(p=>p.id===id);
+  if (!product) return;
+  if (!confirmed) return modal(product.name,'<p class="form-note">'+esc(tr('Confirm that this item is back in stock. If shared, your group will see the update.'))+
+    '</p><div class="dialog-actions">'+button(tr('Back in stock'),'route-restock-confirm',{id,day,class:'primary'})+'</div>');
+  product.stock='available';
+  product.limit=null;
+  product.stockAt=Date.now();
+  delete product.stockSource;
+  finish(tr('Back in stock'),sharedProduct(circle,product));
 }
 function taskControls(circle,product,board) {
   if (!token || !circle.shared) return '';
@@ -1044,7 +1108,8 @@ function routeDayChecklist(route) {
       (!skipped && urgent?pill(tr('Visit sooner')+' · '+stockLabels[urgent],stockColors[urgent]):'')+'</div>'+
       '<p>'+esc([place?zoneLabel(place):'',c.booth].filter(Boolean).join(' · ') || tr('Booth not set'))+
       (pending.length?' · '+purchaseTotals(pending.flatMap(e=>e.lines)).remaining+' '+tr('left to buy'):'')+'</p></div>'+
-      (myRoute?mini(tr(skipped?'Restore stop':'Skip stop'),'visit',c.key,day):'')+'</div>';
+      (myRoute?'<div class="stop-options">'+mini(tr(skipped?'Restore stop':'Skip stop'),'visit',c.key,day)+
+        '<button type="button" class="mini-btn" data-action="stop-options" aria-haspopup="dialog" aria-label="'+esc(tr('Change visit order')+' · '+c.name)+'" data-id="'+esc(c.key)+'"'+dayAttribute(day)+'>⋯</button></div>':'')+'</div>';
     const products=pending.map(({p,lines})=>{
       const owners=lines.map(l=>'<div class="purchase-person"><div class="grow"><p>'+esc(person(board.people,l.owner))+' × '+(l.qty-l.bought)+(l.bought?' · '+tr('Bought')+' × '+l.bought:'')+'</p>'+(l.owner===me() && l.product.memo?'<p class="private-memo">'+esc(l.product.memo)+'</p>':'')+'</div>'+(myRoute && !c.shared?mini(tr('Record purchase'),'buy',l.id,day):'')+'</div>').join('');
       return '<div class="purchase purchase-group">'+productArtwork(p,lines.find(l=>l.owner===me())?.product.id,c.shared)+'<div class="grow"><strong>'+esc(p.name)+' × '+purchaseTotals(lines).remaining+'</strong>'+stockInfo(p,purchaseTotals(lines).remaining)+owners+
@@ -1058,6 +1123,10 @@ function routeDayChecklist(route) {
     p.lines.filter(l=>l.owner===me() && l.buyer!==buyer && l.bought<l.qty).map(l=>({c,p,l}))
   )):[];
   const unavailable=outings.unavailable(route);
+  const restock=p=>{
+    const own=p.lines.find(l=>l.owner===me() && l.bought<l.qty);
+    return own?mini(tr('Back in stock'),'route-restock',own.product.id,day):'';
+  };
   if (!open.length && !deferred.length && !sold.length && !bought.length && !delegated.length && !unavailable) return '';
   const doneShops=[...new Map(bought.map(({c})=>[c.key,c])).values()].filter(c=>!open.includes(c) && !deferred.includes(c));
   const checkIn=myRoute && doneShops.length ? '<h4 class="subheading">'+tr('Completed shopping stops')+'</h4>'+doneShops.map(c=>{
@@ -1065,10 +1134,10 @@ function routeDayChecklist(route) {
     const completed=history.some(report=>c.variants.some(v=>v.circle.id===report.circleId));
     return '<div class="payment"><div class="grow"><strong>'+esc(c.name)+'</strong><p>'+esc(zoneLabel(c.hall))+'</p></div>'+(completed?pill(tr('Done'),'green'):mini(tr('Complete stop'),'complete-stop',c.key,day))+'</div>';
   }).join(''):'';
-  return '<section class="route-checklist-date" data-checklist-day="'+day+'">'+stops(open)+unavailable+
+  return '<section class="route-checklist-date" data-checklist-day="'+day+'">'+(myRoute?routeTools(route):'')+stops(open)+unavailable+
     (deferred.length?'<h4 class="subheading">'+tr('Skipped stops')+'</h4>'+stops(deferred,true):'')+
     (delegated.length?'<h4 class="subheading">'+tr('Waiting to be bought by a teammate')+'</h4>'+delegated.map(({c,p,l})=>'<div class="payment"><div class="grow"><strong>'+esc(p.name)+' × '+(l.qty-l.bought)+'</strong><p>'+esc(c.name+' · '+(l.buyer?person(board.people,l.buyer):tr('No buyer assigned')))+'</p></div>'+(l.buyer?mini(tr('View buyer’s route'),'view-buyer-route',l.buyer,day):'')+'</div>').join(''):'')+
-    (sold.length?'<h4 class="subheading">'+tr('Removed from route when sold out')+'</h4>'+sold.map(({c,p})=>'<div class="payment"><div class="grow"><strong>'+esc(p.name)+'</strong><p>'+esc(c.name)+'</p></div>'+pill(tr('Sold out'),'red')+(myRoute?outings.laterButton(c,p,day):'')+'</div>').join(''):'')+
+    (sold.length?'<h4 class="subheading">'+tr('Removed from route when sold out')+'</h4>'+sold.map(({c,p})=>'<div class="payment route-sold"><div class="grow"><strong>'+esc(p.name)+'</strong><p>'+esc(c.name)+'</p></div>'+pill(tr('Sold out'),'red')+(myRoute?restock(p)+outings.laterButton(c,p,day):'')+'</div>').join(''):'')+
     (bought.length?'<h4 class="subheading">'+tr('Recorded purchases')+'</h4>'+bought.map(({c,p,l,receipt})=>'<div class="payment"><div class="grow"><strong>'+esc(p.name)+' × '+receipt.qty+'</strong><p>'+esc(c.name)+' · '+esc(person(board.people,l.owner))+'</p></div>'+(myRoute?mini(tr('Correct'),'buy',l.id,day):'')+'</div>').join(''):'')+checkIn+'</section>';
 }
 function routeView(board) {
@@ -1076,17 +1145,22 @@ function routeView(board) {
   if (mapReturn && (mapReturn.day!==ui.day || mapReturn.buyer!==buyer || mapReturn.mode!==ui.mode)) mapReturn=null;
   const route=routeForDate(ui.day,board,buyer);
   const {open,start,visits}=route;
+  const exact=c=>c && (locateBooth({...c,day:ui.day},EVENT)?.hall||c.hall);
+  const last=local.currentSpot?.[ui.day];
+  if (buyer!==me()) guide.reset();
+  const guidePanel=EVENT==='C109' && buyer===me()?guide.html(local,ui.day,last&&{...last,hall:exact(last)},
+    open.map(exact),liveEdition()||(!localDemo&&providerAvailable('x')),liveEdition()):'';
   activeRoute=open;
   const returnIndex=mapReturn?open.findIndex(stop=>stop.key===mapReturn.key):-1;
   if (returnIndex<0) mapReturn=null;
   const returnButton=mapReturn?button(mapReturn.toList?tr('Back to stop {number}',{number:returnIndex+1}):tr('Back to route map'),
     'route-map-return',{id:mapReturn.key,day:ui.day,icon:mapReturn.toList?'list':'pin',class:'map-return'}):'';
   const selectors='<div class="toolbar"><label>'+tr('View member')+'<select id="buyer">'+board.people.map(p=>option(p.id,p.name,buyer)).join('')+'</select></label></div>';
-  const map=venuePanel(open,start,{hall:ui.mapHall,zoom:ui.mapZoom,pin:ui.mapPin,event:EVENT,browse:stop=>visits.get(stop.key)?.browse,meetingPoint:ui.meetingPin?.day===ui.day?ui.meetingPin.point:'',risk:stop=>routeRisk(stop,buyer)},esc);
+  const map=venuePanel(open,start,{aisles:local.aisles,returnButton:mapReturn?.toList?returnButton:'',hall:ui.mapHall,zoom:ui.mapZoom,pin:ui.mapPin,event:EVENT,browse:stop=>visits.get(stop.key)?.browse,meetingPoint:ui.meetingPin?.day===ui.day?ui.meetingPin.point:'',risk:stop=>routeRisk(stop,buyer)},esc);
   return '<div class="stack"><section class="card"><div class="card-head"><div><h2>'+tr('Event route')+'</h2><p>'+esc(dateLabel())+'</p></div><div class="actions">'+outings.actionBar()+'</div></div><div class="panel">'+selectors+
-    taskShortcut(board)+(local.circles.some(c=>placementPending(c) && inheritedEdition(c))?
+    guidePanel+taskShortcut(board)+(local.circles.some(c=>placementPending(c) && inheritedEdition(c))?
       '<div class="route-task-link">'+button(tr('Review carried-over circles'),'open-inherited')+'</div>':'')+outings.nextReminder(route)+'<div class="route-map" tabindex="-1" data-map-day="'+ui.day+'">'+map+'</div></div></section>'+outings.meetingsCard(board,ui.day)+(localDemo?'':supportCard(board))+
-    '<section class="card route-checklist"><div class="card-head"><div><h2>'+tr('Today’s stops and shopping list')+'</h2><p>'+esc(dateLabel())+'</p></div></div><div class="panel">'+(routeDayChecklist(route) || '<p class="empty">'+tr('No stops left to shop.')+'</p>')+'</div></section>'+returnButton+'</div>';
+    '<section class="card route-checklist"><div class="card-head"><div><h2>'+tr('Today’s stops and shopping list')+'</h2><p>'+esc(dateLabel())+'</p></div></div><div class="panel">'+(routeDayChecklist(route) || '<p class="empty">'+tr('No stops left to shop.')+'</p>')+'</div></section>'+(mapReturn?.toList?'':returnButton)+'</div>';
 }
 function supportCard(board) {
   const current = supportRequests().filter(r=>r.day===ui.day && supportVisible(r));
@@ -1438,7 +1512,7 @@ function renderLocked() {
 let artworkRedrawPending=false;
 function render() {
   artworkRedrawPending=false;
-  if (!viewer || ui.tab!=='route') mapReturn=null;
+  if (!viewer || ui.tab!=='route') { mapReturn=null; guide.reset(); }
   if (!viewer) { renderLocked(); return; }
   if (root.dataset.view!=='workspace') {
     root.replaceChildren();
@@ -1485,6 +1559,9 @@ let currentModal = {};
 function modal(title,body,context={}) {
   currentModal=context;
   dialog.innerHTML='<header class="dialog-head"><h2>'+esc(title)+('</h2><button type="button" class="icon-btn" data-action="close" aria-label="'+tr('Close')+'">')+icon('close')+'</button></header><div class="dialog-body">'+body+'</div>';
+  for (const node of dialog.querySelectorAll('form[data-form]')) {
+    if (draftTypes.has(node.dataset.form)) initialDrafts.set(node,formDraft(node));
+  }
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop=0;
 }
@@ -2681,9 +2758,13 @@ function findTask(key,day) {
   return {board};
 }
 function restoreTaskStop({key,day}) {
-  if (!local.visited[day]?.length) return;
+  if (!local.visited[day]?.length && !local.routeOrder?.[day]?.later?.length) return;
   const {circle}=findTask(key,day);
-  if (circle) local.visited[day]=local.visited[day].filter(stop=>stop!==circle.key);
+  if (circle) {
+    local.visited[day]=(local.visited[day] || []).filter(stop=>stop!==circle.key);
+    const order=local.routeOrder?.[day];
+    if (order?.later) order.later=order.later.filter(entry=>entry.key!==circle.key);
+  }
 }
 function purchaseTaskForm(action,key,day) {
   const {circle,product,board}=findTask(key,day);
@@ -2728,7 +2809,7 @@ function markStopComplete(key,day) {
   const circleId=group.variants.find(v=>v.owner===me())?.circle.id || group.variants[0].circle.id;
   const teamId=group.shared && token ? snapshot?.team?.id : null;
   local.completed=[{circleId,at:Date.now(),...(teamId?{teamId}:{})},...(local.completed || []).filter(entry=>entry.circleId!==circleId || (entry.teamId || null)!==(teamId || null))].slice(0,60);
-  (local.currentSpot ||= {})[day]={hall:group.hall,booth:group.booth};
+  (local.currentSpot ||= {})[day]={at:Date.now(),hall:group.hall,booth:group.booth};
   if (!modify(!!teamId)) return;
   flash(teamId?tr('Stop completed. The group route clue was updated.'):tr('Stop completed.'));
 }
@@ -2768,27 +2849,40 @@ function reviewRequests(circle,only) {
   const notice=circle.shared?'':'<p class="form-note">'+esc(tr('Sharing this request will also share this circle’s details with the group.'))+'</p>';
   modal(circle.name+' · '+tr('Share selected items'),form('share-requests',notice+choices,tr('Share selected items')),{cid:circle.id,only});
 }
-// Snapshot the rendered defaults, including per-edition values. Item quantities
-// outside this form are saved independently and must not trigger this prompt.
-function circleDraft(node) {
+// Only track the edit form itself. Quantity controls outside it save immediately.
+// Search and paste forms have no save action: never turn a close into a lookup.
+const previewDrafts=new Set(['x-import','try-paste','public-cover','catalog']);
+const draftTypes=new Set(['circle','product','circle-media','product-conflict','x-confirm','x-cover-confirm',
+  'x-discover-confirm','catalog-confirm','gallery-memo','try-save','outing-edit',...previewDrafts]);
+const initialDrafts=new WeakMap();
+function formDraft(node) {
   const fields=new FormData(node);
-  if (!fields.has('shared')) fields.delete('request-item');
+  if (node.dataset.form==='circle' && !fields.has('shared')) fields.delete('request-item');
   return JSON.stringify([...fields]);
 }
-function requestDialogClose() {
-  const node=dialog.querySelector('form[data-form="circle"]');
-  if (!node) return dialog.close();
-  if (workingForms.has(node) || document.querySelector('#circle-confirm')) return;
-  if (!node.elements.namedItem('cover').files.length && circleDraft(node)===currentModal.initialCircle) {
-    return dialog.close();
-  }
+function editedForm() {
+  if (!dialog.open) return;
+  return [...dialog.querySelectorAll('form[data-form]')].find(node=>initialDrafts.has(node) && (
+    node.dataset.form==='product-conflict' || // carries an unsaved product from the previous step
+    [...node.querySelectorAll('input[type=file]')].some(file=>file.files.length) ||
+    formDraft(node)!==initialDrafts.get(node)));
+}
+function requestDialogClose(discard=()=>dialog.close()) {
+  if (document.querySelector('#circle-confirm') ||
+      [...workingForms].some(node=>dialog.contains(node) && initialDrafts.has(node))) return;
+  const node=editedForm();
+  if (!node) return discard();
+  const circle=node.dataset.form==='circle';
+  const preview=previewDrafts.has(node.dataset.form);
+  const title=preview?'Discard this draft?':circle?'Save changes to this circle?':'Save these changes?';
+  const save=circle?tr('Save'):node.querySelector('button[type=submit]').textContent;
   // Keep the actual form mounted so files, sharing choices and scroll survive.
   const prompt=document.createElement('dialog');
   prompt.id='circle-confirm';
   prompt.setAttribute('aria-labelledby','circle-confirm-title');
   prompt.innerHTML='<form method="dialog">'+
-    '<h2 id="circle-confirm-title">'+esc(tr('Save changes to this circle?'))+'</h2>'+
-    '<button class="btn primary" value="save">'+esc(tr('Save'))+'</button>'+
+    '<h2 id="circle-confirm-title">'+esc(tr(title))+'</h2>'+
+    (preview?'':'<button class="btn primary" value="save">'+esc(save)+'</button>')+
     '<button class="btn danger" value="discard">'+esc(tr('Close without saving'))+'</button>'+
     '<button class="btn link" value="edit" autofocus>'+esc(tr('Continue editing'))+'</button></form>';
   document.body.append(prompt);
@@ -2800,7 +2894,7 @@ function requestDialogClose() {
     prompt.remove();
     if (!dialog.open || !dialog.contains(node)) return;
     if (prompt.returnValue==='save') node.requestSubmit();
-    if (prompt.returnValue==='discard') dialog.close();
+    if (prompt.returnValue==='discard') discard();
   },{once:true});
   prompt.showModal();
 }
@@ -2828,7 +2922,6 @@ function circleForm(c) {
     textArea(tr('Private notes'),'memo',c?.memo,'rows="1" maxlength="1000"')+
     ('<p class="form-note">'+tr('Imports and new circles are private by default. Unsharing stops future access; members can retain copies they already saved.')+'</p>'),
   c?tr('Save circle'):tr('Add circle'))+products+(c?'<div class="dialog-actions">'+(locateBooth(c,EVENT)?button(tr('View booth map'),'map-circle',{id:c.id,day:c.day,icon:'pin'}):'')+(locked?'':button(tr('Delete circle'),'circle-delete',{id:c.id,class:'danger'}))+'</div>':''),{cid:c?.id});
-  currentModal.initialCircle=circleDraft(dialog.querySelector('form[data-form="circle"]'));
   const account=dialog.querySelector('#circle-x');
   const profile=dialog.querySelector('.circle-account a');
   const updateProfile=()=>{
@@ -3212,6 +3305,8 @@ function jumpRouteStop(key,toMap,returning=false) {
   }
   dest.focus({preventScroll:true});
   dest.scrollIntoView({block:dest===map?'start':'center',inline:'center'});
+  const back=map.querySelector('.map-return');
+  if (back && back.getBoundingClientRect().top<85) back.scrollIntoView({block:'start'});
 }
 async function act(action,target,day=ui.day) {
   if (action==='changelog') return showChangelog();
@@ -3275,6 +3370,17 @@ async function act(action,target,day=ui.day) {
     }
   }
   else if (action==='map-hall') { ui.mapHall=target; ui.mapZoom=1; ui.mapPin=null; render(); }
+  else if (action==='aisle-undo') {
+    const hall=root.querySelector('.venue-viewport')?.dataset.hall;
+    const marks=activeAisles(local.aisles,null,EVENT);
+    const index=marks.findLastIndex(r=>r.hall===hall && r.day===ui.day);
+    if (index>=0) {
+      marks.splice(index,1);
+      local.aisles=marks;
+      persist();
+    }
+    render();
+  }
   else if (action==='map-zoom') {
     const viewport=root.querySelector('.venue-viewport');
     const [x,y,w,h]=floorView(viewport.dataset.hall,EVENT).view;
@@ -3486,11 +3592,9 @@ async function act(action,target,day=ui.day) {
       if (localArtwork('product',p.id)) await saveArtwork('product',p.id,null);
       c.products=c.products.filter(item=>item.id!==target); modify(sharedProduct(c,p)); circleForm(c);
     } else if (action==='product') productForm(c,p);
-  } else if (action==='visit') {
-    const set=new Set(local.visited[day] || []);
-    if (set.has(target)) set.delete(target); else set.add(target);
-    local.visited[day]=[...set]; modify();
-  } else if (action==='complete-stop') markStopComplete(target,day);
+  } else if (['visit','stop-options','route-restore','route-next','route-auto','route-later'].includes(action)) changeRoute(action,target,day);
+  else if (action==='route-restock' || action==='route-restock-confirm') restoreStock(target,day,action==='route-restock-confirm');
+  else if (action==='complete-stop') markStopComplete(target,day);
   else if (action==='support-day') {
     dialog.close(); ui.day=Number(target); ui.mode='day'; ui.tab='route'; ui.buyer=''; render(); refresh();
   } else if (action==='support-team') {
@@ -3559,9 +3663,14 @@ coverPreview.addEventListener('click',event=>{ if (event.target===coverPreview) 
 coverPreview.addEventListener('close',()=>{ if (!coverPreview.open) coverPreview.replaceChildren(); });
 dialog.addEventListener('click',event=>{ if (event.target===dialog) requestDialogClose(); });
 dialog.addEventListener('cancel',event=>{
-  if (!dialog.querySelector('form[data-form="circle"]')) return;
   event.preventDefault();
   requestDialogClose();
+});
+// Browser Back / reload can only use the native unload prompt, where supported.
+window.addEventListener('beforeunload',event=>{
+  if (!editedForm()) return;
+  event.preventDefault();
+  event.returnValue='';
 });
 dialog.addEventListener('change',event=>{
   if (currentModal.providerSettings && event.target.name==='remember') {
@@ -3650,14 +3759,37 @@ function installCircleSwipe() {
 }
 installCircleSwipe();
 document.addEventListener('click',event=>{
+  const svg=event.target.closest('.venue-floor');
+  const mode=svg && root.querySelector('.aisle-controls[open] #aisle-mode')?.value;
+  if (mode && event.detail) {
+    const hall=svg.closest('.venue-viewport').dataset.hall;
+    const matrix=svg.getScreenCTM();
+    if (!matrix) return;
+    const {x,y}=new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse());
+    const point=aislePoint(hall,[x,y],EVENT);
+    if (!point) return flash(tr('Tap a clear aisle. Zoom in if needed.'));
+    const marks=activeAisles(local.aisles,null,EVENT);
+    if (marks.filter(r=>r.day===ui.day && r.hall===hall).length>=12) return flash(tr('Undo a mark before adding another.'));
+    local.aisles=[...marks,{hall,point,day:ui.day,mode,until:Date.now()+aisleLifetime}];
+    persist();
+    render();
+    return;
+  }
   const btn=event.target.closest('button[data-action],.venue-marker[data-action],.venue-hall-hit[data-action]') ||
     event.target.closest('.circle-row')?.querySelector('button.circle-open');
   if (!btn) return;
   if (btn.dataset.action==='cover-preview') { showCoverPreview(btn); return; }
   if (btn.dataset.action==='plan-step') { planChange(btn,qty=>qty+Number(btn.dataset.delta)); return; }
-  pendingActions++;
-  act(btn.dataset.action,btn.dataset.id,btn.dataset.day?Number(btn.dataset.day):undefined)
-    .catch(error=>flash(error.message)).finally(()=>{ pendingActions--; });
+  const run=()=>{
+    pendingActions++;
+    act(btn.dataset.action,btn.dataset.id,btn.dataset.day?Number(btn.dataset.day):undefined)
+      .catch(error=>flash(error.message)).finally(()=>{ pendingActions--; });
+  };
+  if (dialog.contains(btn) && ['circle-open','x-discover','product','plan-edit','x-import','circle-media','outing-circle',
+      'map-circle','personal-booth','public-cover','refresh-menu','retry-menu','media-retry','media-online','known-menu'].includes(btn.dataset.action)) {
+    return requestDialogClose(run);
+  }
+  run();
 });
 // The worker can change while a purchase or a scan is in progress. Keep using
 // this document until the new controller confirms its version and we are idle.
@@ -4226,7 +4358,7 @@ dialog.addEventListener('submit',async event=>{
       const gap=allocations.find(row=>row.qty<row.max);
       if (gap) shortfalls.unshift({id:id(),lineId:gap.line.id,day:circle.day,reason,at:stamp,taskRevision:product.task?.revision || 0});
       local.shortfalls=shortfalls.slice(0,100);
-      if (total) (local.currentSpot ||= {})[circle.day]={hall:circle.hall,booth:circle.booth};
+      if (total) (local.currentSpot ||= {})[circle.day]={at:Date.now(),hall:circle.hall,booth:circle.booth};
       finish(tr('Purchase quantities and allocation recorded.'),true);
     } else if (type==='buy') {
       const result=findLine(context.lineId,context.day);
@@ -4234,7 +4366,7 @@ dialog.addEventListener('submit',async event=>{
       const {line,c}=result;
       const qty=Number(field('qty')), paid=price(field('paid'));
       if (!Number.isInteger(qty) || qty<0 || qty>maxRecorded(line)) throw Error(tr('The remaining quantity changed. Check it before recording.'));
-      if (qty) (local.currentSpot ||= {})[c.day]={hall:c.hall,booth:c.booth};
+      if (qty) (local.currentSpot ||= {})[c.day]={at:Date.now(),hall:c.hall,booth:c.booth};
       if (c.shared) {
         const old=local.claims[line.id];
         if (qty) local.claims[line.id]={qty,paid,at:old?.at || Date.now(),part:old?old.part===true:true};
@@ -4484,7 +4616,13 @@ setInterval(()=>{
 },4000);
 setInterval(()=>{
   runWatch();
-  if (!dialog.open && !typing() && ui.tab==='route' && document.visibilityState==='visible' && outings.timed()) render();
+  if (!dialog.open && !typing() && ui.tab==='route' && document.visibilityState==='visible') {
+    const due=root.querySelector('.route-change[data-remind-at]');
+    if (due && Number(due.dataset.remindAt)<=Date.now()) {
+      render();
+      flash(tr('Time to revisit')+' · '+due.querySelector('b').textContent);
+    } else if (outings.timed() || root.querySelector('[data-aisle-expiry]')) render();
+  }
 },30000);
 setInterval(refreshInheritedBooths,5*60000);
 setInterval(scheduleArtwork,60000);
@@ -4537,6 +4675,7 @@ window.addEventListener('storage',event=>{
 });
 document.addEventListener('visibilitychange',()=>{
   if (document.visibilityState!=='visible') return;
+  if (ui.tab==='route' && !dialog.open && !typing() && root.querySelector('[data-aisle-expiry]')) render();
   void loadCapabilities()?.then(reconnect);
 });
 window.addEventListener('pageshow',event=>{ if (event.persisted) void loadCapabilities(); });

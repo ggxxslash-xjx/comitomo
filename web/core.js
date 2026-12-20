@@ -729,7 +729,7 @@ export function routeRisk(circle,buyer) {
   return ['low','limited'].find(stock=>products.some(p=>p.stock===stock)) || '';
 }
 
-export function makeRoute(board, buyer, start, visited, mapDistance, visits) {
+export function makeRoute(board, buyer, start, visited, mapDistance, visits, nextKey) {
   const pending = board.groups.filter(c => !(c.inheritedFrom && !(c.day && c.hall && c.booth)) && !visited.has(c.key) && !visits?.get(c.key)?.blocked &&
     (visits?.get(c.key)?.browse || visits?.get(c.key)?.extra || c.products.some(p => p.stock !== 'sold' && p.lines.some(l => l.buyer === buyer && l.bought < l.qty))));
   const route = [];
@@ -741,7 +741,7 @@ export function makeRoute(board, buyer, start, visited, mapDistance, visits) {
   while (pending.length) {
     const score = c => (mapDistance?.(from,c) ?? distance(from,c)) - priority.get(c.key);
     const scores=new Map(pending.map(c=>[c,score(c)]));
-    pending.sort((a,b) => browseOnly(a)-browseOnly(b) || scores.get(a)-scores.get(b) || a.key.localeCompare(b.key,'ja'));
+    pending.sort((a,b) => Number(b.key===nextKey)-Number(a.key===nextKey) || browseOnly(a)-browseOnly(b) || scores.get(a)-scores.get(b) || a.key.localeCompare(b.key,'ja'));
     from = pending.shift();
     route.push(from);
   }

@@ -98,12 +98,14 @@ for (const engine of [webkit,chromium]) {
     }
     assert.equal(await book(b).locator('[data-action=share-item]').count(),0);
     assert.equal(await book(b,4).locator('[data-action=share-item]').count(),1);
+    const hallItem=page=>dlg(page).locator('.sheet-card:has(.sheet-index) .sheet-item').filter({hasText:names[3]});
     // Both people want this item, but neither has accepted the suggested assignment.
     for (const page of [a,b]) {
       await nav(page,'route');await act(page,'outing-export').click();
       const section=dlg(page).locator('section').filter({has:page.getByRole('heading',{name:'My remaining purchases'})});
       const item=section.locator('.sheet-item').filter({hasText:names[3]});
       await item.waitFor();assert.equal(await item.locator('small').count(),0);
+      assert.deepEqual(await hallItem(page).locator('strong').allTextContents(),['× 1']);
       await close(page);
     }
     // A circle-level assignment alone does not mean the person has claimed a product.
@@ -120,9 +122,13 @@ for (const engine of [webkit,chromium]) {
       const item=shopping.locator('.sheet-item').filter({hasText:names[3]});
       await item.waitFor();
       assert.match(await item.innerText(),/× 1/);
+      assert.deepEqual(await hallItem(a).locator('strong').allTextContents(),claimed?[]:['× 1']);
+      assert.match(await dlg(a).innerText(),/Static copy/);
       assert.deepEqual(await shopping.locator('.sheet-item small').allTextContents(),claimed?['Peer']:[]);
       await a.evaluate(()=>{
-        window.print=()=>{window.printed=[...document.querySelectorAll('#printed-day-plan .sheet-item small')].map(n=>n.textContent);};
+        window.print=()=>{
+          window.floorItems=[...document.querySelectorAll('#printed-day-plan .sheet-card:has(.sheet-index) .sheet-item')].map(n=>n.textContent);
+          window.printed=[...document.querySelectorAll('#printed-day-plan .sheet-item small')].map(n=>n.textContent);};
         window.printed=null;
         window.drawn=[];
         const ctx=CanvasRenderingContext2D.prototype;
@@ -131,15 +137,21 @@ for (const engine of [webkit,chromium]) {
       });
       await act(dlg(a),'outing-print').click();await a.waitForFunction(()=>window.printed!==null);
       assert.deepEqual(await a.evaluate(()=>window.printed),claimed?['Peer']:[]);
+      assert.deepEqual((await a.evaluate(()=>window.floorItems)).filter(s=>s.startsWith(names[3])),claimed?[]:[names[3]+'× 1']);
       const download=a.waitForEvent('download');await act(dlg(a),'outing-png').click();
       assert.match((await download).suggestedFilename(),/\.png$/);
       const drawn=await a.evaluate(()=>{CanvasRenderingContext2D.prototype.fillText=window.originalText;return window.drawn;});
-      assert.ok(drawn.includes(names[3]));
+      assert.equal(drawn.filter(s=>s===names[3]).length,claimed?1:2);
+      assert.ok(drawn.some(s=>s.includes('Static copy')));
       assert.equal(drawn.filter(text=>text==='Peer').length,claimed?1:0);
       await close(a);
     }
     await sheet(false);
     await task('claim');await sheet(true);
+    await nav(b,'route');await act(b,'outing-export').click();
+    await hallItem(b).waitFor();
+    assert.deepEqual(await hallItem(b).locator('strong').allTextContents(),['× 2']);
+    await close(b);await nav(b,'team');
     await task('release');await sheet(false);
     const sent=JSON.stringify(server.writes);
     for(const text of ['secret-circle-note',names[2],names[5],names[6]]) assert.ok(!sent.includes(text));

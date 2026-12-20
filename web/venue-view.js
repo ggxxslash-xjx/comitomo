@@ -3,7 +3,7 @@ import {meetingPoints} from './day-plans.js';
 import {t,locale} from './locale.js';
 import {zoneLabel} from './support.js';
 import {defaultEdition} from './events.js';
-import {floorView,mapPage,venueHalls,venueRoute,regionBounds} from './venue.js';
+import {aisleSymbols,aisleRadius,floorView,mapPage,venueHalls,venueRoute,regionBounds} from './venue.js';
 
 const halls = {
   [venueId.east7]:[53,196,70,39], [venueId.east3]:[129,78,65,54], [venueId.east2]:[200,78,65,54], [venueId.east1]:[271,78,65,54],
@@ -54,6 +54,18 @@ function overview(visits,point) {
     '</svg>';
 }
 
+function aisleControls(hall,rules) {
+  const marks=rules.filter(r=>r.hall===hall);
+  const expiry=marks.length?Math.min(...marks.map(r=>r.until)):0;
+  const summary=marks.length?' · '+t('{count} marks · next expiry in {minutes} min',{count:marks.length,minutes:Math.ceil((expiry-Date.now())/60000)}):'';
+  return '<details class="aisle-controls" data-book-details="aisles-'+hall+'">'+
+    '<summary>'+t('Temporary detour')+summary+'</summary>'+
+    '<p>'+t('Choose a restriction, then tap an aisle. Marks last 20 minutes on this device for this day and hall. Arrows show the allowed direction.')+'</p>'+
+    '<div><select id="aisle-mode" aria-label="'+t('Temporary detour')+'"><option value="">'+t('View map')+'</option>'+
+    Object.entries(aisleSymbols).map(([mode,symbol])=>'<option value="'+mode+'">'+symbol+' '+t(mode==='closed'?'Aisle closed':mode==='slow'?'Crowded aisle':'One-way')+'</option>').join('')+
+    '</select>'+(marks.length?'<button class="mini-btn" data-action="aisle-undo">'+t('Undo last mark')+'</button>':'')+'</div></details>';
+}
+
 function detailed(hall,route,zoom,pin,event,risk) {
   const plan=floorView(hall,event);
   const width=plan.view[2], height=plan.view[3];
@@ -78,13 +90,15 @@ function detailed(hall,route,zoom,pin,event,risk) {
       return (tick ? line([tick,[x,y]],'venue-table-pointer') : '')+
         '<g class="venue-marker'+(index===1?' first':'')+(urgency?' stock-'+urgency:'')+'" data-action="map-stop" data-id="'+index+'" role="button" tabindex="0" aria-label="'+t('Stop {number}',{number:index})+'"><circle cx="'+pointX+'" cy="'+y+'" r="'+radius+'"/><text x="'+pointX+'" y="'+y+'" font-size="'+radius*1.25+'">'+index+'</text></g>';
     }).join('')+
+    route.rules.filter(r=>r.hall===hall).map(({point:[x,y],mode})=>
+      '<g class="aisle-mark" transform="translate('+x+' '+y+')"><circle r="'+aisleRadius+'"/><text font-size="'+aisleRadius*1.8+'">'+aisleSymbols[mode]+'</text></g>').join('')+
     (pin?.hall===hall?'<circle class="venue-start" cx="'+pin.point[0]+'" cy="'+pin.point[1]+'" r="'+radius+'"/>':'')+
     '</svg></div>';
 }
 
 export function venuePanel(stops,start,options,escape) {
   const event=options.event || defaultEdition;
-  const route=venueRoute(stops,start,event);
+  const route=venueRoute(stops,start,event,options.aisles);
   const risk=options.risk || (()=>'');
   const mark=stop=>({limited:t('Purchase limit'),low:t('Low stock')}[risk(stop)] || '');
   const hall=options.hall || route.mapped.find(p=>p.location)?.location.hall || 'all';
@@ -92,16 +106,19 @@ export function venuePanel(stops,start,options,escape) {
   const unmatched=route.mapped.filter(p=>!p.location);
   const unavailable=route.legs.filter(leg=>!leg.path.length);
   const pending=route.mapped.filter(({location})=>hall==='all' || !location || location.hall===hall);
-  return ('<div class="venue-panel"><div class="venue-controls"><label>'+t('Map area')+'<select id="venue-hall">')+
+  const expires=route.rules.length?Math.min(...route.rules.map(r=>r.until)):0;
+  return ('<div class="venue-panel"'+(expires?' data-aisle-expiry="'+expires+'"':'')+'><div class="venue-controls"><label>'+t('Map area')+'<select id="venue-hall">')+
     choices.map(choice=>'<option value="'+choice+'"'+(choice===hall?' selected':'')+'>'+(choice==='all'?t('All halls'):floorLabel(choice))+'</option>').join('')+
     '</select></label>'+
     (hall==='all'?'':('<div class="venue-zoom" aria-label="'+t('Map zoom')+'"><button type="button" class="mini-btn" data-action="map-zoom" data-id="-1" aria-label="'+t('Zoom out')+'"')+(options.zoom<=1?' disabled':'')+('>−</button><button type="button" class="mini-btn" data-action="map-zoom" data-id="1" aria-label="'+t('Zoom in')+'"')+(options.zoom>=4?' disabled':'')+'>+</button></div>')+
     '<a href="'+mapPage(hall,event)+('" target="_blank" rel="noopener noreferrer">'+t('Official map ↗')+'</a></div>')+
+    (options.returnButton || '')+
+    (hall==='all'?'':aisleControls(hall,route.rules))+
     (hall==='all'?overview(route.visits,options.meetingPoint):detailed(hall,route,options.zoom,options.pin,event,risk))+
     (hall==='all' && route.visits.length>1?'<p class="venue-trail">'+route.visits.map(floorLabel).join(' → ')+'</p>':'')+
     (pending.length?('<div class="venue-stops" aria-label="'+t('Map stops')+'">')+pending.map(({stop,index,location})=>
       '<button type="button" class="venue-stop-chip" data-action="map-stop" data-id="'+index+'"><span>'+index+'</span><b>'+escape(stop.booth || t('Booth not set'))+'</b> '+escape(stop.name)+(options.browse?.(stop)?' · '+t('Browse only'):'')+(mark(stop)?'<small class="venue-stock">'+mark(stop)+'</small>':'')+(location?'':(' '+t('· Not located')))+'</button>').join('')+'</div>':'')+
-    ('<p class="venue-caption">'+t('Blue lines show suggested indoor routes. Follow marked passages and staff directions between halls.'))+(hall==='all'?(' '+t('Select a hall to view its booths.')):(' '+t('Zoom or scroll the map.')))+'</p>'+
+    ('<p class="venue-caption">'+t('Blue lines are suggestions without live traffic updates. Follow signs and staff instructions.'))+(hall==='all'?(' '+t('Select a hall to view its booths.')):(' '+t('Zoom or scroll the map.')))+'</p>'+
     (unmatched.length?'<p class="venue-caption venue-alert">'+unmatched.length+(' '+t('stops could not be located. Check the hall, date, and booth number.')+'</p>'):'')+
     (unavailable.length?'<p class="venue-caption venue-alert">'+unavailable.map(leg=>t('Stop {number}',{number:leg.index})).join('、')+' '+t('could not be routed inside the hall. See the official map.')+'</p>':'')+
     '</div>';

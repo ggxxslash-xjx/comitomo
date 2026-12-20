@@ -366,6 +366,16 @@ input[type=checkbox]:checked:after{content:'✓';color:white;font-size:14px;font
 .venue-stop-chip{border:1px solid #e1e3fc;background:#f5f6ff;border-radius:8px;text-align:left;min-height:37px;padding:4px 9px;font-size:.82rem;color:#2e3a9f}
 .venue-stop-chip span{display:inline-grid;place-items:center;min-width:19px;height:19px;margin-right:6px;background:var(--blue);color:white;border-radius:50%;font-size:.72rem;font-weight:750}
 .map-return.btn{position:fixed;z-index:7;right:max(20px,env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));min-height:44px;padding-inline:16px;border-radius:24px;background:var(--band-ink);border-color:var(--band-ink);color:white;box-shadow:0 3px 12px #20264030}
+.venue-panel .map-return.btn{position:static;justify-self:end;z-index:auto;scroll-margin-top:85px}
+.aisle-controls{font-size:.86rem;color:var(--band-ink)}
+.aisle-controls summary{cursor:pointer;font-weight:650;padding-block:6px}
+.aisle-controls div{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.aisle-controls select{width:auto;max-width:100%}
+.aisle-controls p{margin:0 0 6px;line-height:1.5}
+.aisle-controls[open]:has(option:checked:not([value=""])) + .venue-viewport *{cursor:crosshair}
+.aisle-mark{pointer-events:none}
+.aisle-mark circle{fill:#a92618;stroke:white;stroke-width:.7}
+.aisle-mark text{fill:white;font-weight:bold;text-anchor:middle;dominant-baseline:central}
 body:has(.map-return) .toast{bottom:calc(72px + env(safe-area-inset-bottom))}
 @media(max-width:780px){
   .map-return.btn{right:max(12px,env(safe-area-inset-right));bottom:calc(66px + env(safe-area-inset-bottom))}
@@ -382,10 +392,16 @@ body:has(.map-return) .toast{bottom:calc(72px + env(safe-area-inset-bottom))}
 .stop-title .icon{width:17px;height:17px}
 .stop-details{grid-column:2;min-width:0;overflow-wrap:anywhere}
 .stop-details .route-priority{margin-top:0}
-.route-checklist [data-action="visit"]{grid-area:1 / 3 / 3 / 4}
+.route-checklist .stop-options{grid-area:1 / 3 / 3 / 4;display:flex}
+.stop-options .mini-btn:first-child{padding-inline:7px;border-radius:8px 0 0 8px}
+.stop-options .mini-btn:last-child{padding-inline:6px;min-width:34px;border-radius:0 8px 8px 0;border-left:0;font-size:1.1rem}
+.route-change{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;background:#f3f5ff;border-radius:8px;padding:7px 10px;font-size:.85rem;overflow-wrap:anywhere;margin-bottom:7px}
+.route-change[data-revisit-due]{background:#fff0d9;color:#7e3907}
+.route-sold{flex-wrap:wrap}
+.route-sold .grow{min-width:min(100%,10rem);overflow-wrap:anywhere}
 @container (max-width:440px){
   .stop-title{grid-column:2 / -1}
-  .route-checklist [data-action="visit"]{grid-row:2}
+  .route-checklist .stop-options{grid-row:2}
 }
 .venue-marker.located circle{stroke:#ffcf39;stroke-width:3;fill:#192353}
 .venue-marker.located{transform-box:fill-box;transform-origin:center;transform:scale(1.35)}
@@ -730,3 +746,29 @@ html.standalone-app{
 .artwork-frame.demo-postcard svg { width:89%; height:74%; border:3px solid white; box-shadow:0 1px 3px #58494155; }
 .demo-notice-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 12px; }
 .demo-notice-head .btn { margin:0; }
+
+/* Landmark guide. Keep map controls distinct from the user's entrance settings. */
+.passage-guide{margin:10px 0;background:#f6f8ff;border:1px solid #dde3f7;border-radius:12px;overflow-wrap:anywhere;font-size:.84rem}
+.passage-guide button{min-height:36px;border:1px solid #d6dff1;background:white;color:var(--blue-dark);border-radius:9px;padding:6px 10px;font-weight:650}
+.passage-guide [data-path=toggle]{display:flex;align-items:center;justify-content:space-between;background:none;width:100%;padding:10px 14px;border:0;text-align:left}
+.passage-guide [data-path=toggle]:after{content:'＋';font-size:1rem}
+.passage-guide [aria-expanded=true]:after{content:'−'}
+.passage-guide [data-guide-body]{padding:0 12px 12px}
+.passage-guide p,.guide-status{margin:6px 0;font-size:.8rem;line-height:1.5}
+.passage-guide .guide-note{border-left:3px solid #da9241;padding:2px 10px;color:#854016}
+.guide-fields{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}
+.guide-fields label{min-width:0;flex:1 1 128px}
+.guide-fields select{width:100%;min-height:42px;font-size:1rem;text-overflow:ellipsis}
+.guide-actions,.guide-alerts{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
+.guide-actions a,.guide-alerts a{font-weight:600;color:var(--blue-dark);padding:5px 0;font-size:.79rem}
+.guide-alerts{max-height:9rem;overflow:auto}
+.guide-alerts a{color:var(--orange);display:block;width:100%}
+.guide-avoid{margin:8px 0 4px;border-top:1px solid #dbe0f1}
+.guide-avoid summary{cursor:pointer;padding:9px 0;color:var(--muted)}
+.guide-steps{margin:4px 0 12px;padding:0;list-style:none;background:white;border-radius:10px}
+.guide-steps li{display:flex;align-items:center;gap:10px;padding:9px 10px;position:relative}
+.guide-steps li:not(:last-child):before{content:'';position:absolute;left:26px;top:50%;height:100%;border-left:2px dotted #9ea8dd}
+.guide-steps span{z-index:1;flex:none;border-radius:6px;width:34px;padding:3px 0;text-align:center;font-weight:700;background:var(--pale);color:var(--blue-dark)}
+.guide-steps li[aria-current]{background:#e4eaff;color:#1e348b}
+.guide-steps li[aria-current] span,.passage-guide [aria-pressed=true],.passage-guide .guide-next{color:white;background:var(--blue-dark)}
+.passage-guide .guide-next{width:100%;min-height:42px}

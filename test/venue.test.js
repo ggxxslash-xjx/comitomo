@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {floorView,locateBooth,venueHalls,venueRoute,walkingLeg} from '../web/venue.js';
+import {activeAisles,aislePoint,floorView,locateBooth,venueHalls,venueRoute,walkingLeg} from '../web/venue.js';
 
 test('locates C109 blocks from district-only catalog entries and respects event-day exclusions',()=>{
   assert.deepEqual(locateBooth({hall:'东',booth:'ア-49ab',day:2}),{hall:'东2',point:[529.31,82.79]});
@@ -117,4 +117,28 @@ test('every mapped stall can be approached from its own hall entrance',()=>{
       assert.ok(path.length,event+' '+hall+' '+code);
     }
   }
+});
+
+test('local one-way, closure and crowd annotations reroute only active hall/day legs',()=>{
+  const hall='东1',day=1,until=Date.now()+60000;
+  const stops=['キ-05b','カ-07b'].map(booth=>({hall,booth,day}));
+  const rule={hall,day,until,point:[855,311],mode:'closed'};
+  const route=(patch={},reverse=false)=>venueRoute(reverse?[...stops].reverse():stops,{day},'C109',[{...rule,...patch}]).legs[1].path;
+  const base=venueRoute(stops,{day}).legs[1].path;
+  const bypass=route();
+  assert.ok(bypass.length>1);
+  assert.ok(bypass.some(([,y])=>y>350));
+  assert.deepEqual(route({mode:'slow'}),bypass);
+  assert.deepEqual(route({mode:'left'}),bypass);
+  assert.deepEqual(route({mode:'right'}),base);
+  assert.ok(route({mode:'right'},true).some(([,y])=>y>350));
+  assert.deepEqual(route({until:Date.now()-1}),base);
+  assert.deepEqual(route({day:2}),base);
+  assert.deepEqual(route({hall:'西1'}),base);
+  assert.deepEqual(route({point:base.at(-1)}),[]);
+  assert.deepEqual(route({point:base[0]}),[]);
+  assert.deepEqual(venueRoute(stops,{day}).legs[1].path,base);
+  assert.deepEqual(aislePoint(hall,[855.5,311.2]),rule.point);
+  assert.equal(aislePoint(hall,[-100,-100]),null);
+  assert.deepEqual(activeAisles([null,{},rule,{...rule,mode:'unknown'},{...rule,point:['855',311]}],day),[rule]);
 });

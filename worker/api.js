@@ -3,7 +3,7 @@ import {stockAnalysisInstructions,menuAnalysisInstructions} from './x-prompts.js
 import {conflictsWithComitia,menuEditions,menuScore,menuSources,announcementDay,watchObservations} from './announcements.js';
 import {sendSiteEmail,emailAuthRoute,emailLoginConfigured,findEmailInvite,emailInviteViewer,activeEmailViewer} from './email-auth.js';
 import {c108Artwork,c108Samples} from '../web/c108-samples.js';
-import {defaultEdition,editions,mentionsComitia,editionExists,editionEnded} from '../web/events.js';
+import {passageDay,defaultEdition,editions,mentionsComitia,editionExists,editionEnded} from '../web/events.js';
 import {xPhotoSize,buildBoard,ledger,settlement,stockState,stockLimit,observedStock,purchaseTaskKey,purchaseTotals,circlePriority,entryTicket,activeEntryTickets,announcedPlacement,datedBooths,announcedCircleName,compatiblePlacement,xDisplayName,shortageReasons} from '../web/core.js';
 import {queueStates,queueLifetime,meetingPoints,scheduleStates,clockMinutes} from '../web/day-plans.js';
 
@@ -488,7 +488,7 @@ function analysisUsage(usage) {
   const estimatedUsd=(ordinary*2+cachedTokens*.1+(writtenTokens-written12h)*2.5+written12h*5+outputTokens*10)/1e6;
   return {inputTokens,outputTokens,cachedTokens,writtenTokens,estimatedUsd};
 }
-const paidRoutes=new Set(['/api/personal/artwork','/api/personal/placement','/api/team/placement','/api/public-catalog/discover','/api/public-catalog/find-cover','/api/public-catalog/cover','/api/import-x','/api/watch']);
+const paidRoutes=new Set(['/api/personal/passages','/api/personal/artwork','/api/personal/placement','/api/team/placement','/api/public-catalog/discover','/api/public-catalog/find-cover','/api/public-catalog/cover','/api/import-x','/api/watch']);
 // Deployment policy only. Authentication and permission checks happen before
 // any paid route. These switches never exempt live stock monitoring.
 const unlimitedXLookups=env=>env.COMITOMO_UNLIMITED_X_LOOKUPS==='1' && !env.liveWatch;
@@ -1304,6 +1304,61 @@ async function servePublicPhoto(remote,cacheControl) {
   }
   return json({error:'The original image is temporarily unavailable.'},502);
 }
+// A fixed, shared, read-only feed. Never include a user's route or position in a search.
+const passageSections=[
+  ['link',/リンクスペース/],
+  ['gallery',/ガレリア|東展示棟内通路/],
+  ['bridge',/東西(?:間|の)?(?:連絡|移動|通行)|北コンコース|連絡ブリッジ|ブリッジ/],
+  ['central',/エントランス(?:ホール|プラザ)/],
+  ['concourse',/南コンコース|西・南展示棟への通路/],
+  ['atrium',/アトリウム/],
+  ['connector',/西南連絡|南展示棟(?:への?|の)?(?:連絡)?通路|南連絡通路/],
+  ['exit',/退場|出口/]
+];
+export function passageBulletins(response,stamp) {
+  const ids=new Set((response.includes?.users||[]).filter(u=>u.protected===false &&
+    u.username?.toLowerCase()==='comiketofficial' && /^\d+$/.test(u.id)).map(u=>u.id));
+  const notices=[];
+  for (const p of (response.data||[]).slice(0,10)) {
+    const at=Date.parse(p.created_at);
+    if (!ids.has(p.author_id) || p.referenced_tweets?.length || p.possibly_sensitive ||
+        !/^\d{5,24}$/.test(p.id) || !(at<=stamp && stamp-at<3600000) ||
+        new Date(at+9*3600000).getUTCDate()!==new Date(stamp+9*3600000).getUTCDate()) continue;
+    const text=(p.note_tweet?.text||p.text||'').normalize('NFKC');
+    if (/C(?!109)\d{2,3}\b/i.test(text) || mentionsComitia(text)) continue;
+    const sections=passageSections.filter(([,pattern])=>pattern.test(text)).map(([key])=>key);
+    let kind='check';
+    // A post is never proof of a clear route. Complex instructions require a human.
+    if (sections.length && !/予定|明日|昨日|解除|解消|再開|開放|開通|緩和|ません|ではない|いない|おらず|なし|場合|見込み|予告|可能性|終了|からは|時から|分から/.test(text)) {
+      if (/閉鎖|通行止|通行禁止|通れな|通行不可|通行できな|利用できな|通行規制/.test(text)) kind='closed';
+      else if (sections.length===1 && /一方通行|片方向/.test(text)) kind='oneway';
+      else if (/混雑|混み合|滞留|渋滞/.test(text)) kind='busy';
+    }
+    if (sections.length) notices.push({id:p.id,at,sections,kind});
+    else if (/通行|規制|閉鎖|連絡通路|混雑|退場|迂回|入場待機|移動制限/.test(text)) notices.push({id:p.id,at,sections,kind,general:true});
+  }
+  return notices.sort((a,b)=>b.at-a.at);
+}
+export async function passageFeed(db,env,input,stamp=now()) {
+  const day=passageDay(stamp);
+  if (!day || input.event!=='C109' || input.day!==day) return {inactive:true};
+  if (!db || !env.X_BEARER_TOKEN) throw bad('Unavailable',503);
+  return cachedPublicResource(db,'passages:C109:'+day,180000,async()=>{
+    try {
+      const response=await xResource(env,'tweets/search/recent',{
+        query:'from:comiketofficial -is:retweet -is:reply',max_results:'10',
+        expansions:'author_id','user.fields':'username,protected',
+        'tweet.fields':'author_id,created_at,note_tweet,referenced_tweets,possibly_sensitive'
+      });
+      if (response.errors?.length || (!Array.isArray(response.data) && response.meta?.result_count!==0)) throw Error();
+      return {checked:stamp,notices:passageBulletins(response,stamp)};
+    } catch {
+      // Share the cooldown on failure too, to prevent retry storms.
+      return {unavailable:true};
+    }
+  });
+}
+
 export async function api(request, env, pathname, context) {
   if (!paidRoutes.has(pathname)) return handleApi(request,env,pathname,context);
   const xRead={};
@@ -1363,6 +1418,7 @@ async function handleApi(request, env, pathname, context) {
     }
     // Old clients polled this endpoint for private circles. Do not process their requests.
     if (pathname==='/api/public-catalog/placement') return json({error:'Reload the page.'},410);
+    if (pathname==='/api/personal/passages' && request.method==='POST') return json(await passageFeed(db,env,await body(request)));
     if (pathname==='/api/personal/artwork' && request.method==='POST') return json(await editionArtwork(db,env,await body(request)));
     if (pathname==='/api/personal/placement' && request.method==='POST') return json(await discoverBooth(db,env,await body(request),viewer.id));
     if (pathname==='/api/public-catalog/find-cover' && request.method==='POST') return json(await findCircleCover(db,env,await body(request)));

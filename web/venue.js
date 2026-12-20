@@ -115,9 +115,77 @@ function nearest(grid, point, reachable) {
   return best;
 }
 
-export function walkingLeg(hall, from, to,event=defaultEdition) {
+// Local annotations use the floor plan's coordinate system, never device GPS.
+export const aisleSymbols = {closed:'×',slow:'!',up:'↑',down:'↓',left:'←',right:'→'};
+export const aisleLifetime = 20*60000;
+export const aisleRadius = 6;
+export function aislePoint(hall,point,event=defaultEdition) {
+  if (!venueHalls.includes(hall) || !Array.isArray(point) || point.length!==2 || !point.every(Number.isFinite)) return null;
+  const grid=hallGrid(hall,event);
+  const at=nearest(grid,point,grid.fromEntry);
+  if (at<0) return null;
+  const [x,y]=grid.point(at);
+  return Math.hypot(x-point[0],y-point[1])<=aisleRadius ? [x,y] : null;
+}
+
+export function activeAisles(raw,day,event=defaultEdition,now=Date.now()) {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(rule=>rule && Number.isInteger(rule.day) && (day==null || rule.day===day) &&
+    Number.isFinite(rule.until) && rule.until>now && rule.until<=now+aisleLifetime &&
+    Object.hasOwn(aisleSymbols,rule.mode) && typeof rule.mode==='string' &&
+    aislePoint(rule.hall,rule.point,event)?.every((v,i)=>v===rule.point[i]));
+}
+
+// Bits 0–3 forbid steps in the corresponding direction; bit 4 adds a crowd penalty.
+// An arrow applies to motion along its axis, including entry and exit from the disk.
+function markedTree(grid,start,end,rules) {
+  const {width,height}=grid;
+  const flags=new Uint8Array(width*height);
+  const mask={up:1,left:2,down:4,right:8,closed:15,slow:16};
+  for (const {point,mode} of rules) {
+    const [cx,cy]=grid.cell(point);
+    const radius=aisleRadius/2; // both editions have a two-unit grid
+    for (let y=cy-radius;y<=cy+radius;y++) for (let x=cx-radius;x<=cx+radius;x++) {
+      if (grid.open(x,y) && (x-cx)**2+(y-cy)**2<=radius**2) flags[y*width+x]|=mask[mode];
+    }
+  }
+  if ((flags[start]&15)===15 || (flags[end]&15)===15) return null;
+  // Label-correcting shortest path: requeue a cell only when its cost improves.
+  const cost=new Int32Array(flags.length).fill(0x7fffffff);
+  const parent=new Int32Array(flags.length).fill(-1);
+  const pending=new Uint8Array(flags.length);
+  const queue=new Int32Array(flags.length+1);
+  queue[0]=start;
+  cost[start]=0;
+  let head=0,tail=1;
+  while (head!==tail) {
+    const at=queue[head];
+    head=(head+1)%queue.length;
+    pending[at]=0;
+    if (cost[at]>=cost[end]) continue;
+    const x=at%width, y=Math.floor(at/width);
+    for (let i=0;i<directions.length;i++) {
+      const [dx,dy]=directions[i];
+      const next=at+dy*width+dx;
+      if (!grid.open(x+dx,y+dy) || ((flags[at]|flags[next]) & (1<<i))) continue;
+      const distance=cost[at]+(flags[next]&16?13:1);
+      if (distance>=cost[next]) continue;
+      cost[next]=distance;
+      parent[next]=at;
+      if (!pending[next]) {
+        queue[tail]=next;
+        tail=(tail+1)%queue.length;
+        pending[next]=1;
+      }
+    }
+  }
+  return cost[end]===0x7fffffff ? null : parent;
+}
+
+export function walkingLeg(hall, from, to,event=defaultEdition,rules=[]) {
   const grid = hallGrid(hall,event);
-  const key = from.join(',')+'>'+to.join(',');
+  const marks=rules.filter(rule=>rule.hall===hall);
+  const key = from.join(',')+'>'+to.join(',')+'|'+marks.map(r=>r.mode+r.point.join(',')).join('|');
   if (grid.cache.has(key)) return grid.cache.get(key);
   let result = [];
   // Arrive and depart on the same public aisle, even if an isolated cell
@@ -125,9 +193,11 @@ export function walkingLeg(hall, from, to,event=defaultEdition) {
   const publicStart = nearest(grid,from,grid.fromEntry);
   const start = publicStart!==-1 ? publicStart : nearest(grid,from);
   if (start!==-1) {
-    const tree=start===grid.entry ? grid.fromEntry : walkTree(grid,start);
-    const end=nearest(grid,to,tree);
-    if (end!==-1) {
+    // Snap before applying closures. Never shift a blocked endpoint across a wall.
+    const base=marks.length || start===grid.entry ? grid.fromEntry : walkTree(grid,start);
+    const end=nearest(grid,to,base);
+    const tree=marks.length && end!==-1 ? markedTree(grid,start,end,marks) : base;
+    if (tree && end!==-1) {
       const walk=[end];
       let at=end;
       while (at!==start) { at=tree[at]; walk.push(at); }
@@ -140,7 +210,8 @@ export function walkingLeg(hall, from, to,event=defaultEdition) {
   return result;
 }
 
-export function venueRoute(stops, start,event=defaultEdition) {
+export function venueRoute(stops, start,event=defaultEdition,annotations=[]) {
+  const rules=activeAisles(annotations,start?.day ?? stops[0]?.day,event);
   const mapped = stops.map((stop,i)=>({stop,index:i+1,location:locateBooth(stop,event)}));
   const initial = locateBooth(start,event);
   let previous = initial || (floorView(start?.hall,event) ? {hall:start.hall,point:floorView(start.hall,event).entry} : null);
@@ -154,8 +225,8 @@ export function venueRoute(stops, start,event=defaultEdition) {
     const {hall} = point.location;
     if (visits.at(-1)!==hall) visits.push(hall);
     const from = previous?.hall===hall ? previous.point : floorView(hall,event).entry;
-    legs.push({hall,index:point.index,path:walkingLeg(hall,from,point.location.point,event)});
+    legs.push({hall,index:point.index,path:walkingLeg(hall,from,point.location.point,event,rules)});
     previous=point.location;
   }
-  return {mapped,visits,legs,initial};
+  return {mapped,visits,legs,initial,rules};
 }

@@ -1,6 +1,6 @@
 import {localArtwork} from './artwork.js';
 import {demoArtwork} from './demo-group.js';
-import {floorView,regionBounds} from './venue.js';
+import {aisleRadius,aisleSymbols,floorView,regionBounds} from './venue.js';
 
 function loadImage(src) {
   return new Promise((resolve,reject)=>{
@@ -74,6 +74,12 @@ export async function renderHallMap(hall,route,event) {
     ctx.strokeStyle='white'; ctx.lineWidth=radius*.16; ctx.stroke();
     ctx.fillStyle='white'; ctx.font='bold '+radius*1.2+'px system-ui, sans-serif';
     ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(String(index),x,y);
+  }
+  for (const {point:[x,y],mode} of (route.rules || []).filter(r=>r.hall===hall)) {
+    ctx.beginPath(); ctx.arc(x,y,aisleRadius,0,2*Math.PI);
+    ctx.fillStyle='#a92618'; ctx.fill();
+    ctx.fillStyle='white'; ctx.font='bold '+aisleRadius*1.8+'px system-ui, sans-serif';
+    ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(aisleSymbols[mode],x,y);
   }
   return {src:canvas.toDataURL('image/png'),width:canvas.width,height:canvas.height};
 }

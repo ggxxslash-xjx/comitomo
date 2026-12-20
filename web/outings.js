@@ -239,10 +239,18 @@ export function createOutings(app,markup) {
       {outing:{key,day:value.day || day}});
   }
   const laterButton=(group,product,day)=>mini(t('Add to post-event list'),'outing-later-add',JSON.stringify([group.key,product.key]),day);
-  async function sheet(day,ownRoute) {
-    const {board,open,start}=ownRoute;
+  async function sheet(day,board) {
     const me=app.me();
-    const route=venueRoute(open,start,app.event);
+    // A proposed buyer may never accept the task. Recompute the route with
+    // each outstanding copy assigned to its owner until an item claim exists.
+    // Keep the live board intact, including its suggestions for the team UI.
+    const groupsForSheet=board.groups.map(group=>({...group,products:group.products.map(p=>{
+      const claimed=p.task?.buyer && p.task.buyer===p.buyer;
+      return {...p,lines:p.lines.map(line=>({...line,buyer:claimed?p.buyer:line.owner}))};
+    })}));
+    const ownRoute=app.route(day,{...board,groups:groupsForSheet},me);
+    const {open,start}=ownRoute;
+    const route=venueRoute(open,start,app.event,app.local().aisles);
     await app.artworkReady()?.catch(()=>{});
     const thumbnail=sheetThumbnailer(app.localDemo);
     const byHall=new Map();
@@ -275,7 +283,10 @@ export function createOutings(app,markup) {
     const floors=await Promise.all([...byHall].map(async ([hall,pending])=>{
       const map=hall?await renderHallMap(hall,route,app.event).catch(()=>null):null;
       return {heading:hall?zoneLabel(hall):t('Unmapped stops'),map,cards:await Promise.all(pending),
-        rows:hall && !map?[t('Hall map unavailable')]:[]};
+        rows:hall && !map?[t('Hall map unavailable')]:[
+          ...(route.rules.some(r=>r.hall===hall)?[t('Detours reflect the time of export. Follow signs and staff instructions.')]:[]),
+          ...route.legs.filter(l=>l.hall===hall && !l.path.length).map(l=>t('Stop {number}',{number:l.index})+' '+t('could not be routed inside the hall. See the official map.'))
+        ]};
     }));
     const groups=[...board.groups].sort((a,b)=>priorityRank(a.priority)-priorityRank(b.priority));
     const personal=await Promise.all(groups.map(g=>stopCard(g,g.hall,null,true)));
@@ -283,12 +294,13 @@ export function createOutings(app,markup) {
       ...floors,
       {heading:t('My remaining purchases'),cards:personal.filter(Boolean),rows:[]},
       {heading:t('Packing and booth visit reminders'),rows:[
+        ...ownRoute.revisits.map(({at,name})=>t('Revisit at {time}',{time:new Date(at).toTimeString().slice(0,5)})+' · '+name),
         ...[...knownRecords(board,'gift').values()].filter(r=>!r.done).map(r=>[r.circle,r.item,r.recipient,t(r.packed?'Packed':'Pack before leaving'),r.later?t('Postponed'):''].filter(Boolean).join(' · ')),
         ...[...knownRecords(board,'reservation').values()].filter(r=>!r.done).map(r=>[r.circle,r.item,timeLabel(r.deadline)].join(' · '))
       ]},
       {heading:t('Meetups and handoffs'),rows:dayMeetings(day).map(m=>[timeLabel(m.time),meetingName(m),m.note].filter(Boolean).join(' · '))}
     ].filter(section=>section.rows.length || section.cards?.length);
-    return {title:'コミとも · '+app.event,subtitle:app.dateLabel(day)+' · '+t('Offline day sheet'),
+    return {title:'コミとも · '+app.event,subtitle:app.dateLabel(day)+' · '+t('Offline day sheet')+' · '+t('Static copy. Follow on-site signs and staff instructions.'),
       sections:sections.length?sections:[{heading:t('Event route'),rows:[t('No stops left to shop.')]}]};
   }
   function sheetMarkup(plan) {
@@ -307,7 +319,7 @@ export function createOutings(app,markup) {
   async function action(action,target,day) {
     const board=app.board(day);
     if (action==='outing-export') {
-      const plan=await sheet(day,app.route(day,board,app.me()));
+      const plan=await sheet(day,board);
       modal(t('Offline day sheet'),'<p class="form-note">'+t('This export includes personal plans. Save it on your device and review it before sharing.')+'</p>'+
         '<div class="actions">'+button(t('Save tall PNG'),'outing-png')+button(t('Print / save PDF'),'outing-print')+'</div>'+
         '<div class="outing-sheet">'+sheetMarkup(plan)+'</div>',{outing:{plan,day}});

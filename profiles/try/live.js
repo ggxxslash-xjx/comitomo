@@ -61,7 +61,7 @@ function toggleTrialAuto(){
  render()
  if(enable)scheduleArtwork()
 }
-const liveRoutes={items:'items','personal/artwork':'artwork','personal/placement':'placement','public-catalog/discover':'discover','public-catalog/find-cover':'cover','watch':'watch','import':'import'}
+const liveRoutes={'personal/passages':'passages',items:'items','personal/artwork':'artwork','personal/placement':'placement','public-catalog/discover':'discover','public-catalog/find-cover':'cover','watch':'watch','import':'import'}
 async function liveRequest(path,data){
  const action=liveRoutes[path]
  if(!Object.hasOwn(liveRoutes,path)||!liveEdition())throw Error(tr('Trial import help'))

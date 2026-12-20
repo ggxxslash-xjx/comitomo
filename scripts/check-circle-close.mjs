@@ -48,6 +48,41 @@ for (const engine of [webkit,chromium]) {
     await field(p,'cover').setInputFiles([]);await close(p);await closed();
     await edit();await field(p,'memo').fill('Saved draft');await submit(p,'circle');await closed();
     await edit();assert.equal(await field(p,'memo').inputValue(),'Saved draft');await close(p);await closed();
+    await edit();await act(dlg(p),'product','new').click();
+    await field(p,'name').fill('Sample item');
+    await act(dlg(p),'circle-open').click();await choose('edit');
+    assert.equal(await field(p,'name').inputValue(),'Sample item');
+    await p.keyboard.press('Escape');await choose('save');
+    await form(p,'circle').waitFor();
+    assert.match(await dlg(p).innerText(),/Sample item/);
+    await field(p,'artist').fill('Pending');
+    await act(dlg(p),'plan-edit').click();await choose('edit');
+    assert.equal(await field(p,'artist').inputValue(),'Pending');
+    await field(p,'artist').fill('');
+    await act(dlg(p),'product','new').click();
+    await field(p,'name').fill('Unsaved item');
+    await act(dlg(p),'circle-open').click();await choose('discard');
+    await form(p,'circle').waitFor();assert.doesNotMatch(await dlg(p).innerText(),/Unsaved item/);
+    await act(dlg(p),'circle-media').click();
+    for (const name of ['menu','cover']) {
+      const file=form(p,'circle-media').locator('[name="'+name+'"]');
+      await file.setInputFiles({name:'test.png',mimeType:'image/png',buffer:Buffer.from([1])});
+      await p.mouse.click(2,2);await choose('edit');
+      assert.equal(await file.evaluate(n=>n.files.length),1);
+      await file.setInputFiles([]);
+    }
+    await close(p);await closed();
+    await edit();await act(dlg(p),'x-import').click();
+    await field(p,'description').fill('Paper 500円\nBook 600円');
+    await close(p);await prompt.waitFor();
+    assert.equal(await prompt.locator('[value=save]').count(),0);
+    await choose('edit');await submit(p,'x-import');
+    await field(p,'item0').uncheck();await close(p);await choose('edit');
+    assert.equal(await field(p,'item0').isChecked(),false);
+    await close(p);await choose('save');await form(p,'circle').waitFor();
+    assert.match(await dlg(p).innerText(),/Book/);
+    assert.doesNotMatch(await dlg(p).innerText(),/Paper/);
+    await close(p);await closed();
     assert.deepEqual(errors,[]);assert.deepEqual(server.errors,[]);
     console.log(engine.name()+': close, backdrop, Esc, restore, save, discard, validation and file selection passed');
   } finally { await browser.close();await server.close(); }

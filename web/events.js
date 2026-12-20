@@ -21,3 +21,11 @@ export const previousEdition = event => {
   return editionExists(previous)?previous:null;
 };
 export const editionTickets=event=>event==='C109'?'https://www.comiket.co.jp/info-a/C109/C109EntryTicket2.html':editionInfo(event);
+
+// Selected dates use one-based event days. Never query an unrelated event/day.
+export function passageDay(at=Date.now()) {
+  const jst=new Date(at+9*3600000);
+  if (jst.getUTCFullYear()!==2026 || jst.getUTCMonth()!==11 ||
+      jst.getUTCHours()<7 || jst.getUTCHours()>=18) return 0;
+  return editions.C109.dates.indexOf(jst.getUTCDate())+1;
+}

@@ -133,6 +133,27 @@ try {
         if (hall==='all') assert.equal(await page.locator('.venue-overview').count(),1);
         else assert.equal(await page.locator('.venue-viewport').getAttribute('data-hall'),hall);
       }
+      await picker.selectOption('东1');
+      const detours=page.locator('.aisle-controls');
+      await detours.locator('summary').click();
+      await detours.locator('select').selectOption('closed');
+      const floor=page.locator('.venue-floor');
+      await floor.scrollIntoViewIfNeeded();
+      const pt=await floor.evaluate(el=>{
+        const {x,y}=new DOMPoint(855,311).matrixTransform(el.getScreenCTM());
+        return {x,y};
+      });
+      await page.mouse.click(pt.x,pt.y);
+      assert.equal(await page.locator('.aisle-mark').count(),1);
+      await picker.selectOption('东2');
+      assert.equal(await page.locator('.aisle-mark').count(),0);
+      await picker.selectOption('东1');
+      assert.equal(await page.locator('.aisle-mark').count(),1);
+      if (!await detours.evaluate(el=>el.open)) await detours.locator('summary').click();
+      await detours.locator('[data-action=aisle-undo]').click();
+      assert.equal(await page.locator('.aisle-mark').count(),0);
+      await detours.locator('summary').click();
+      await picker.selectOption('all');
       assert.equal(await page.locator('#buyer option').count(),4);
       await page.locator('#buyer').selectOption('sora');
       assert.equal(await page.locator('.route-checklist [data-action=outing-circle]').count(),0);
@@ -181,6 +202,7 @@ try {
         assert.notEqual(hall,'all');
         assert.equal(await page.locator('.venue-viewport').getAttribute('data-hall'),hall);
         assert.ok((await back.innerText()).includes(number));
+        assert.ok(await back.evaluate(el=>el.getBoundingClientRect().top>=60 && el.getBoundingClientRect().bottom<=document.querySelector('.venue-caption').getBoundingClientRect().top));
         await back.click();
         assert.equal(await back.count(),0);
         assert.equal(await page.evaluate(()=>document.activeElement.id),id);
@@ -228,12 +250,27 @@ try {
       assert.equal(await sample.locator('[data-plan-change=qty]').first().inputValue(), '3');
       await nav('route');
       await page.locator('.venue-marker').first().waitFor();
+      await page.evaluate(()=>{
+        const ctx=CanvasRenderingContext2D.prototype, original=ctx.fillText;
+        window.mapNumbers=[];
+        ctx.fillText=function(label,...args){
+          if(this.canvas.width===1080 && /^\d+$/.test(label)) window.mapNumbers.push(Number(label));
+          return original.call(this,label,...args);
+        };
+        window.restoreMapText=()=>{ctx.fillText=original;};
+      });
       await action('outing-export').first().click();
       const floors=modal.locator('.outing-floor');
       await floors.first().waitFor();
       assert.ok(await floors.count()>1);
-      const stops=await page.locator('.route-checklist .stop[id]').count();
-      assert.equal(await modal.locator('.sheet-index').count(),stops);
+      // Offline routes use confirmed claims only, so compare the actual map
+      // markers to their sheet cards, independently of online suggestions.
+      const stops=(await modal.locator('.sheet-index').allTextContents()).map(Number).sort((a,b)=>a-b);
+      assert.deepEqual(stops,Array.from({length:stops.length},(_,i)=>i+1));
+      const mapped=await page.evaluate(()=>{window.restoreMapText();return window.mapNumbers.sort((a,b)=>a-b);});
+      const markers=await modal.locator('section:has(.outing-floor) .sheet-index').allTextContents();
+      assert.ok(mapped.length>1);
+      assert.deepEqual(mapped,markers.map(Number).sort((a,b)=>a-b));
       assert.match(await modal.locator('section').filter({has:page.getByRole('heading',{name:'Unmapped stops'})}).innerText(),/Blue Lantern QA/);
       const shopping=modal.locator('section').filter({has:page.getByRole('heading',{name:'My remaining purchases'})});
       for (const selector of ['.sheet-cover','.sheet-thumb']) {
@@ -245,10 +282,14 @@ try {
       await floors.evaluateAll(images=>Promise.all(images.map(img=>img.decode())));
       assert.ok(await floors.evaluateAll(images=>images.every(img=>img.complete && img.naturalWidth===1080)));
       assert.match(await modal.locator('section:has(.outing-floor)').first().innerText(),/× [1-9]/);
-      await page.evaluate(()=>{window.print=()=>{window.printedMaps=document.querySelectorAll('#printed-day-plan .outing-floor').length;};});
+      await page.evaluate(()=>{window.print=()=>{
+        window.printedMaps=document.querySelectorAll('#printed-day-plan .outing-floor').length;
+        window.printedSheet=document.querySelector('#printed-day-plan').textContent;
+      };});
       await modal.locator('[data-action=outing-print]').click();
       await page.waitForFunction(()=>window.printedMaps>0);
       assert.equal(await page.evaluate(()=>window.printedMaps),await floors.count());
+      assert.equal(await page.evaluate(()=>window.printedSheet),await modal.locator('.outing-sheet').textContent());
       const sheetDownload=page.waitForEvent('download');
       await modal.locator('[data-action=outing-png]').click();
       const sheetFile=await readFile(await (await sheetDownload).path());
@@ -410,6 +451,14 @@ try {
       await modal.locator('[name=account]').fill('https://x.com/fixture_x_demo/status/12345678901');
       await submit('x-discover');
       assert.match(await modal.innerText(),/will remove the C108 and C109 demo data/);
+      await modal.locator('[name=name]').fill('Draft studio');
+      await modal.locator('[data-action=x-discover]').click();
+      await page.locator('#circle-confirm [value=edit]').click();
+      await page.locator('#circle-confirm').waitFor({state:'detached'});
+      assert.equal(await modal.locator('[name=name]').inputValue(),'Draft studio');
+      await modal.locator('[data-action=x-discover]').click();
+      await page.locator('#circle-confirm [value=discard]').click();
+      await modal.locator('[name=account]').waitFor();
       await modal.locator('[data-action=close]').click();
       assert.equal(await action('demo-clear').count(),1);
       await xImport.click();
