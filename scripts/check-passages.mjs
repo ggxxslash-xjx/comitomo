@@ -32,6 +32,49 @@ for (const engine of [webkit,chromium]) {
     const picker=key=>page.locator('[data-path-select="'+key+'"]');
     await button('toggle').click();
     assert.equal(await picker('start').inputValue(),'东1');
+    const show=level=>page.locator('.stack-tabs [data-level="'+level+'"]').click();
+    const plane=()=>page.locator('[data-storey]').evaluateAll(nodes=>nodes.map(n=>Number(n.dataset.storey)));
+    const tap=id=>page.locator('[data-landmark="'+id+'"] ellipse').last().click();
+    const segments=()=>page.locator('[data-guide-segment]').count();
+    await picker('end').selectOption('atrium');
+    assert.deepEqual(await plane(),[1,2,4]);
+    assert.equal(await segments(),5);
+    assert.equal(await page.locator('.guide-steps').isVisible(),false);
+    await page.locator('.guide-list summary').click();
+    assert.equal(await page.locator('.guide-steps li').count(),6);
+    await page.locator('.guide-list summary').click();
+    for(const f of [1,2,4]) {
+      await show(f);
+      assert.deepEqual(await plane(),[f]);
+      assert.equal(await picker('start').inputValue(),'东1');
+      assert.equal(await picker('end').inputValue(),'atrium');
+    }
+    await tap('upperWest');
+    await button('target').click();
+    assert.equal(await picker('end').inputValue(),'upperWest');
+    await show(1);
+    await button('arrive').click();
+    assert.equal(await picker('start').inputValue(),'gallery');
+    assert.deepEqual(await plane(),[1]);
+    await button('arrive').click();
+    assert.deepEqual(await plane(),[2]);
+    await button('arrive').click();
+    await button('arrive').click();
+    await button('arrive').click();
+    assert.deepEqual(await plane(),[4]);
+    assert.equal(await picker('start').inputValue(),'upperWest');
+    await show(0);
+    await tap('东1');
+    await button('origin').click();
+    assert.equal(await picker('start').inputValue(),'东1');
+    await tap('exit');
+    assert.equal(await button('origin').count(),0);
+    await button('target').click();
+    assert.equal(await picker('end').inputValue(),'exit');
+    await button('zoom').click();
+    assert(await page.locator('.stack-scroll').evaluate(el=>el.scrollWidth>el.clientWidth));
+    await button('zoom').click();
+    await button('recent').click();
     await picker('end').selectOption('南2');
     await button('track').click();
     await page.evaluate(()=>window.sendPosition({coords:{latitude:35.63138,longitude:139.79762,accuracy:25}}));
@@ -48,6 +91,8 @@ for (const engine of [webkit,chromium]) {
     const bridge=page.locator('button[data-node=bridge]');
     await bridge.click();
     assert.equal(await page.locator('.guide-steps').count(),0);
+    assert.equal(await segments(),0);
+    assert.equal(await page.locator('[data-landmark=bridge]').textContent().then(x=>x.includes('×')),true);
     await bridge.click();
     assert.equal(await page.locator('.guide-steps').count(),1);
     assert.equal(calls.length,0);
@@ -55,6 +100,8 @@ for (const engine of [webkit,chromium]) {
     await page.locator('.guide-alerts a').waitFor();
     assert.deepEqual(calls,[{event:'C109',day:1}]);
     assert.equal(await page.locator('.guide-steps').count(),0);
+    assert.equal(await segments(),0);
+    assert.equal(await page.locator('[data-landmark=bridge]').textContent().then(x=>x.includes('×')),true);
     await page.context().setOffline(true);
     await page.locator('.guide-status').filter({hasText:'Offline'}).waitFor();
     assert.equal(await button('refresh').isDisabled(),true);
@@ -63,6 +110,9 @@ for (const engine of [webkit,chromium]) {
     assert.equal(await page.locator('.guide-steps li').count(),5);
     for (const width of [320,390,768]) {
       await page.setViewportSize({width,height:844});
+      await button('zoom').click();
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      await button('zoom').click();
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     }
     assert.deepEqual(errors,[]);
