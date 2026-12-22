@@ -45,7 +45,7 @@ function demoNotice(){
  const add=button(tr('Import from X'),'try-post',{class:'primary'+(guide?' trial-start':''),icon:'x'})
  return '<section class="try-panel"><div>'+'<strong>'+esc(tr('Trial title'))+'</strong> '+pill(tr('Unofficial trial'),'blue')+
  (sample?'<p>'+esc(tr('Sample group preview'))+'</p>':'')+'</div>'+browserNotice()+
- '<div class="trial-entry">'+help+'<div class="actions">'+(EVENT==='C109'?(guide?add.replace('<button ','<button aria-describedby="first-import" '):add)+button(tr('Scan a menu'),'try-local',{icon:'plus'}):add)+side+'</div></div></section>'
+ '<div class="trial-entry">'+help+'<div class="actions">'+(EVENT==='C109'?(guide?add.replace('<button ','<button aria-describedby="first-import" '):add)+button(tr('Import from menu'),'try-local',{icon:'plus'}):add)+side+'</div></div></section>'
 }
 const photos=example.files.map(({name})=>new URL('./fixture/'+name,import.meta.url).href)
 const demoId='demo-c109-example'
@@ -56,7 +56,8 @@ const exampleLabel=c=>c.id===demoId?exampleTag():''
 const editedHandle=(c,value)=>c?.id===demoId&&value===exampleAccount?example.handle:circleAccount(value)
 const settingsLink=()=>''
 const importXButton=()=>button(tr('Import from X'),'x-discover',{class:'primary',icon:'x'})
-const scanButton=()=>(EVENT==='C109'?button(tr('Scan a menu'),'try-local',{icon:'plus'}):'')+
+const menuImportButton=()=>EVENT==='C109'?button(tr('Import from menu'),'try-local',{icon:'upload'}):''
+const scanButton=()=>
  (local.circles.some(trialService.real)?button(tr(batchTitle),'batch-open',{icon:'search'})+
  (editionEnded(EVENT)?'':button(tr('Manage X sync'),'monitor',{icon:'x'})):'')
 function sampleMenuReview(){
@@ -145,13 +146,6 @@ async function parsePasted(text,context){
  if(parsed.day && parsed.booth && parsed.hall)parsed.name=announcedCircleName(text,{...parsed,hall:hallName(parsed.hall)})
  tryReview(parsed)
 }
-function trialConflict(draft){
- if(!draft.day||!draft.hall||!draft.booth)return ''
- const hit=locateBooth(draft,EVENT)||locateBooth({...draft,hall:''},EVENT)
- if(hit&&!(hit.hall===draft.hall||hit.hall.startsWith(draft.hall)))return tr('Map conflict',{hall:zoneLabel(hit.hall)})
- return ''
-}
-
 function scanPanel(){
  const label=key=>esc(tr(key))
  return '<details class="try-ocr cloud"><summary>'+label('Cloud scan')+'</summary>'+
@@ -237,8 +231,7 @@ function bindScan(node,ctx){
    blocked=data.remaining===0||['full','limit'].includes(data.error)
    if(data.error||data.remaining===0)status.textContent=tr(data.error==='limit'||data.remaining===0?'Personal paused':blocked?'Cloud paused':({wait:'Cloud wait',none:'Cloud none',invalid:'Invalid menu image'})[data.error]||'Cloud down')
  }
- f.cloudFile.onchange=()=>{sync()}
- f.matchArtist.onchange=()=>{sync()}
+ f.cloudFile.onchange=sync
  panel.ontoggle=async()=>{
    if(!panel.open||running||checking)return
    checking=true;sync()
@@ -309,27 +302,11 @@ function bindScan(node,ctx){
    finally{
      src?.close();running=false;busy(node,false)
      if(f.exampleSheet)f.exampleSheet.disabled=false
-     f.sheet.disabled=f.cloudFile.disabled=f.matchArtist.disabled=sync()
+     f.sheet.disabled=f.cloudFile.disabled=f.matchArtist.disabled=false;sync()
    }
  }
 }
-function keepScans(ctx,circle,items,files){
- if(!ctx.sheets?.length||circle.shared)return
- for(const {sheet,accepted} of ctx.sheets){
-   const type=['menu',...Array.from({length:7},(_,i)=>'menu_local'+(i+2))].find(t=>!localArtwork(t,circle.id)&&!files.has(t+':'+circle.id))
-   if(type&&!circle.menuArt?.url){files.set(type+':'+circle.id,sheet);circle.localMenuCount=type==='menu'?1:Number(type.slice(10))}
-   for(const it of accepted){
-     const same=p=>p.name===it.name&&p.price===it.price
-     const matches=circle.products.filter(p=>!p.privateHistory&&!p.shared&&same(p))
-     if(matches.length!==1||items.filter(same).length!==1)continue
-     const id=matches[0].id
-     if(!localArtwork('product',id)&&!files.has('product:'+id))files.set('product:'+id,it.crop)
-   }
- }
-}
-
 function tryReview(result={}){
- const box=result.booth||''
  const intro=exampleEnabled()&&!result.items?'<section class="example-file">'+exampleTag()+
    '<div class="example-source"><img alt="" src="'+esc(photos[0])+'"><div><b>'+esc(tr('Fictional booth'))+'</b>'+
    '<button type="button" class="btn primary" data-example-load>'+esc(tr('Load menu example'))+'</button>'+
@@ -337,12 +314,7 @@ function tryReview(result={}){
    '<label>'+esc(tr('Example menu'))+'<input name="exampleSheet" type="file" accept="image/png"></label><small role="status"></small></section>':''
  const rows=(result.items||[]).map(it=>it.name+' '+it.price+'円').join('\n')
  modal(tr('Review circle and menu'),form('try-save',intro+
- '<p class="form-note">'+esc(tr('Check fields'))+'</p>'+
- input(tr('Circle name'),'name',result.name||'','required maxlength="160"')+
- '<div class="fields">'+input(tr('Lead creator (pen name)'),'artist',result.artist||'','maxlength="160"')+
- '<div class="circle-account"><div><label for="trial-x">'+esc(tr("Circle's X account"))+'</label><a hidden target="_blank" rel="noopener noreferrer">'+esc(tr('Open X'))+'</a></div>'+
- '<input id="trial-x" name="x" placeholder="@handle" value="'+esc(result.handle?'@'+result.handle:'')+'" maxlength="110" autocapitalize="none" spellcheck="false"></div></div>'+
- '<div class="fields triple">'+select(tr('Date'),'day',option(0,tr('Unconfirmed'),result.day||0)+DAYS.map((d,i)=>option(i+1,d,result.day)).join(''))+select(tr('Hall'),'hall',hallOptions(hallName(result.hall)))+input(tr('Booth'),'booth',box,'maxlength="16" placeholder="ア-14a"')+'</div>'+
+ menuIdentityFields(result)+
  '<p data-venue role="status" hidden></p><section class="try-ocr"><label>'+esc(tr('Local scan'))+'<input type="file" name="sheet" accept="image/png,image/jpeg,image/webp"></label>'+
  '<p class="form-note">'+esc(tr('Image processing'))+'</p>'+
  '<p role="status" class="try-progress" hidden></p><details hidden class="try-raw"><summary>'+esc(tr('Scanned text'))+'</summary><pre></pre></details></section>'+
@@ -447,26 +419,4 @@ async function readSheet(inputFile){
      (failed?tr('Invalid menu image'):'')
  }catch{status.textContent=tr('Reader failed')}
  finally{clearTimeout(timer);worker?.terminate();inputFile.disabled=false;busy(node,false);inputFile.value=''}
-}
-async function saveTrial(field,context){
- const result=context.result
- const x=circleAccount(field('x'))
- if(field('x')&&!x)throw Error(tr('Enter a valid X handle or profile URL.'))
- const draft={name:cleanName(field('name')),artist:cleanName(field('artist')),x,day:integer(field('day'),0,3),hall:hallName(field('hall')),booth:boothName(field('booth'))}
- if(!draft.name)throw Error(tr('Enter circle'))
- if(field('booth')&&!draft.booth)throw Error(tr('Booth example'))
- const clash=trialConflict(draft)
- if(clash)throw Error(clash)
- const items=localItems(field('items'))
- if(items.length>60)throw Error(tr('Menu item limit'))
- let imported
- const files=new Map()
- await savePlannerChanges(viewer,{files,clearSamples:true,editActive:doc=>{
- imported=mergeDiscoveredCircle(doc.local,draft,{account:draft.x,result:{circle:draft,items,source:result.url||''}}).circle
- keepScans(context,imported,items,files)
- doc.day=imported.day||ui.day;doc.allCircles=!imported.day
- }})
- if(imported.day)ui.day=imported.day
- Object.assign(ui,{mode:'prep',tab:'circles',allCircles:!imported.day,q:'',visibility:'all',stock:'all',priority:'all'})
- dialog.close();render();flash(tr('Trial saved',{name:imported.name}))
 }

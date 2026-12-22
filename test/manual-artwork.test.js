@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {api,editionArtwork} from '../worker/api.js';
+import {api,editionArtwork,findCircleCover} from '../worker/api.js';
 
 const event='C109',account='qa_rain',stamp=Date.UTC(2026,11,20);
 const query={event,account,menu:true,incremental:true,manual:true,refresh:true};
@@ -14,7 +14,7 @@ function fixture(t,data) {
       const result=typeof data==='function'?data(url):data;
       return Response.json(result);
     }};
-  return {calls,run:extra=>editionArtwork(null,env,{...query,...extra})};
+  return {calls,env,run:extra=>editionArtwork(null,env,{...query,...extra})};
 }
 
 test('empty incremental artwork searches skip profiles, pins, photos and analysis',async t=>{
@@ -66,4 +66,49 @@ test('pre-v127 browser polling is rejected before X access',async()=>{
     providerTransport:()=>{calls++;throw Error();}},path);
   assert.equal(response.status,410);
   assert.equal(calls,0);
+});
+
+const notice={id:'92501',author_id:user.id,created_at:'2026-11-10T09:00:00Z',
+  text:'◎貴方のサークル「雨の庭。」は、火曜日 東地区 東１ホール ア09ab に配置されました。\n\n当選感謝！',
+  attachments:{media_keys:['a','b']}};
+const cuts=['b','a'].map(media_key=>({media_key,type:'photo',url:'https://pbs.twimg.com/media/'+media_key+'.png'}));
+
+test('untagged double-booth announcement keeps both cuts in post order with one media lookup',async t=>{
+  const {calls,run}=fixture(t,url=>url.pathname.endsWith('/all')?{data:[notice],includes:{users:[user]}}:
+    {data:notice,includes:{users:[user],media:cuts}});
+  const result=await run({cover:true});
+  assert.deepEqual(calls.map(c=>c.pathname),['/2/tweets/search/all','/2/tweets/92501']);
+  assert.equal(result.placementImage,true);
+  assert.deepEqual(result.coverPlacement,{day:1,hall:'东1',booth:'ア-09ab'});
+  assert.equal(result.cover.url,cuts[1].url);
+  assert.deepEqual(result.coverChoices.map(c=>c.url),[cuts[1].url,cuts[0].url]);
+  assert.equal(result.menuArt,undefined);
+});
+
+test('do not expand unrelated, withdrawn, consignment or out-of-season allocation photos',async t=>{
+  const data=['COMITIA','前回','C108','ゲスト参加','委託','今回は欠席','新刊表紙'].map(text=>({...notice,text:notice.text+text}));
+  data.push({...notice,created_at:'2025-11-09T02:00:00Z'},{...notice,author_id:'other'});
+  const {calls,run}=fixture(t,{data,includes:{users:[user]}});
+  assert.equal((await run({cover:true})).cover,undefined);
+  assert.equal(calls.length,1);
+});
+
+test('explicit cut wins over allocation images without reading both posts',async t=>{
+  const cut={...notice,id:'92502',text:'C109 サクカ'};
+  const {calls,run}=fixture(t,url=>url.pathname.endsWith('/all')?{data:[notice,cut],includes:{users:[user]}}:
+    {data:cut,includes:{users:[user],media:cuts}});
+  const result=await run({cover:true});
+  assert.equal(result.coverSource,'https://x.com/i/web/status/92502');
+  assert.equal(calls.length,2);
+});
+
+test('manual cover URL keeps the two photos and requires the same author and post ID',async t=>{
+  const {calls,env}=fixture(t,{data:notice,includes:{users:[user],media:cuts}});
+  const request={event,account,source:'https://x.com/i/web/status/'+notice.id};
+  const result=await findCircleCover(null,env,request);
+  assert.equal(result.source,request.source);
+  assert.deepEqual(result.coverChoices.map(c=>c.url),[cuts[1].url,cuts[0].url]);
+  assert.equal(calls.length,1);
+  await assert.rejects(findCircleCover(null,env,{...request,account:'qa_other'}));
+  await assert.rejects(findCircleCover(null,env,{...request,source:request.source+'1'}));
 });

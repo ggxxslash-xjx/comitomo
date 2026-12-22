@@ -52,7 +52,7 @@ try {
       const sample = rows.filter({hasText:'灯台ラムネ制作室'});
 
       await page.goto(site+'?lang=en#invite='+'a'.repeat(64));
-      assert.match(await page.locator('.demo-notice').innerText(), /X_BEARER_TOKEN.*OPENAI_API_KEY.*self-hosted server/s);
+      assert.match(await page.locator('.demo-notice').innerText(), /X search.*menu scans.*self-hosted server/s);
       assert.equal(await action('x-discover').isEnabled(), true);
       assert.equal(await action('batch-open').isDisabled(), true);
       assert.equal(await modal.count(), 0);

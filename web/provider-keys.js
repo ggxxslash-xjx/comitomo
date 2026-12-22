@@ -1,7 +1,7 @@
 // The unlocked keys live in this page's memory. The backup format never reads this entry.
 export const vaultName = 'comitomo-provider-vault-v1';
 export const providerPaths = new Set([
-  'personal/artwork','personal/passages','personal/placement','team/placement','public-catalog/discover',
+  'personal/menu-image','personal/artwork','personal/passages','personal/placement','team/placement','public-catalog/discover',
   'public-catalog/find-cover','public-catalog/cover','import-x','watch',
 ]);
 const xOnly = new Set(['personal/passages','personal/placement','team/placement','public-catalog/find-cover','public-catalog/cover']);
@@ -19,7 +19,7 @@ export function forgetKeys() { lockKeys(); localStorage.removeItem(vaultName); }
 export function keyHeaders(path, data) {
   if (!providerPaths.has(path)) return {};
   const headers = {};
-  if (unlocked.x && (path !== 'import-x' || data?.source || data?.account)) headers['X-Comitomo-X-Key'] = unlocked.x;
+  if (unlocked.x && path !== 'personal/menu-image' && (path !== 'import-x' || data?.source || data?.account)) headers['X-Comitomo-X-Key'] = unlocked.x;
   if (unlocked.ai && acceptsAI(path) && (path !== 'personal/artwork' || data?.menu)) headers['X-Comitomo-AI-Key'] = unlocked.ai;
   return headers;
 }

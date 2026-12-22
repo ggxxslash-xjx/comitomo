@@ -54,7 +54,10 @@ export function rememberLanguage(value) {
 }
 
 export function t(text, values) {
-  const message = translations[messageKey(text)]?.[languageIndex] ?? text;
+  let message = translations[messageKey(text)]?.[languageIndex] ?? text;
+  if (typeof message==='string' && /openai|gpt/i.test(message)) {
+    message=message.replace(/openai|gpt/gi,translations['Scan API'][languageIndex]);
+  }
   if (!values || typeof values !== 'object') return message;
   return message.replace(/\{(\w+)\}/g, (placeholder, name) =>
     Object.hasOwn(values, name) ? String(values[name]) : placeholder);

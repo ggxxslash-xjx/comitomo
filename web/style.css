@@ -85,6 +85,11 @@ svg.icon{width:19px;height:19px;flex:none}
 .day-btn:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .day-context{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;margin:8px 0 12px}
 .day-context p{color:var(--band-ink);font-size:.85rem;font-weight:600}
+.circle-imports{display:flex;align-items:stretch;gap:7px;max-width:100%;min-width:0}
+.circle-imports .btn{white-space:normal;line-height:1.3;min-width:0;overflow-wrap:anywhere}
+@media(max-width:500px){
+  .circle-imports .btn,.trial-entry .actions .btn:is([data-action=try-local],[data-action=try-post]){white-space:normal;min-width:0;gap:5px;padding:5px 9px}
+}
 .edition-circle-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:10px 14px}
 .edition-circle-tools .edition-count{font-weight:650;color:var(--blue)}
 .circles-card{scroll-margin-block-start:80px}

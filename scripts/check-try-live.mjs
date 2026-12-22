@@ -24,12 +24,20 @@ for(const engine of [chromium,webkit]){
  const p=await browser.newPage({viewport:{width:390,height:844},locale:'ja-JP',serviceWorkers:'block'})
  p.setDefaultTimeout(6000)
  await p.addInitScript(()=>localStorage.setItem('comitomo-try:auto:C109','yes'))
- let errors=[],calls=[],imgs=0
+ let errors=[],calls=[],imgs=0,uploads=0
  p.on('pageerror',e=>{errors.push(e.message);console.log('pageerror',e.message)})
  await p.route('**/*',async r=>{
    const req=r.request(),u=new URL(req.url())
    if(u.origin===new URL(origin).origin)return r.continue()
    if(u.hostname==='pbs.twimg.com'){imgs++;return r.fulfill({body:png,contentType:'image/png',headers:{'access-control-allow-origin':'*'}})}
+   if(u.pathname==='/trial/menu'){
+     const headers={'access-control-allow-origin':'*','access-control-allow-headers':'authorization, content-type, x-comitomo, x-operation','access-control-allow-methods':'POST, GET, OPTIONS'}
+     if(req.method()==='OPTIONS')return r.fulfill({status:204,headers})
+     if(req.method()==='GET')return r.fulfill({headers,json:{remaining:10}})
+     uploads++
+     assert.equal(req.headers()['x-comitomo'],'menu-v1')
+     return r.fulfill({headers,json:{remaining:9,result:{items:[{name:'架空本',price:300,box:[]}]}}})
+   }
    if(u.pathname==='/trial/live'){
      const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST, GET, OPTIONS'}
      if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:{...headers,'access-control-allow-headers':'authorization, content-type, x-comitomo, x-operation'}})
@@ -48,6 +56,25 @@ for(const engine of [chromium,webkit]){
  const go=async()=>p.goto(origin+'?event=C109&lang=zh',{waitUntil:'domcontentloaded'})
  const act=k=>p.locator('[data-action="'+k+'"]:visible').first()
  const submit=()=>p.locator('dialog form [type=submit]').first().click()
+ await go();await p.waitForTimeout(600)
+ const entries=p.locator('.edition-circle-tools .circle-imports')
+ const xButton=await entries.locator('[data-action=x-discover]').boundingBox()
+ const menuButton=await entries.locator('[data-action=try-local]').boundingBox()
+ assert.ok(Math.abs(xButton.y-menuButton.y)<1 && menuButton.x+menuButton.width<=390)
+ await entries.locator('[data-action=try-local]').click()
+ await p.locator('form[data-form=try-save] [name=sheet]').waitFor()
+ const panel=p.locator('form[data-form=try-save] details.cloud')
+ await panel.locator('summary').click()
+ assert.equal(await panel.locator('[type=checkbox]').count(),1)
+ assert.equal(await panel.locator('[name=matchArtist]').isChecked(),false)
+ await panel.locator('[name=cloudFile]').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png})
+ await panel.locator('[data-scan]:enabled').waitFor()
+ assert.equal(uploads,0)
+ await panel.locator('[data-scan]').click()
+ await panel.locator('.crop-list div').waitFor()
+ assert.equal(uploads,1)
+ assert.equal(await p.locator('[data-form=try-save] [name=items]').inputValue(),'架空本 300円')
+ assert.equal(calls.length,0)
  await go();await p.waitForTimeout(600)
  await act('try-post').click()
  await p.locator('dialog [name=post]').fill('@demo_illustrator')

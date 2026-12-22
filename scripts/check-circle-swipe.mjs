@@ -9,13 +9,14 @@ for (const engine of [webkit,chromium]) {
   try {
     const page=await browser.newPage({...devices['iPhone 13'],serviceWorkers:'block'});
     page.setDefaultTimeout(7000);
-    const errors=[],queries=[];
+    const errors=[],queries=[],coverRequests=[];
     page.on('pageerror',e=>errors.push(e.message));
     await page.addInitScript(()=>{
       Object.defineProperty(navigator,'standalone',{value:true});
       const circles=Array.from({length:8},(_,i)=>({id:'c'+i,name:i?'Fixture '+i:'@mock_swipe',x:i?'fixture_'+i:'mock_swipe',
         day:2,hall:'',booth:'',memo:'local only',mediaNextAt:Date.now()+86400000,
         products:i?[]:[{id:'old',name:'既刊',kind:'single',qty:2,memo:'private',bought:0},{id:'changed',name:'見本集',price:700,kind:'single',qty:1,bought:0}]}));
+      circles[0].artworkSync={event:'C109',account:'mock_swipe',cover:true,menu:true,profile:true,swipe:true,through:Date.now()-600000};
       const local={name:'QA',circles,activeDays:[1,2,3],notices:[],checks:{},claims:{},tickets:{},starts:{},completed:[],currentSpot:{},visited:{},shortfalls:[]};
       localStorage.setItem('comike-together-v1',JSON.stringify({local,token:''}));
     });
@@ -23,11 +24,18 @@ for (const engine of [webkit,chromium]) {
     await page.route('**/api/**',r=>{
       const path=new URL(r.request().url()).pathname;
       if (path==='/api/capabilities') return r.fulfill({json:{viewer:{id:'local',local:true,paid:true},x:true,ai:true}});
+      if (path==='/api/public-catalog/find-cover') {
+        const data=r.request().postDataJSON();
+        coverRequests.push(data);
+        const choices=['first','next'].map(key=>({url:'https://pbs.twimg.com/media/'+key+'.png'}));
+        return r.fulfill({json:{cover:choices[0],coverChoices:choices,source:data.source,placementImage:true}});
+      }
       if (path!=='/api/personal/artwork') {errors.push(path);return r.abort();}
       const query=r.request().postDataJSON();
       queries.push(query);
       const source='https://x.com/i/web/status/1234567890',url='https://pbs.twimg.com/media/sample.png';
       return r.fulfill({json:{account:query.account,artist:'青いペン',circleName:'架空文庫',placement:{day:2,hall:'东1',booth:'ア-01a'},
+        placementImage:true,coverPlacement:{day:2,hall:'东1',booth:'ア-01a'},coverChoices:[{url},{url:'https://pbs.twimg.com/media/second.png'}],
         placementSource:source,menuArt:{url},source,menuDay:2,cover:{url},coverSource:source,
         items:[{name:'既刊',kind:'single',price:500},{name:'新刊',kind:'single',price:700},{name:'見本集',kind:'single',price:900}]}});
     });
@@ -96,6 +104,31 @@ for (const engine of [webkit,chromium]) {
     await mouse.move(a,thirdBox.y+25);await mouse.down();await mouse.move(a-20,thirdBox.y+120,{steps:10});await mouse.up();
     assert.equal(queries.length,2);
     assert.equal(await dialog.count(),0);
+    await row.locator('.circle-open').tap();
+    await dialog.locator('[data-action=circle-media]').tap();
+    await dialog.locator('[data-action=choose-cover]').tap();
+    const confirm=dialog.locator('[data-form=x-cover-confirm]');
+    assert.equal(await confirm.locator('input[name=photo]').count(),2);
+    await confirm.locator('input[value="1"]').check();
+    await confirm.locator('button[type=submit]').tap();
+    await confirm.waitFor({state:'hidden'});
+    assert.equal((await saved())[0].personalCover.url,'https://pbs.twimg.com/media/second.png');
+    assert.equal(queries.length,2);
+    assert.equal(coverRequests.length,0);
+    await row.locator('.circle-open').tap();
+    await dialog.locator('[data-action=circle-media]').tap();
+    await dialog.locator('[data-action=x-discover]').tap();
+    await dialog.locator('[name=asset]').selectOption('cover');
+    await dialog.locator('[name=source]').fill('https://x.com/mock_swipe/status/92342340124?a=example&s=46');
+    await dialog.locator('[data-form=x-discover] [type=submit]').tap();
+    await confirm.waitFor();
+    assert.equal(coverRequests.length,1);
+    assert.equal(coverRequests[0].source,'https://x.com/i/web/status/92342340124');
+    assert.equal((await saved())[0].personalCover.url,'https://pbs.twimg.com/media/second.png');
+    await confirm.locator('input[value="1"]').check();
+    await confirm.locator('button[type=submit]').tap();
+    await confirm.waitFor({state:'hidden'});
+    assert.equal((await saved())[0].personalCover.url,'https://pbs.twimg.com/media/next.png');
     assert.deepEqual(errors,[]);
     console.log(engine.name()+': swipe, cancel, update, tap, preserve quantities and review name passed');
   } finally { await browser.close(); }

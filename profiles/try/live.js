@@ -33,7 +33,6 @@ const trialService={
  request:liveRequest,preview:livePreview,watch:localWatch,
  saved(c,result){
    if(!this.real(c))return
-   if(result.coverSource)c.personalCoverSource=postUrl(result.coverSource)
    c.artworkCheckedAt=Date.now()
    c.mediaNextAt=Date.now()+artworkInterval
    persist()
@@ -86,7 +85,7 @@ async function liveRequest(path,data){
      return r
    }
    const place=r.placementConflict?{}:r.placement||r.menuPlacement||{}
-   r.circle={name:r.circleName||'@'+data.account,artist:r.artist,cover:r.cover,...place}
+   r.circle={name:r.circleName||'@'+data.account,artist:r.artist,cover:canUseCover(place,r)?r.cover:undefined,...place}
    r.items||=[]
    if(!r.placement)delete r.placementSource
    if(!r.menuArt&&!r.cover&&!place.day&&!r.artist)throw Error(tr('Live missing'))

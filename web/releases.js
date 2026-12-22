@@ -1,5 +1,7 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:129, date:'2026-12-23', notes:[]},
+  {version:128, date:'2026-12-22', notes:['Import a circle and items from a menu image next to the X import button.','Find circle covers in booth announcements and choose among photos from the same post.']},
   {version:127, date:'2026-12-22', notes:['Cover and menu lookups are manual. Repeat checks look for new posts. Event-day stock monitoring remains available.']},
   {version:126, date:'2026-12-20', notes:['Preview daily tickets and starts in ZIP backups and keep a read-only copy of your group purchases.']},
   {version:125, date:'2026-12-20', notes:['Search stops and items without changing the route or stop numbers.']},
@@ -69,7 +71,7 @@ export const releases = [
   {version:60, date:'2026-12-05', notes:['The Home Screen app checks where the bottom edge can receive taps. Change the screen fit and view window dimensions in the changelog.']},
   {version:59, date:'2026-12-05', notes:['Adjusted Home Screen spacing around the status bar and bottom tabs. The four tabs now extend to the bottom of the app window.']},
   {version:58, date:'2026-12-05', notes:['After topping up, retry immediately. A successful live X read clears the old credit alert.']},
-  {version:57, date:'2026-12-05', notes:['After signing in with OpenAI from the Home Screen, close the sign-in window to return to your list.']},
+  {version:57, date:'2026-12-05', notes:['After signing in from the Home Screen, close the sign-in window to return to your list.']},
   {version:56, date:'2026-12-05', notes:['The Home Screen header background reaches the top edge, and controls adapt to the system’s side insets.']},
   {version:55, date:'2026-12-05', notes:['When opened from the Home Screen, only the page content scrolls. The bottom navigation stays at the bottom of the screen.']},
   {version:54, date:'2026-12-04', notes:['Select a cover in the circle list or details to enlarge it. Circle details show the entire cover at its original aspect ratio.']},

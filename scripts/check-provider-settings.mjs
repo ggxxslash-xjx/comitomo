@@ -20,7 +20,7 @@ for (const engine of [chromium,webkit]) {
     assert.match(await modal.innerText(), /Keys and tokens/);
     assert.match(await modal.innerText(), /Create new secret key/);
     assert.equal(await modal.getByRole('link',{name:/X Developer/}).getAttribute('href'),'https://console.x.com/');
-    assert.equal(await modal.getByRole('link',{name:/OpenAI/}).getAttribute('href'),'https://platform.openai.com/api-keys');
+    assert.equal(await modal.locator('a[href$="/api-keys"]').getAttribute('href'),'https://platform.openai.com/api-keys');
     await form('provider-save').locator('[name=x]').fill('sample-x-only');
     await submit('provider-save');
     await close();
