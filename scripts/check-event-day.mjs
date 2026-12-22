@@ -112,6 +112,9 @@ for (const engine of [webkit,chromium]) {
     await page.evaluate(()=>{sessionStorage.setItem('qa-offline','1');dispatchEvent(new Event('offline'));});
     await page.reload();
     await nav('route');
+    const sharedStop=page.locator('.route-checklist .stop').filter({hasText:'QA book'});
+    assert.equal(await sharedStop.locator('.stop-total').textContent(),'Remaining total ¥1,000');
+    assert.equal(await sharedStop.locator('.route-item-price').textContent(),'¥500 × 2 = ¥1,000');
     await page.locator('[data-action=purchase-batch]').first().click();
     const form=page.locator('form[data-form=purchase-batch]');
     await form.locator('[name=total]').fill('1');

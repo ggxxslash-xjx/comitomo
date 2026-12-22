@@ -124,6 +124,29 @@ for (const engine of [webkit,chromium]) {
     }
     const state=await saved();
     assert.ok(state.circles.every(c=>c.priority==='must' && c.products[0].qty===1));
+    await page.evaluate(()=>{
+      const key='comike-together-v1',saved=JSON.parse(localStorage.getItem(key));
+      const [a,b,c]=saved.local.circles;
+      const book=a.products[0];
+      Object.assign(book,{qty:3,bought:1,price:600,paid:500});
+      a.products.push({...book,id:'pin',name:'Pin',qty:1,bought:0,price:300},
+        {...book,id:'gone',name:'Sold',bought:0,stock:'sold',price:9000},
+        {...book,id:'tbd',name:'Pending',qty:1,bought:0,price:null});
+      b.products[0].price=0;
+      c.products[0].price=null;
+      localStorage.setItem(key,JSON.stringify(saved));
+    });
+    await page.reload();
+    await navigate();
+    const booth=stops.filter({hasText:'Fixture A'});
+    assert.equal(await booth.locator('.stop-total').textContent(),'Remaining total ¥1,500 + 1 unpriced');
+    assert.deepEqual(await booth.locator('.route-item-price').allTextContents(),['¥600 × 2 = ¥1,200','¥300','Price to confirm']);
+    assert.equal(await stops.filter({hasText:'Fixture B'}).locator('.stop-total').textContent(),'Remaining total ¥0');
+    assert.equal(await stops.filter({hasText:'Fixture C'}).locator('.stop-total').textContent(),'Remaining total Price to confirm');
+    for(const width of [320,390,768]){
+      await page.setViewportSize({width,height:844});
+      assert.ok(await booth.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    }
     assert.deepEqual(errors,[]);
     console.log(engine.name(),'temporary order, date isolation, skip, revisit, day sheet, restock PASS');
   } finally { await browser.close(); }

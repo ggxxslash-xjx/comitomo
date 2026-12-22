@@ -1,5 +1,8 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "To buy total": ["購入予定額", "待买合计", "待買合計", "Remaining total", "구매 예정액"],
+  "{count} unpriced": ["価格未定 {count}点", "{count} 件待定", "{count} 件待定", "{count} unpriced", "가격 미정 {count}개"],
+  "Show item prices and remaining totals for each stop on the daily route.": ["当日の巡回リストに商品ごとの価格とサークルごとの購入予定額を表示します。", "当日路线显示每件商品的价格和各社团待买合计。", "當日路線顯示每件商品的價格和各社團待買合計。", "Show item prices and remaining totals for each stop on the daily route.", "당일 동선에 상품별 가격과 서클별 남은 구매 예정액을 표시합니다."],
   "Scan API": ["読み取り API", "识别接口", "辨識介面", "Scan API", "인식 API"],
   "Scan API key": ["読み取り用の API キー", "识别密钥", "辨識金鑰", "Scan API key", "인식 API 키"],
   "Import a circle and items from a menu image next to the X import button.": ["Xからの取り込みの隣で、お品書き画像からサークルと頒布物を登録できます。","在 X 导入按钮旁，可从品书图片导入社团和商品。","在 X 匯入按鈕旁，可從品書圖片匯入社團和商品。","Import a circle and items from a menu image next to the X import button.","X 가져오기 버튼 옆에서 품목표 이미지로 서클과 상품을 등록할 수 있습니다."],

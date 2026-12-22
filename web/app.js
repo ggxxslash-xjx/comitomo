@@ -1181,11 +1181,38 @@ function focusRouteSearch(clear=false) {
   input.focus({preventScroll:true});
   input.scrollIntoView({block:'start'});
 }
+// Each member can have a different planned price for the same item. Use the
+// ledger's fallback, but count only this buyer's outstanding units.
+function routePrices(pending) {
+  let remaining=0, amount=0, unknown=0;
+  const items=pending.map(({p,lines})=>{
+    const units=new Map();
+    let qty=0, subtotal=0;
+    for (const line of lines) {
+      const count=line.qty-line.bought;
+      const unit=line.product.price ?? p.price ?? null;
+      units.set(unit,(units.get(unit)||0)+count);
+      qty+=count;
+      if (unit===null) unknown+=count;
+      else subtotal+=unit*count;
+    }
+    remaining+=qty;
+    amount+=subtotal;
+    const terms=Array.from(units,([unit,count])=>
+      (unit===null?tr('Price to confirm'):yen(unit))+(count>1?' × '+count:''));
+    const detail=qty>1 && !units.has(null);
+    const price=detail?'<span>'+esc(terms.join(' + '))+' =</span> '+yen(subtotal):esc(terms.join(' + '));
+    return {p,lines,qty,price};
+  });
+  const total=unknown===remaining?tr('Price to confirm'):yen(amount)+(unknown?' + '+tr('{count} unpriced',{count:unknown}):'');
+  return {items,remaining,total};
+}
 function routeDayChecklist(route) {
   const {day,board,buyer,open,deferred,visits}=route;
   const myRoute=buyer===me();
   const stops=(items,skipped=false)=>items.map((c,i)=>{
     const pending=c.products.filter(p=>p.stock!=='sold').map(p=>({p,lines:p.lines.filter(l=>l.buyer===buyer && l.bought<l.qty)})).filter(entry=>entry.lines.length);
+    const {items:priced,remaining,total}=routePrices(pending);
     const location=locateBooth(c,EVENT);
     const place=location?.hall || c.hall;
     const mapLabel=esc(tr('Show stop {number} on map',{number:i+1})+' · '+c.name);
@@ -1197,14 +1224,17 @@ function routeDayChecklist(route) {
     const browse=visits.get(c.key)?.browse?pill(tr('Browse only'),'gray'):'';
     const head='<div class="stop-content"><span class="stop-index '+(!i&&!skipped?'next':'')+'">'+(skipped?'✓':i+1)+'</span>'+title+
       '<div class="stop-details"><div class="route-priority">'+priorityBadge(c.priority)+browse+
-      (!skipped && urgent?pill(tr('Visit sooner')+' · '+stockLabels[urgent],stockColors[urgent]):'')+'</div>'+
+      (!skipped && urgent?pill(tr('Visit sooner')+' · '+stockLabels[urgent],stockColors[urgent]):'')+
+      (remaining?'<span class="stop-total">'+esc(tr('To buy total'))+' '+esc(total)+'</span>':'')+'</div>'+
       '<p>'+esc([place?zoneLabel(place):'',c.booth].filter(Boolean).join(' · ') || tr('Booth not set'))+
-      (pending.length?' · '+purchaseTotals(pending.flatMap(e=>e.lines)).remaining+' '+tr('left to buy'):'')+'</p></div>'+
+      (remaining?' · '+remaining+' '+tr('left to buy'):'')+'</p></div>'+
       (myRoute?'<div class="stop-options">'+mini(tr(skipped?'Restore stop':'Skip stop'),'visit',c.key,day)+
         '<button type="button" class="mini-btn" data-action="stop-options" aria-haspopup="dialog" aria-label="'+esc(tr('Change visit order')+' · '+c.name)+'" data-id="'+esc(c.key)+'"'+dayAttribute(day)+'>⋯</button></div>':'')+'</div>';
-    const products=pending.map(({p,lines})=>{
+    const products=priced.map(({p,lines,qty,price})=>{
       const owners=lines.map(l=>'<div class="purchase-person"><div class="grow"><p>'+esc(person(board.people,l.owner))+' × '+(l.qty-l.bought)+(l.bought?' · '+tr('Bought')+' × '+l.bought:'')+'</p>'+(l.owner===me() && l.product.memo?'<p class="private-memo">'+esc(l.product.memo)+'</p>':'')+'</div>'+(myRoute && !c.shared?mini(tr('Record purchase'),'buy',l.id,day):'')+'</div>').join('');
-      return '<div class="purchase purchase-group">'+productArtwork(p,lines.find(l=>l.owner===me())?.product.id,c.shared)+'<div class="grow"><strong>'+esc(p.name)+' × '+purchaseTotals(lines).remaining+'</strong>'+stockInfo(p,purchaseTotals(lines).remaining)+owners+
+      return '<div class="purchase purchase-group">'+productArtwork(p,lines.find(l=>l.owner===me())?.product.id,c.shared)+
+        '<div class="grow"><div class="route-item-title"><strong>'+esc(p.name)+' × '+qty+'</strong>'+
+        '<span class="route-item-price">'+price+'</span></div>'+stockInfo(p,qty)+owners+
         (myRoute?purchaseBatchButton(c,p):'')+'</div></div>';
     }).join('');
     return '<article class="stop"'+stopId+routeFields(c,pending.map(({p})=>p.name),place)+'>'+head+outings.stop(c,day,board,visits.get(c.key),myRoute)+products+'</article>';
