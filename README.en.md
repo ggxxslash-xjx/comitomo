@@ -80,7 +80,7 @@ The development server defaults to `http://127.0.0.1:4173`. Set `COMIKE_PORT` to
 Run `node scripts/dev.mjs` from the source directory. On the same computer, open `http://127.0.0.1:4173` and select **API settings**.
 
 1. Select your app in the X Developer Console and generate its app-only Bearer Token under keys and tokens. Enable access to public post reads and, for historical searches, full-archive search.
-2. Create an OpenAI project key with access to the Responses API and `gpt-6.2-sol`. Enter the credentials you need and select **Use entered keys**. “Configured” means a credential is present. Use **Add from X** to look up the attendance day, then confirm and save the circle for menu lookup. Automatic lookups can incur charges.
+2. Create an OpenAI project key with access to the Responses API and `gpt-6.2-sol`. Enter the credentials you need and select **Use entered keys**. “Configured” means a credential is present. Use **Add from X** to look up the attendance day, then confirm and save the circle for menu lookup. Use bulk lookup or swipe left to update covers and menus. Repeat searches use a timestamp stored on this device to check for new posts. Manual lookups and event-day stock monitoring can incur charges.
 
 **Where are the keys saved?** By default the page holds keys in memory until you lock, reload or close it. Optional encrypted storage uses a separate passphrase to encrypt a copy in localStorage for this origin. Reopen the same address and port to unlock it. If you forget the passphrase, delete the copy and enter fresh keys. Deletion also locks this page. Revoke a suspected exposed key in its provider console.
 
@@ -96,8 +96,8 @@ For regular use, keep keys on the server. Copy `.env.example` to `.env.local`, s
 | --- | --- |
 | `X_BEARER_TOKEN` | Reads and searches public X posts. The X developer project needs read access and available usage. |
 | `OPENAI_API_KEY` | Used only for X post analysis. The Responses API runs `gpt-6.2-sol` with reasoning effort set to `low`. |
-| `COMITOMO_UNLIMITED_MENU_ANALYSIS` | Defaults to `0`. Set to `1` to lift per-account, group and site-wide item analysis limits for all accounts with analysis access. Automatic lookups can incur charges. X read limits, stock monitoring limits and provider limits still apply. |
-| `COMITOMO_UNLIMITED_X_LOOKUPS` | Defaults to `0`. Set to `1` only on trusted deployments to remove daily X lookup limits for authorized accounts, including automatic artwork and booth searches. Reads may incur charges. Stock monitoring, hourly photo limits and provider restrictions still apply. |
+| `COMITOMO_UNLIMITED_MENU_ANALYSIS` | Defaults to `0`. Set to `1` to lift per-account, group and site-wide item analysis limits for all accounts with analysis access. Manual lookups can incur charges. X read limits, stock monitoring limits and provider limits still apply. |
+| `COMITOMO_UNLIMITED_X_LOOKUPS` | Defaults to `0`. Set to `1` only on trusted deployments to remove daily X lookup limits for authorized accounts, including manual artwork and booth searches. Reads may incur charges. Stock monitoring, hourly photo limits and provider restrictions still apply. |
 
 The email beta uses Brevo for verification codes. Verify a sender email address and configure `BREVO_API_KEY`, `COMITOMO_EMAIL_FROM`, and a random `COMITOMO_EMAIL_OTP_SECRET` on the server. The Sites owner identified by `COMITOMO_LEGACY_OWNER_EMAIL` can manage email invitations and grant live API access separately. For visitors without ChatGPT accounts, the hosting platform must allow access to the sign-in page. コミとも verifies each invitation on its server.
 

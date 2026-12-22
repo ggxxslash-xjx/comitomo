@@ -23,6 +23,7 @@ for(const engine of [chromium,webkit]){
  try{
  const p=await browser.newPage({viewport:{width:390,height:844},locale:'ja-JP',serviceWorkers:'block'})
  p.setDefaultTimeout(6000)
+ await p.addInitScript(()=>localStorage.setItem('comitomo-try:auto:C109','yes'))
  let errors=[],calls=[],imgs=0
  p.on('pageerror',e=>{errors.push(e.message);console.log('pageerror',e.message)})
  await p.route('**/*',async r=>{
@@ -68,6 +69,8 @@ for(const engine of [chromium,webkit]){
  await p.locator('#rows .circle-refresh').first().evaluate(b=>b.click())
  await p.waitForTimeout(4500)
  assert.equal(calls.at(-1).action,'artwork')
+ assert.equal(calls.at(-1).manual,true)
+ assert.equal(await p.locator('[data-action=trial-auto]').count(),0)
  await go();await p.waitForTimeout(600)
  await act('monitor').click()
  await act('poll-now').click()

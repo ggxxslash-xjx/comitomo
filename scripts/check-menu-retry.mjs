@@ -83,7 +83,7 @@ for (const engine of [webkit,chromium]) {
       return sheetThumbnailer(false)('circle',['fixture'],['fixture']);
     }),'');
     assert.equal(calls.length,2);
-    assert.deepEqual(calls[1],{event:'C109',account:'mock_shop',source,menu:true,retryMenu:true,refresh:true});
+    assert.deepEqual(calls[1],{event:'C109',account:'mock_shop',source,menu:true,retryMenu:true,refresh:true,manual:true});
     assert.ok(await page.evaluate(async()=>{
       const {localArtwork}=await import('./artwork.js');
       const c=JSON.parse(localStorage.getItem('comike-together-v1')).local.circles[0];

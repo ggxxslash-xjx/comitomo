@@ -1,5 +1,8 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "No new announcements.": ["新しい告知はありません。", "没有新公告。", "沒有新公告。", "No new announcements.", "새 공지가 없습니다."],
+  "Use bulk lookup or swipe left to check X for new artwork. Images stay on this device.": ["一括検索または左スワイプでXの新しい告知を確認します。画像は端末に保存します。", "点一键补全或左滑社团，查询 X 新公告。图片保存在本机。", "點一鍵補全或向左滑動社團，查詢 X 新公告。圖片保存在本機。", "Use bulk lookup or swipe left to check X for new artwork. Images stay on this device.", "일괄 조회하거나 왼쪽으로 밀어 X의 새 공지를 확인하세요. 이미지는 이 기기에 저장됩니다."],
+  "Cover and menu lookups are manual. Repeat checks look for new posts. Event-day stock monitoring remains available.": ["カットとお品書きは手動検索に変更。次回からは新着を確認します。当日の在庫チェックは引き続き利用できます。", "封面和品书改为手动补全，后续优先查询新帖。保留当日库存监控。", "封面與品書改為手動補全，後續優先查詢新貼文。保留當日庫存監控。", "Cover and menu lookups are manual. Repeat checks look for new posts. Event-day stock monitoring remains available.", "표지와 판매 목록은 수동으로 조회하고 이후에는 새 게시물을 확인합니다. 행사 당일 재고 모니터링은 계속 이용할 수 있습니다."],
   "Group leader": ["グループ管理者", "团长", "團長", "Group leader", "그룹장"],
   "I shared {count} circles": ["自分の共有サークル {count} 件", "我共享了 {count} 个社团", "我分享了 {count} 個社團", "I shared {count} circles", "내가 공유한 서클 {count}개"],
   "My requests {wanted} \u00b7 Bought {bought}": ["自分の希望 {wanted} 点 · 購入済み {bought} 点", "我想买 {wanted} 件 · 已购 {bought} 件", "我想買 {wanted} 件 · 已購 {bought} 件", "My requests {wanted} · Bought {bought}", "내 요청 {wanted}개 · 구매 완료 {bought}개"],

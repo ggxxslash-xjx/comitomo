@@ -93,21 +93,19 @@ export function passageGuide(root,request,esc,persist) {
   function refresh(s) {
     if (s.pending || !s.enabled || !navigator.onLine || s.day!==passageDay()) return;
     s.pending=true;
-    s.attempt=Date.now();
     paint();
     request('personal/passages',{event:'C109',day:s.day}).then(data=>{
       if (!Number.isFinite(data?.checked)||!Array.isArray(data.notices)) throw Error();
       feeds.set(s.day,data);
       s.feed=data;
       s.failed=false;
-    }).catch(error=>{s.failed=true;s.auto=false;s.limited=error.code===429;})
+    }).catch(error=>{s.failed=true;s.limited=error.code===429;})
       .finally(()=>{s.pending=false;if(state===s) paint();});
   }
   function tick() {
     const s=state;
     if (!s?.open||!box()||document.hidden) return;
-    if (s.auto && Date.now()-s.attempt>=180000 && navigator.onLine && passageDay()===s.day) refresh(s);
-    else if (!box().contains(document.activeElement) || document.activeElement.tagName!=='SELECT') paint();
+    if (!box().contains(document.activeElement) || document.activeElement.tagName!=='SELECT') paint();
   }
   document.addEventListener('visibilitychange',()=>{
     if (document.hidden) stopGPS();
@@ -156,8 +154,7 @@ export function passageGuide(root,request,esc,persist) {
       (alerts.length?'<div class="guide-alerts">'+alerts.map(n=>link(official+'/status/'+n.id,clock(n.at)+' JST · '+(n.sections.filter(k=>labels[k]).map(title).join(' / ')||t('Passage notice'))+' · '+t(status[n.kind]))).join('')+'</div>':'')+
       '<div class="guide-actions">'+link(official,'@comiketofficial')+link('https://www.comiket.co.jp/info-a/C109/C109CtlgNotes.pdf#page=12',t('Venue guide'))+
       link('https://comiket.co.jp/info-a/TAFO/C109TAFO/C109_InternationalMap.pdf',t('C109 access map'))+
-      (today&&s.enabled?action('refresh',s.pending?'Checking…':s.trial?'Check X (1 use)':'Check X',s.pending||!navigator.onLine?'disabled':'')+
-      (!s.trial?action('auto',s.auto?'Stop automatic checks':'Check every 3 min','aria-pressed="'+s.auto+'"'):''):'')+'</div>'+
+      (today&&s.enabled?action('refresh',s.pending?'Checking…':s.trial?'Check X (1 use)':'Check X',s.pending||!navigator.onLine?'disabled':''):'')+'</div>'+
       '<details class="guide-avoid"'+(s.expanded?' open':'')+'><summary>'+t('Avoid for 20 min')+' · '+avoided.size+'</summary><div class="guide-actions">'+
       Object.keys(labels).map(id=>'<button type="button" data-path="avoid" data-node="'+id+'" aria-pressed="'+(s.avoid.get(id)>now)+'">'+title(id)+(s.avoid.get(id)>now?' · '+clock(s.avoid.get(id)):'')+'</button>').join('')+'</div></details>';
   }
@@ -187,7 +184,6 @@ export function passageGuide(root,request,esc,persist) {
     const key=b.dataset.path;
     if (key==='toggle') {
       s.open=!s.open;
-      s.auto=false;
       stopGPS();
       clearInterval(timer);
       if (s.open) timer=setInterval(tick,30000);
@@ -229,7 +225,6 @@ export function passageGuide(root,request,esc,persist) {
       s.expanded=true;
     }
     if (key==='refresh') refresh(s);
-    if (key==='auto'&&!s.trial) { s.auto=!s.auto; if(s.auto) refresh(s); }
     if (key==='gps'||key==='track') {
       if (s.watch!=null) { stopGPS();paint();return; }
       const ticket=s.geoRequest={};
@@ -282,7 +277,7 @@ export function passageGuide(root,request,esc,persist) {
       reset();
       const start=passageOrigin('',spot);
       state={owner,day,start,end:targets.find(id=>halls.includes(id)&&id!==start)||'exit',
-        open:false,auto:false,autoOrigin:true,feed:feeds.get(day),
+        open:false,autoOrigin:true,feed:feeds.get(day),
         avoid:new Map(Object.entries(owner.passageAvoid?.[day]||{}).filter(([k,at])=>Object.hasOwn(labels,k)&&Number.isFinite(at)&&at>Date.now()&&at<=Date.now()+1200000))};
     }
     if (state.autoOrigin && state.spot?.at!==spot?.at) state.start=passageOrigin(state.zone,spot);

@@ -5,7 +5,6 @@ const trialService={
  enabled:()=>['C108','C109'].includes(EVENT),
  supports:action=>liveEdition()&&liveActions.has(action),
  real:c=>!!c&&!isDemoCircle(c)&&c.id!==demoId&&handle(c.x)!==example.handle,
- auto:()=>localStorage.getItem('comitomo-try:auto:'+EVENT)==='yes',
  async pace(){
    const delay=lastLive+4250-Date.now()
    if(delay>0)await new Promise(resolve=>setTimeout(resolve,delay))
@@ -54,12 +53,6 @@ function liveStatus(){
  const left=trialQuota.day===japanDay()?trialQuota.left:undefined
  if(left===0)return tr(trialQuota.full?'Cloud paused':'Personal paused')
  return [Number.isInteger(left)&&tr('Cloud remaining',{count:left}),tr('Live quota'),tr('Live privacy')].filter(Boolean).join(' · ')
-}
-function toggleTrialAuto(){
- const enable=!trialService.auto()
- localStorage.setItem('comitomo-try:auto:'+EVENT,enable?'yes':'no')
- render()
- if(enable)scheduleArtwork()
 }
 const liveRoutes={'personal/passages':'passages',items:'items','personal/artwork':'artwork','personal/placement':'placement','public-catalog/discover':'discover','public-catalog/find-cover':'cover','watch':'watch','import':'import'}
 async function liveRequest(path,data){

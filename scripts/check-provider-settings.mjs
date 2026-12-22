@@ -63,6 +63,7 @@ for (const engine of [chromium,webkit]) {
     await modal.locator('[name=account]').fill('sample_circle');
     await submit('x-discover');
     await submit('x-discover-confirm');
+    await page.locator('[data-action=batch-open]').click();
     const headers=await (await outgoing).allHeaders();
     assert.equal(headers['x-comitomo-x-key'],'fixture-x-browser');
     assert.equal(headers['x-comitomo-ai-key'],'fixture-ai-browser');

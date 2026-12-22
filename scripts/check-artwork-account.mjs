@@ -25,15 +25,20 @@ for (const engine of [webkit,chromium]) {
       if (path==='/api/capabilities') return r.fulfill({json:{viewer:{id:'local',local:true,paid:true},x:true}});
       if (path!=='/api/personal/artwork') return r.fulfill({json:{}});
       const query=r.request().postDataJSON(); calls.push(query);
+      if (query.circleName==='Fixture Unknown') return r.fulfill({json:{unresolved:true}});
       if (query.circleName==='Fixture Edit') {
         await nameReleased;
         return r.fulfill({json:{unresolved:true}});
       }
       return r.fulfill({json:{account:query.account,matchStatus:'noPost'}});
     });
+    await page.goto(origin+'/?event=C109&lang=en');
+    const bulk=page.locator('[data-action=batch-open]');
+    await page.waitForTimeout(600);
+    assert.equal(calls.length,0);
     await Promise.all([
       page.waitForRequest(r=>r.url().endsWith('/api/personal/artwork') && r.postDataJSON().circleName==='Fixture Edit'),
-      page.goto(origin+'/?event=C109&lang=en'),
+      bulk.click(),
     ]);
     await page.locator('#rows [data-action=circle-open][data-id=edit]').click();
     const form=page.locator('dialog [data-form=circle]');
@@ -43,12 +48,16 @@ for (const engine of [webkit,chromium]) {
       const c=JSON.parse(localStorage.getItem(key)).local.circles.find(c=>c.id==='edit');
       return c.x==='qa_edited' && !c.artworkMatch && !c.mediaNextAt;
     },key);
+    const count=calls.length;
     finishName();
+    await page.waitForTimeout(750);
+    assert.equal(calls.length,count);
+    await bulk.click();
     await page.waitForFunction(key=>{
       const circles=JSON.parse(localStorage.getItem(key)).local.circles;
       return ['edit','old'].every(id=>circles.find(c=>c.id===id).artworkMatch==='noPost');
     },key);
-    assert.deepEqual(calls.map(q=>q.account || q.circleName).sort(),['Fixture Edit','qa_edited','qa_saved']);
+    assert.deepEqual([...new Set(calls.map(q=>q.account || q.circleName))].sort(),['Fixture Edit','Fixture Unknown','qa_edited','qa_saved']);
     await page.reload();
     for (const [id,note] of [['edit','No matching announcement'],['old','No matching announcement'],['unknown','Could not identify an X account from the circle name']]) {
       await page.locator('#rows [data-action=circle-open][data-id='+id+']').click();

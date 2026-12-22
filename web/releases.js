@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:127, date:'2026-12-22', notes:['Cover and menu lookups are manual. Repeat checks look for new posts. Event-day stock monitoring remains available.']},
   {version:126, date:'2026-12-20', notes:['Preview daily tickets and starts in ZIP backups and keep a read-only copy of your group purchases.']},
   {version:125, date:'2026-12-20', notes:['Search stops and items without changing the route or stop numbers.']},
   {version:124, date:'2026-12-20', notes:['Explore more hall connections, floor changes and exits by destination.']},

@@ -8,6 +8,7 @@ for (const engine of [webkit,chromium]) {
     const page=await browser.newPage({serviceWorkers:'block'});
     const calls=[],errors=[];
     page.on('pageerror',e=>errors.push(e.message));
+    await page.clock.install();
     await page.addInitScript(()=>{
       const key='comike-together-v1';
       if (localStorage.getItem(key)) return;
@@ -40,6 +41,12 @@ for (const engine of [webkit,chromium]) {
         ...(artistName==='曇り'?{placement:{day:1,hall:'东1',booth:'ア-01a'}}:{})}:{unresolved:true}});
     });
     await page.goto(origin+'/?event=C109&lang=zh');
+    await page.locator('[data-action=batch-open]').waitFor();
+    await page.clock.fastForward(301000);
+    await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+    await page.waitForTimeout(700);
+    assert.equal(calls.length,0);
+    await page.locator('[data-action=batch-open]').click();
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem('comike-together-v1')).local.circles.every(c=>c.artworkCheckedAt),null,{timeout:12000});
     const local=await page.evaluate(()=>JSON.parse(localStorage.getItem('comike-together-v1')).local);
     assert.equal(local.mediaError,undefined);

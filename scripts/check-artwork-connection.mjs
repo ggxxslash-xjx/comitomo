@@ -21,15 +21,17 @@ for (const engine of [webkit,chromium]) {
     let mode='interrupted';
     const limit=Date.now()+3600000;
     await page.route('**/api/personal/artwork',async route=>{
-      const {account}=route.request().postDataJSON();
+      const {account,manual,incremental,after}=route.request().postDataJSON();
+      assert.equal(manual,true);
+      assert.equal(incremental,true);
+      if (mode==='quota') assert.equal(after,1797777700000);
       calls.push(account);
       if (mode==='interrupted') {
         if (account==='qa_second') return route.abort('failed');
-        if (calls.length===1) return route.fulfill({status:200,contentType:'application/json',body:'{'});
       }
       if (mode==='server') return route.fulfill({status:500,json:{error:'The service is temporarily unavailable. Try again later.'}});
       if (mode==='quota') return route.fulfill({status:429,json:{error:'This account has reached the site’s daily X allowance.',retryAt:limit}});
-      return route.fulfill({json:{account,matchStatus:'noPost'}});
+      return route.fulfill({json:{account,matchStatus:'noPost',through:1797777700000}});
     });
     await page.goto(base+'/?lang=en');
     const button=page.locator('[data-action=batch-open]');
@@ -42,20 +44,23 @@ for (const engine of [webkit,chromium]) {
     assert.ok(paused.mediaRetryAt>Date.now() && paused.mediaRetryAt<=Date.now()+60000);
     assert.ok(paused.circles.find(c=>c.id==='qa_first').artworkCheckedAt,JSON.stringify(calls));
     assert.ok(!paused.circles.find(c=>c.id==='qa_second').artworkCheckedAt);
-    assert.deepEqual(calls,['qa_first','qa_first','qa_second','qa_second']);
+    assert.deepEqual(calls,['qa_first','qa_second']);
     mode='healthy';
+    await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+    await page.waitForTimeout(1450);
+    assert.equal(calls.length,2);
     await page.reload();
     await status.filter({hasText:'connection was interrupted'}).waitFor();
     await button.click();
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem('comike-together-v1')).local.circles.every(c=>c.artworkCheckedAt));
-    assert.deepEqual(calls.slice(4),['qa_second']);
+    assert.deepEqual(calls.slice(2),['qa_second']);
     assert.ok(!(await state()).mediaRetryAt);
     mode='quota';
     await button.click();
     await status.filter({hasText:'daily X allowance'}).waitFor();
     await button.click();
     assert.equal((await state()).mediaRetryAt,limit);
-    assert.equal(calls.length,6);
+    assert.equal(calls.length,4);
     // A server fault must not drain the remaining queue, even after reopening.
     mode='server';
     await page.evaluate(()=>{
@@ -70,7 +75,7 @@ for (const engine of [webkit,chromium]) {
     await status.filter({hasText:'temporarily unavailable'}).waitFor();
     assert.ok((await state()).mediaRetryAt>Date.now());
     await button.click();
-    assert.equal(calls.length,7);
+    assert.equal(calls.length,5);
     assert.deepEqual(errors,[]);
     console.log(engine.name()+': interrupted lookup, legacy pause, saved progress, immediate resume and quota and 500 stop checks passed');
   } finally { await browser.close(); }

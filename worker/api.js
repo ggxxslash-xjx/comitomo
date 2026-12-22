@@ -631,7 +631,7 @@ function normalizePosts(data) {
       comitiaMedia:links.some(mentionsComitia) || data.includes?.media?.some(m=>keys.has(m.media_key) && mentionsComitia(m.alt_text)) || false,
       catalogLink:links.find(link=>/^https:\/\/webcatalog\.circle\.ms\/(?:Perma\/)?Circle\/\d+\/?(?:[?#]|$)/i.test(link)),
       menuLinks:links.filter(u=>/^https:\/\/(?:[a-z0-9-]+\.fanbox\.cc\/posts\/|www\.pixiv\.net\/(?:[a-z]{2}\/)?artworks\/)\d+(?:[?#]|$)/i.test(u)).slice(0,4),
-      images
+      images,attachmentCount:keys.size
     };
   });
 }
@@ -1068,12 +1068,28 @@ export async function editionArtwork(db,env,input) {
   }
   const scope={team_id:'public-catalog-discovery'};
   const eventTerms=[event,event+'WebCatalog','コミケ'+event.slice(1),'コミックマーケット'+event.slice(1),editions[event].season,'"あなたのサークル"','"貴方のサークル"'];
+  // Only advance a device checkpoint for a successful author search. Keep a
+  // short overlap for indexing lag, including when the previous page was empty.
+  const window=artworkWindow(event);
+  const incremental=!!account && input.incremental===true && !exact && !input.source && !input.retryCrops;
+  const through=Math.min(window.end,Math.floor(now()/1000)*1000-120000);
+  const after=incremental && Number.isSafeInteger(input.after) && input.after>window.start && input.after<=through
+    ?input.after:0;
   const search=async query=>{
-    const {start,end}=artworkWindow(event);
+    const {start,end}=window;
+    if (after && after===end) return [];
     const timestamp=ms=>new Date(ms).toISOString().replace('.000Z','Z');
     if (!unlimitedXLookups(env)) await quota(db,scope,'artwork-search',1000,86400000,'The site has reached its daily artwork search allowance.');
-    return remotePosts(env,'tweets/search/all',{query:query+' -is:retweet',max_results:'20',start_time:timestamp(start),
-      ...(end<now()-60000?{end_time:timestamp(end)}:{})});
+    const params={query:query+' -is:retweet',max_results:'20',start_time:timestamp(after || start),
+      ...(end<now()-60000?{end_time:timestamp(end)}:{})};
+    if (!incremental) return remotePosts(env,'tweets/search/all',params);
+    const page=await xResource(env,'tweets/search/all',{...params,sort_order:'recency',
+      'tweet.fields':'author_id,created_at,note_tweet,entities,attachments',expansions:'author_id','user.fields':'username,name'});
+    if (page.errors?.length || !Array.isArray(page.data) && page.meta?.result_count!==0) {
+      throw bad('X returned an unreadable response. Try again later.',503);
+    }
+    if (!page.meta?.next_token && through>start) result.through=through;
+    return normalizePosts(page);
   };
   let identityPosts=[],matchedCircleNames;
   let liveDisplay='', profileAfterSearchError=false;
@@ -1115,7 +1131,7 @@ export async function editionArtwork(db,env,input) {
   if (!wantMenu && result.cover && !input.profile) return result;
   const needCover=wantCover && !result.cover;
   const eligible=p=>p.author===account && artworkEdition(p,event);
-  const stored=wantMenu && !refresh && await readPublicResource(db,'menus:v3:'+event+':'+account);
+  const stored=wantMenu && !refresh && !incremental && await readPublicResource(db,'menus:v3:'+event+':'+account);
   const prior=[...identityPosts,...(stored?.posts || [])].filter(eligible);
   const supplied=url(input.source);
   if (supplied && wantMenu) {
@@ -1138,8 +1154,33 @@ export async function editionArtwork(db,env,input) {
     try {
       const queryTerms=[...eventTerms,...(wantMenu?['お品書き','おしながき','頒布物一覧']:[]),...(needCover?['サークルカット','サクカ','表紙']:[])];
       const fetched=await search('from:'+account+' ('+queryTerms.join(' OR ')+')');
+      if (incremental) {
+        // Avoid expanding media on every unrelated announcement. Fetch only
+        // the newest menu per date and a possible cover, verifying the post again.
+        const dates=new Set();
+        let cover=false;
+        for (const p of fetched) {
+          if (!eligible(p) || !p.attachmentCount || p.images.length) continue;
+          if (wantMenu && artworkMenu(p)) {
+            const day=dayOf(p);
+            if (dates.has(day)) continue;
+            if (after && url(input.knownSource)===sourceKey(p.id)) { dates.add(day); continue; }
+          } else if (!needCover || cover || !isCut(p)) continue;
+          if (!/^\d{5,24}$/.test(p.id)) { delete result.through; continue; }
+          const [photo]=await remotePosts(env,'tweets/'+p.id,{});
+          if (!photo || photo.id!==p.id || !eligible(photo) || photo.text!==p.text) {
+            p.author=''; // Do not use an unverified post for placement either.
+            delete result.through;
+            continue;
+          }
+          p.images=photo.images;
+          if (p.images.length && artworkMenu(p)) dates.add(dayOf(p));
+          if (isCut(p) && p.images.length) cover=true;
+        }
+      }
       liveDisplay ||= fetched.find(p=>p.author===account)?.authorName;
       posts=[...fetched.filter(eligible),...prior];
+      if (after && !posts.length && !result.cover) return {...result,noUpdates:true};
     } catch (error) {
       profileAfterSearchError=input.profile===true && error.status===502;
       if (!profileAfterSearchError && input.account && !result.cover && !hasCover(prior) && !hasMenu(prior)) throw error;
@@ -1153,7 +1194,7 @@ export async function editionArtwork(db,env,input) {
   const shownDay=xDisplayName(liveDisplay,event).placement?.day;
   const needPin=refreshCircle && (!hasMenu(posts) || !posts.some(p=>dayOf(p)) && !xDisplayName(liveDisplay,event).placement?.booth ||
     shownDay && !posts.some(p=>dayOf(p)===shownDay && artworkMenu(p)));
-  if (!exact && input.profile && (!liveDisplay || needPin) && (!result.searchError || profileAfterSearchError)) {
+  if (!after && !exact && input.profile && (!liveDisplay || needPin) && (!result.searchError || profileAfterSearchError)) {
     try {
       if (needPin) {
         const {start,end}=artworkWindow(event);
@@ -1426,7 +1467,13 @@ async function handleApi(request, env, pathname, context) {
     // Old clients polled this endpoint for private circles. Do not process their requests.
     if (pathname==='/api/public-catalog/placement') return json({error:'Reload the page.'},410);
     if (pathname==='/api/personal/passages' && request.method==='POST') return json(await passageFeed(db,env,await body(request)));
-    if (pathname==='/api/personal/artwork' && request.method==='POST') return json(await editionArtwork(db,env,await body(request)));
+    if (pathname==='/api/personal/artwork' && request.method==='POST') {
+      const input=await body(request);
+      // Reject pre-v127 browser polling before any provider access. This is a
+      // compatibility check, not a replacement for authentication or quotas.
+      if (input.manual!==true && (request.headers.has('Origin') || request.headers.has('Sec-Fetch-Site'))) return json({error:'Reload the page.'},410);
+      return json(await editionArtwork(db,env,input));
+    }
     if (pathname==='/api/personal/placement' && request.method==='POST') return json(await discoverBooth(db,env,await body(request),viewer.id));
     if (pathname==='/api/public-catalog/find-cover' && request.method==='POST') return json(await findCircleCover(db,env,await body(request)));
     if (pathname==='/api/public-catalog/discover' && request.method==='POST') return json(await discoverMenu(db,env,await body(request)));
@@ -1481,6 +1528,7 @@ async function handleApi(request, env, pathname, context) {
     }
     const member = await auth(request,db,viewer);
     if (pathname==='/api/team/placement' && request.method==='POST') {
+      if (request.headers.has('Origin') || request.headers.has('Sec-Fetch-Site')) return json({error:'Reload the page.'},410);
       const {circleId}=await body(request);
       const circle=JSON.parse(member.doc).circles.find(c=>c.shared===true && c.id===circleId);
       if (!circle?.x) throw bad('This shared circle has no X account set.',403);

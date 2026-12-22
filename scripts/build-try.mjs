@@ -53,7 +53,6 @@ const slots=new Map(Object.entries({
   analysis:"function analysisNote(){return '';}",
   actions:`  if(action==='copy-trial')return copyTrialLink();
   if(action==='try-local')return tryReview();
-  if(action==='trial-auto')return toggleTrialAuto();
   if(action==='x-discover' && target && liveEdition()){
     const c=local.circles.find(c=>c.id===target);
     return trialService.real(c)?xDiscoveryForm(c):flash(tr('Fictional only'));

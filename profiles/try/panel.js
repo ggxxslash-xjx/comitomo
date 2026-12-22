@@ -58,7 +58,7 @@ const settingsLink=()=>''
 const importXButton=()=>button(tr('Import from X'),'x-discover',{class:'primary',icon:'x'})
 const scanButton=()=>(EVENT==='C109'?button(tr('Scan a menu'),'try-local',{icon:'plus'}):'')+
  (local.circles.some(trialService.real)?button(tr(batchTitle),'batch-open',{icon:'search'})+
- button(tr(trialService.auto()?'Auto off':'Auto on'),'trial-auto')+(editionEnded(EVENT)?'':button(tr('Manage X sync'),'monitor',{icon:'x'})):'')
+ (editionEnded(EVENT)?'':button(tr('Manage X sync'),'monitor',{icon:'x'})):'')
 function sampleMenuReview(){
  const image=(idx,name,css)=>zoomButton(localImage(photos[idx],name),name,css)
  const items=example.items.map((p,i)=>'<li>'+image(i+2,p.name,'example-thumb')+'<b>'+esc(p.name)+'</b><strong>'+yen(p.price)+'</strong></li>').join('')
@@ -157,7 +157,7 @@ function scanPanel(){
  return '<details class="try-ocr cloud"><summary>'+label('Cloud scan')+'</summary>'+
  '<p>'+label('Cloud policy')+' <strong data-remaining></strong></p>'+
  '<label>'+label('Cloud image')+'<input name="cloudFile" type="file" accept="image/png,image/jpeg,image/webp"></label>'+
- check(label('Match creator'),'matchArtist',true)+'<p class="form-note">'+label('Match privacy')+'</p>'+
+ check(label('Match creator'),'matchArtist',false)+'<p class="form-note">'+label('Match privacy')+'</p>'+
  '<button class="btn primary" type="button" data-scan disabled>'+label('Cloud send')+'</button>'+
  '<p role="status" data-scan-status></p><div data-artist-result></div><div class="crop-list"></div></details>'
 }
