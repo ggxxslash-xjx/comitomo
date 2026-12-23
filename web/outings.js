@@ -237,12 +237,12 @@ export function createOutings(app,markup) {
     const points=app.event==='C109'?Object.keys(meetingPoints):['other'];
     const selected=(initial || app.event==='C109')?'map':'other';
     modal(t('Schedule a meetup'),form('outing-meet',
-      '<p class="form-note">'+esc(app.dateLabel(day))+(points.length>1?' · '+link(officialPoints,'Official meetup guide'):'')+'</p>'+
+      '<div class="meet-fields"><p class="form-note">'+esc(app.dateLabel(day))+(points.length>1?' · '+link(officialPoints,'Official meetup guide'):'')+'</p>'+
       '<div class="meet-who">'+input(t('Meetup time (Japan time)'),'time','','type="time" required')+
       select(t('Invite'),'invitee',option('',t('All members'),'')+members.map(p=>option(p.id,p.name,'')).join(''))+'</div>'+
       select(t('Meeting point'),'point',option('map',t('Pick on map'),selected)+points.map(point=>option(point,t(meetingPoints[point].label),selected)).join(''))+
       picker+(demo()?'<p class="form-note">'+t('Sample group · Only on this device')+'</p>':'')+
-      textArea(t('Meeting notes (optional)'),'note','','rows="1" maxlength="180"'),t(demo()?'Save on this device':'Send meetup invitation')),{outing:context});
+      textArea(t('Meeting notes (optional)'),'note','','rows="1" maxlength="180"')+'</div>',t(demo()?'Save on this device':'Send meetup invitation')),{outing:context});
     bindMeetingPicker(document.querySelector('#dialog [data-form="outing-meet"]'),app.event,context,initial);
   }
   function laterCard() {

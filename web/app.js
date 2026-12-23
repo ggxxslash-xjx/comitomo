@@ -1357,9 +1357,9 @@ function teamManagementView() {
     '<a class="btn primary" href="'+editionPath(membership.event)+'#team">'+tr('Go to {event} group',{event:membership.event})+'</a>'):'';
   return '<section class="card team-management"><div class="card-head"><div><h2 tabindex="-1">'+tr('Manage group')+'</h2><p>'+esc(EVENT+' · '+(team?.name || membership?.name || tr('Create a group to invite friends')))+'</p></div><div class="actions">'+
     entry+(token && own?.role==='owner'?button(tr('Manage invite code'),'invite',{class:'primary',icon:'plus'}):!token && !membership?button(tr('Create group'),'create',{class:'primary',icon:'plus'}):'')+
-    (token?button(tr('Sync'),'sync'):!membership?button(tr('Join group'),'join'):'')+'</div>'+
-    (token?'<div class="toolbar">'+button(tr('My attendance'),'profile')+button(own?.role==='owner'?tr('Disband group'):tr('Leave group'),'leave',{class:'danger'})+'</div>':'')+
-    '</div></section>';
+    (token?button(tr('Sync'),'sync'):!membership?button(tr('Join group'),'join'):'')+
+    (token?button(tr('My attendance'),'profile')+button(own?.role==='owner'?tr('Disband group'):tr('Leave group'),'leave',{class:'danger'}):'')+
+    '</div></div></section>';
 }
 function teamCover(group) {
   const own=group.variants.find(v=>v.owner===me());

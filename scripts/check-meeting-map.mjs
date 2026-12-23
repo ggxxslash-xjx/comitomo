@@ -10,7 +10,7 @@ async function create(path,data) {
 for (const engine of [webkit,chromium]) {
   const browser=await engine.launch();
   try {
-    const owner=await create('team',{team:'Pin QA',name:'Host',event:'C109'});
+    const owner=await create('team',{team:'Sky Clock and Paper Lanterns',name:'Host',event:'C109'});
     const member=await create('join',{invite:owner.invite,name:'Guest',event:'C109'});
     const errors=[],writes=[];
     const nav=(p,tab)=>p.locator('.mobile-nav [data-action=nav][data-id='+tab+']').click();
@@ -75,6 +75,20 @@ for (const engine of [webkit,chromium]) {
     assert.deepEqual(Object.keys(pin).sort(),['hall','x','y']);
     assert.doesNotMatch(JSON.stringify(writes)+await p.evaluate(()=>JSON.stringify(localStorage)),/35\.63138|139\.79762|latitude|longitude/);
     const q=await open(owner);
+    const buttons=q.locator('.team-management .actions .btn');
+    for(const width of [320,390,430]) {
+      await q.setViewportSize({width,height:760});
+      const boxes=await buttons.evaluateAll(nodes=>nodes.map(el=>{
+        const {x,y,width,height}=el.getBoundingClientRect();
+        return {x,y,width,height,fits:el.scrollWidth<=el.clientWidth+1};
+      }));
+      assert.equal(boxes.length,4);
+      assert.ok(boxes.every(b=>b.fits && b.x>=0 && b.x+b.width<=width));
+      assert.equal(boxes[0].y,boxes[1].y);
+      assert.equal(boxes[2].y,boxes[3].y);
+      assert.equal(boxes[0].x,boxes[2].x);
+      assert.equal(boxes[1].x,boxes[3].x);
+    }
     await q.locator('[data-action=outing-map]').click();
     await q.locator('.route-map .meet-mark').waitFor();
     assert.equal(await q.locator('#venue-hall').inputValue(),'东1');
@@ -89,8 +103,25 @@ for (const engine of [webkit,chromium]) {
     await picker.locator('select').selectOption('西1');
     await picker.locator('.meet-entry circle').click();
     await picker.locator('.meet-mark').waitFor();
-    await q.setViewportSize({width:320,height:720});
-    assert.ok(await picker.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    // Home-screen mode and normal Safari must leave room for the native time
+    // input, long names, and notes at the bottom of the scrollable fields.
+    for (const [width,height,standalone] of [[390,844,false],[375,720,true],[320,640,true]]) {
+      await q.setViewportSize({width,height});
+      await q.evaluate(enabled=>document.documentElement.classList.toggle('standalone-app',enabled),standalone);
+      const fields=q.locator('.meet-fields');
+      assert.ok(await fields.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      const time=await fields.locator('[name=time]').boundingBox();
+      const invite=await fields.locator('[name=invitee]').boundingBox();
+      if(time.y===invite.y){
+        assert.equal(time.height,invite.height);
+        assert.ok(time.x+time.width<invite.x);
+      } else assert.ok(time.y+time.height<invite.y);
+      await fields.evaluate(el=>el.scrollTop=el.scrollHeight);
+      const note=await fields.locator('textarea').boundingBox();
+      const send=await q.locator('#dialog [type=submit]').boundingBox();
+      assert.ok(note.y+note.height<send.y && send.y+send.height<=height);
+      assert.ok(await picker.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    }
     await q.locator('#dialog [data-action=close]').click();
     assert.equal(writes.length,1);
     assert.deepEqual(errors,[]);

@@ -852,20 +852,47 @@ html.standalone-app{
 .meet-tools,.meet-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .meet-tools .mini-btn,.meet-controls .mini-btn{min-height:36px;color:var(--blue-dark)}
 .meet-tools [data-action=outing-pick]{background:var(--pale)}
-#dialog:has([data-form="outing-meet"]) .dialog-head{padding:9px 12px}
-.dialog-body:has(> [data-form="outing-meet"]){padding:10px 12px 14px}
-.meet-who{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:8px}
-[data-form="outing-meet"]{gap:9px}
-[data-form="outing-meet"] textarea{min-height:42px}
-[data-form="outing-meet"] .dialog-actions{position:sticky;bottom:0;background:white;padding-block:6px;margin-top:0}
+/* Keep management controls in one grid, even when the group name wraps. */
+.team-management{container-type:inline-size}
+.team-management .card-head{flex-direction:column;align-items:stretch;gap:12px;overflow-wrap:anywhere}
+.team-management .actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:8px}
+.team-management .actions .btn{min-width:0;min-height:44px;padding:6px 8px;white-space:normal;text-align:center;line-height:1.3}
+.team-management .actions>:last-child:nth-child(odd){grid-column:1/-1}
+@container (min-width:560px){
+  .team-management .actions{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+  .team-management .actions>:last-child:nth-child(odd){grid-column:auto}
+}
+@container (min-width:850px){
+  .team-management .card-head{flex-direction:row;align-items:center}
+  .team-management .actions{flex:none;grid-auto-columns:minmax(110px,auto)}
+}
+/* Scroll only the fields. The footer never covers a pin, error or note. */
+#dialog[open]:has([data-form="outing-meet"]){display:flex;flex-direction:column;overflow:hidden}
+#dialog:has([data-form="outing-meet"]) .dialog-head{flex:none;padding:9px 12px}
+#dialog .dialog-body:has(> [data-form="outing-meet"]){display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:0}
+[data-form="outing-meet"]{display:flex;flex-direction:column;gap:0;min-height:0}
+.meet-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:10px 12px 12px;overflow:auto;overscroll-behavior:contain}
+.meet-who{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));align-items:end;gap:10px}
+.meet-fields label{grid-template-columns:minmax(0,1fr)}
+.meet-fields :is(input,select){margin:0;min-width:0;max-width:100%;height:44px;font-size:16px}
+.meet-fields input[type=time]{appearance:none;padding:6px 8px}
+.meet-fields input[type=time]::-webkit-date-and-time-value{text-align:left;min-width:0}
+.meet-fields textarea{min-height:48px;height:52px;font-size:16px}
+[data-form="outing-meet"] .form-error{flex:none;padding:6px 12px}
+[data-form="outing-meet"] .dialog-actions{flex:none;border-top:1px solid var(--line);padding:9px 12px;margin:0}
+[data-form="outing-meet"] .dialog-actions .btn{min-height:44px;width:100%;white-space:normal}
 .meet-picker{min-width:0;display:grid;gap:8px}
 .meet-picker[hidden],.meet-controls+p:empty{display:none}
-.meet-controls{align-items:end}
-.meet-controls label{flex:1 1 110px}
-.meet-controls select{height:38px;padding:6px 22px 6px 8px;font-size:.85rem}
-.meet-controls .mini-btn{padding-inline:7px;height:38px}
+.meet-controls{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:end}
+@media(max-width:379px){
+  .meet-controls{grid-template-columns:1fr auto}
+  .meet-controls label{grid-column:1/-1}
+}
+.meet-controls select{height:41px;padding:6px 22px 6px 8px;font-size:.85rem}
+.meet-controls .mini-btn{padding-inline:7px;height:41px;min-height:41px}
 .meet-canvas{min-width:0;max-height:46dvh;overflow:auto}
-.meet-canvas .venue-viewport,.meet-canvas .venue-floor.zoom-1{max-height:clamp(220px,34dvh,400px)}
+.meet-canvas .venue-viewport{max-height:clamp(210px,31dvh,400px)}
+.meet-canvas .venue-floor.zoom-1{width:auto;max-width:100%;max-height:clamp(210px,31dvh,400px);margin-inline:auto}
 .meet-canvas .venue-overview{max-width:none}
 .meet-canvas svg{cursor:crosshair}
 .meet-mark,.gps-area{pointer-events:none}
@@ -874,5 +901,3 @@ html.standalone-app{
 .gps-area rect{fill:#1977ed;fill-opacity:.18;stroke:#166bdd;stroke-width:2;stroke-dasharray:4 2}
 .meet-picker output,.meet-caption{display:flex;align-items:center;gap:7px;color:#953815;font-size:.85rem;font-weight:700}
 .meet-picker output::before,.meet-caption::before{content:"";width:10px;height:10px;flex:none;border-radius:50%;background:#e44a23}
-[data-form="outing-meet"]{grid-template-columns:minmax(0,1fr);gap:9px}
-[data-form="outing-meet"] textarea{min-height:48px;height:52px}

@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Align group controls and keep meetup fields clear of the send button.": ["グループ管理のボタンを整え、待ち合わせの入力欄が送信ボタンに隠れないようにしました。", "对齐拼团管理按钮，修复会合时间与邀请对象重叠、发送按钮遮挡备注的问题。", "對齊拼團管理按鈕，修正會合時間與邀請對象重疊、傳送按鈕遮住備註的問題。", "Align group controls and keep meetup fields clear of the send button.", "그룹 관리 버튼을 정렬하고 약속 입력란이 전송 버튼에 가려지지 않도록 수정했습니다."],
   "Pick meetup point": ["地図で待ち合わせ", "地图选碰头点", "地圖選碰面點", "Pick meetup point", "지도에서 약속 장소 선택"],
   "Pick on map": ["地図で指定", "在地图上选点", "在地圖上選點", "Pick on map", "지도에서 선택"],
   "GPS location": ["GPSで現在地を確認", "GPS 定位", "GPS 定位", "GPS location", "GPS 위치 확인"],
