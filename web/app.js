@@ -11,7 +11,7 @@ import {defaultEdition,editionExists,editionInfo,editionMap,editionEnded,edition
 import {c108Samples,c108Artwork} from './c108-samples.js';
 import {circleInitial,dailyXMessages,clearXCreditAlert,hasCreditPause,xCreditNotice,updateArtworkAllowance,loadArtwork,clearArtwork,savedMenuTypes,localArtwork,localArtworkBlob,openArtwork,prepareArtwork,saveArtwork,saveArtworkBatch,backupArtwork,restoreBackupArtwork,catalogPage} from './artwork.js';
 import {aislePoint,aisleLifetime,activeAisles,floorDistance,floorView,locateBooth} from './venue.js';
-import {venuePanel} from './venue-view.js';
+import {venuePanel,pinPosition,pinLabel,estimateDistrict,districtMessage} from './venue-view.js';
 import {menuPages,xPhotoSize,HALLS,id,yen,integer,price,norm,titleKey,cleanName,xDisplayName,compatiblePlacement,placementSource,handle,postUrl,hallName,boothName,parseCatalog,decodeCatalog,localItems,putProducts,buildBoard,makeRoute,ledger,settlement,person,plannedPurchases,productKey,purchaseTotals,sameCircle,sharedProduct,pendingRequests,shareRequests,splitPrivateReceipt,observedStock,stockLimit,routeRisk,purchaseTaskKey,sharedReceipts,circlePriorities,circlePriority,priorityRank,ticketTypes,entryTickets,entryTicket,activeEntryTickets,sameCircleIdentity,inheritedEdition,inheritCircles,mergeCatalogCircles} from './core.js';
 import {createOutings,outingNoticeText} from './outings.js';
 import {backupGroup,hasEntryPlan,backupArtworkKeys,exportBackup,importBackup,mergeBackup} from './backup.js';
@@ -1262,6 +1262,25 @@ function routeDayChecklist(route) {
     (sold.length?'<h4 class="subheading">'+tr('Removed from route when sold out')+'</h4>'+sold.map(({c,p})=>'<div class="payment route-sold"'+routeFields(c,[p.name])+'><div class="grow"><strong>'+esc(p.name)+'</strong><p>'+esc(c.name)+'</p></div>'+pill(tr('Sold out'),'red')+(myRoute?restock(p)+outings.laterButton(c,p,day):'')+'</div>').join(''):'')+
     (bought.length?'<h4 class="subheading">'+tr('Recorded purchases')+'</h4>'+bought.map(({c,p,l,receipt})=>'<div class="payment"'+routeFields(c,[p.name])+'><div class="grow"><strong>'+esc(p.name)+' × '+receipt.qty+'</strong><p>'+esc(c.name)+' · '+esc(person(board.people,l.owner))+'</p></div>'+(myRoute?mini(tr('Correct'),'buy',l.id,day):'')+'</div>').join(''):'')+checkIn+'</section>';
 }
+let mapGPS=null;
+function locateOnMap() {
+  const request=mapGPS={day:ui.day,pending:true};
+  render();
+  estimateDistrict(zone=>{
+    if (mapGPS!==request || ui.tab!=='route' || ui.day!==request.day) {
+      if (mapGPS===request) mapGPS=null;
+      return;
+    }
+    request.pending=false; request.zone=zone;
+    if (zone) { ui.mapHall='all'; ui.mapZoom=1; ui.mapFocus=null; }
+    render();
+    setTimeout(()=>{
+      if (mapGPS!==request) return;
+      mapGPS=null;
+      if (ui.tab==='route' && !dialog.open) render();
+    },60000);
+  });
+}
 function routeView(board) {
   const buyer=board.people.some(p=>p.id===ui.buyer)?ui.buyer:me();
   const scope=JSON.stringify([ui.day,buyer]);
@@ -1283,7 +1302,13 @@ function routeView(board) {
   if (!checklist) routeQuery='';
   const search=checklist?button(tr('Search this route'),'route-search',{icon:'search'}):'';
   const selectors='<div class="toolbar route-toolbar"><label>'+tr('View member')+'<select id="buyer">'+board.people.map(p=>option(p.id,p.name,buyer)).join('')+'</select></label>'+search+'</div>';
-  const map=venuePanel(open,start,{aisles:local.aisles,returnButton:mapReturn?.toList?returnButton:'',hall:ui.mapHall,zoom:ui.mapZoom,pin:ui.mapPin,event:EVENT,browse:stop=>visits.get(stop.key)?.browse,meetingPoint:ui.meetingPin?.day===ui.day?ui.meetingPin.point:'',risk:stop=>routeRisk(stop,buyer)},esc);
+  const meeting=ui.meetingPin && outings.dayMeetings(ui.day).find(m=>m.id===ui.meetingPin);
+  const gps=mapGPS?.day===ui.day?mapGPS:null;
+  const meetingTools='<div class="meet-tools">'+mini(tr(gps?.pending?'Locating…':'GPS location'),'map-gps','',ui.day)+
+    (hasPlanningGroup()?mini(tr('Pick meetup point'),'outing-pick',ui.mapHall || open.map(exact).find(h=>floorView(h,EVENT)) || 'all',ui.day):'')+'</div>'+
+    (gps && !gps.pending?'<p class="venue-caption" role="status">'+esc(districtMessage(gps.zone))+'</p>':'')+
+    (meeting?.pin && meeting.pin.hall===ui.mapHall?'<p class="meet-caption">'+esc(tr('Meeting point')+' · '+meeting.time+' JST · '+pinLabel(meeting.pin,EVENT,ui.day))+'</p>':'');
+  const map=venuePanel(open,start,{meetingTools,zone:gps?.zone,meetingPin:meeting?.pin,aisles:local.aisles,returnButton:mapReturn?.toList?returnButton:'',hall:ui.mapHall,zoom:ui.mapZoom,pin:ui.mapPin,event:EVENT,browse:stop=>visits.get(stop.key)?.browse,meetingPoint:meeting?.point,risk:stop=>routeRisk(stop,buyer)},esc);
   return '<div class="stack"><section class="card"><div class="card-head"><div><h2>'+tr('Event route')+'</h2><p>'+esc(dateLabel())+'</p></div><div class="actions">'+outings.actionBar()+'</div></div><div class="panel">'+selectors+
     guidePanel+taskShortcut(board)+(local.circles.some(c=>placementPending(c) && inheritedEdition(c))?
       '<div class="route-task-link">'+button(tr('Review carried-over circles'),'open-inherited')+'</div>':'')+outings.nextReminder(route)+'<div class="route-map" tabindex="-1" data-map-day="'+ui.day+'">'+map+'</div></div></section>'+outings.meetingsCard(board,ui.day)+(localDemo?'':supportCard(board))+
@@ -1960,8 +1985,10 @@ const outings=createOutings({
   mutate:data=>teamMutation('day-coordination',data),
   mapMeeting(meeting) {
     dialog.close();
-    ui.day=meeting.day; ui.tab='route'; ui.mapHall='all'; ui.mapZoom=1; ui.mapPin=null;
-    ui.meetingPin=meeting;
+    ui.day=meeting.day; ui.tab='route'; ui.mapHall=meeting.pin?.hall || 'all'; ui.mapPin=null;
+    ui.mapFocus=ui.mapHall==='all'?null:pinPosition(meeting.pin,EVENT);
+    ui.mapZoom=ui.mapFocus?2:1;
+    mapGPS=null; mapReturn=null; ui.meetingPin=meeting.id;
     persist(); render();
     root.querySelector('.route-map')?.scrollIntoView({block:'start'});
   },
@@ -3637,6 +3664,7 @@ async function act(action,target,day=ui.day) {
       focusRouteDay(sample.day,point);
     }
   }
+  else if (action==='map-gps') { if (!mapGPS?.pending) locateOnMap(); }
   else if (action==='map-hall') { ui.mapHall=target; ui.mapZoom=1; ui.mapPin=null; render(); }
   else if (action==='aisle-undo') {
     const hall=root.querySelector('.venue-viewport')?.dataset.hall;
@@ -3704,7 +3732,7 @@ async function act(action,target,day=ui.day) {
     const date=Number(target);
     if (!eventDays.includes(date) || date===ui.day && !(ui.tab==='circles' && ui.allCircles)) return;
     if (ui.tab==='circles') ui.allCircles=false;
-    ui.day=date; ui.meetingPin=null; ui.mapHall=''; ui.mapZoom=1; ui.mapPin=null; ui.mapFocus=null;
+    mapGPS=null; ui.day=date; ui.meetingPin=null; ui.mapHall=''; ui.mapZoom=1; ui.mapPin=null; ui.mapFocus=null;
     persist(); render();
     root.querySelector('.day-btn.active')?.focus({preventScroll:true});
     runWatch();
@@ -4030,7 +4058,7 @@ function installCircleSwipe() {
 }
 installCircleSwipe();
 document.addEventListener('click',event=>{
-  const svg=event.target.closest('.venue-floor');
+  const svg=event.target.closest('#app .venue-floor');
   const mode=svg && root.querySelector('.aisle-controls[open] #aisle-mode')?.value;
   if (mode && event.detail) {
     const hall=svg.closest('.venue-viewport').dataset.hall;
@@ -4248,7 +4276,7 @@ root.addEventListener('change',e=>{
   }
   if (target.id==='event-selection' && editionExists(target.value) && target.value!==EVENT) location.assign(editionPath(target.value));
   if (target.id==='venue-hall') {
-    ui.mapHall=target.value;
+    mapGPS=null; ui.mapHall=target.value;
     ui.mapZoom=1;
     render();
     // Focusing the replacement select can reopen the native picker on iOS.

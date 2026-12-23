@@ -128,5 +128,6 @@ export function removeDemoData(local,event) {
     for (const key of Object.keys(records)) if (circleIds.has(key) || removedItems.has(key)) delete records[key];
   }
   delete local.demoGroup;
+  delete local.demoMeetings;
   return assets;
 }

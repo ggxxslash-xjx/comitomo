@@ -206,3 +206,28 @@ test('shares fresh queue reports only for public circles and limits pair meetups
     await call('settlement',owner,{id:crypto.randomUUID(),action:'send',to:peer.myId,amount:1500},409);
   });
 });
+
+test('ordinary members can mark a drawing for the group or a single invitee without sending GPS data',async t=>{
+  const {call}=await fixture(t);
+  const owner=await call('team',null,{event:'C109',team:'Map QA',name:'A',inviteMode:'reusable'},201);
+  const join=name=>call('join',null,{event:'C109',name,invite:owner.invite},201);
+  const member=await join('B'),guest=await join('C');
+  const other=await call('team',null,{event:'C109',team:'Separate',name:'D'},201);
+  const pin={hall:'东1',x:0,y:10000};
+  const meet={action:'meet',id:crypto.randomUUID(),day:1,time:'12:00',point:'other',pin,invitee:owner.myId};
+  const list=async who=>(await call('team',who)).coordination.meetings;
+  for(const invalid of [null,{...pin,hall:'东'},{...pin,hall:'北7'},{...pin,x:-1},{...pin,y:10001},{...pin,x:1.5},
+    {...pin,x:'0'},{...pin,latitude:1},{...pin,y:undefined}]) {
+    await call('day-coordination',member,{...meet,pin:invalid},400);
+  }
+  await call('day-coordination',member,{...meet,point:'east'},400);
+  await call('day-coordination',member,meet);
+  assert.deepEqual((await list(owner))[0].pin,pin);
+  assert.deepEqual(await list(guest),[]);
+  const shared={...meet,id:crypto.randomUUID(),invitee:'',pin:{hall:'all',x:4800,y:3200}};
+  await call('day-coordination',member,shared);
+  assert.deepEqual((await list(guest))[0].pin,shared.pin);
+  assert.deepEqual(await list(other),[]);
+  await call('day-coordination',member,{action:'cancel-meet',id:shared.id});
+  assert.deepEqual(await list(guest),[]);
+});

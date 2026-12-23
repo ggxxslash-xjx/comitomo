@@ -1,8 +1,8 @@
 import {venueId} from './venue-ids.js';
 import {meetingPoints} from './day-plans.js';
 import {t,locale} from './locale.js';
-import {zoneLabel} from './support.js';
-import {defaultEdition} from './events.js';
+import {zoneLabel,gpsZone} from './support.js';
+import {defaultEdition,editions} from './events.js';
 import {aisleSymbols,aisleRadius,floorView,mapPage,venueHalls,venueRoute,regionBounds} from './venue.js';
 
 const halls = {
@@ -38,7 +38,155 @@ const mapText = (x,y,value,style='venue-label')=>'<text x="'+x+'" y="'+y+'" clas
 const floorLabel = zoneLabel;
 const overviewLabel = hall => locale==='en' ? zoneLabel(hall).replace(' Hall','') : zoneLabel(hall);
 
-function overview(visits,point) {
+// A pin is relative to a drawing. Geolocation is only used to highlight a
+// district on the schematic, never to infer a precise indoor position.
+const overviewBox=[28,-3,551,250];
+const drawing=(hall,event)=>hall==='all'?overviewBox:floorView(hall,event)?.view;
+export function pinPosition(pin,event) {
+  if (!pin || ![pin.x,pin.y].every(n=>Number.isInteger(n) && n>=0 && n<=10000)) return;
+  const box=drawing(pin.hall,event);
+  if (!box) return;
+  const [x,y,w,h]=box;
+  return [x+w*pin.x/10000,y+h*pin.y/10000];
+}
+export function pinLabel(pin,event,day) {
+  const point=pinPosition(pin,event);
+  if (!point) return '';
+  const {hall}=pin;
+  const [x,y]=point;
+  const distance=([a,b])=>Math.hypot(x-a,y-b);
+  if (hall==='all') {
+    for (const [key,[a,b,w,h]] of Object.entries(halls)) {
+      if (x>=a && x<=a+w && y>=b && y<=b+h) return zoneLabel(key);
+    }
+    const landmarks=[['Entrance',[408,214]],['Atrium',[483,167]],['Bridge',[373,204]],['Galleria',[221,153]]];
+    const nearest=landmarks.sort((a,b)=>distance(a[1])-distance(b[1]))[0];
+    return distance(nearest[1])<31?t(nearest[0]):t('All halls');
+  }
+  const plan=floorView(hall,event);
+  let near='',best=plan.region==='east7'?19:9;
+  for (const [code,pos] of Object.entries(plan.stalls)) {
+    const d=distance(pos);
+    if (d<best && !editions[event].absent[day]?.includes(hall+':'+code[0])) {
+      near=code[0]+'-'+code.slice(1); best=d;
+    }
+  }
+  if (!near && distance(plan.entry)<plan.view[2]*.045) near=t('Hall access');
+  return [zoneLabel(hall),near?t('Near {place}',{place:near}):''].filter(Boolean).join(' · ');
+}
+function mapMarker(pin,hall,event) {
+  const point=pinPosition(pin,event);
+  if (!point || hall!==pin.hall) return '';
+  const [x,y]=point,r=drawing(hall,event)[2]/50;
+  return '<g class="meet-mark" role="img" aria-label="'+t('Meeting point')+'" transform="translate('+x+' '+y+')">'+
+    '<circle r="'+r*1.5+'" opacity=".22"/><circle r="'+r+'" stroke="white" stroke-width="'+r*.22+'"/>'+
+    '<circle r="'+r*.36+'" fill="white"/></g>';
+}
+function districtOverlay(zone) {
+  if (!zone) return '';
+  const areas=zone===venueId.center?[[383,147,45,70]]:Object.entries(halls).filter(([k])=>k[0]===zone).map(([,box])=>box);
+  return '<g class="gps-area" aria-label="'+zoneLabel(zone)+'">'+areas.map(([x,y,w,h])=>
+    '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="5"/>').join('')+'</g>';
+}
+export function estimateDistrict(done) {
+  const finish=coords=>done(coords?gpsZone(coords):'');
+  try {
+    if (!navigator.geolocation) return finish();
+    navigator.geolocation.getCurrentPosition(p=>finish(p.coords),()=>finish(),
+      {enableHighAccuracy:true,timeout:10000,maximumAge:15000});
+  } catch { finish(); }
+}
+export function districtMessage(zone) {
+  return zone?t('GPS estimate · {zone}. Check the hall and floor.',{zone:zoneLabel(zone)}):t('Choose your hall manually');
+}
+
+// The picker has its own zoom and selection, independent of the route and
+// temporary aisle restrictions. Screen transforms account for scrolling.
+export function bindMeetingPicker(form,event,context,initial) {
+  let hall=venueHalls.includes(initial)?initial:'all', zoom=1, generation=0, zone='';
+  const field=form.elements.point, picker=form.querySelector('.meet-picker');
+  const area=picker.querySelector('select'), canvas=picker.querySelector('.meet-canvas');
+  const status=picker.querySelector('[role=status]'), gps=picker.querySelector('[data-locate]');
+  const result=picker.querySelector('output');
+  const message=()=>{ result.textContent=pinLabel(context.pin,event,context.day)||t('Tap a booth or a spot near an entrance or exit.'); };
+  const draw=()=>{
+    area.value=hall;
+    picker.querySelector('[data-zoom="-1"]').disabled=zoom===1;
+    picker.querySelector('[data-zoom="1"]').disabled=zoom===4;
+    const mark=mapMarker(context.pin,hall,event);
+    const html=hall==='all'?overview([],null,zone,mark):
+      detailed(hall,{mapped:[],legs:[],rules:[]},zoom,null,event,null,mark,true);
+    canvas.innerHTML=html;
+    if (hall==='all') {
+      const svg=canvas.querySelector('svg');
+      svg.style.width=[0,100,155,215,300][zoom]+'%';
+      for (const el of svg.querySelectorAll('[data-action]')) el.removeAttribute('data-action');
+    }
+    message();
+  };
+  const switchArea=value=>{
+    hall=value; zoom=1; context.pin=null;
+    canvas.scrollTo(0,0);
+    draw();
+  };
+  const show=()=>{
+    form.querySelector('.form-error').hidden=true;
+    const note=form.elements.note;
+    note.required=field.value==='other';
+    note.parentElement.firstChild.textContent=t(note.required?'Meeting details (required for a custom point)':'Meeting notes (optional)');
+    picker.hidden=field.value!=='map';
+    if (picker.hidden) { generation++; gps.disabled=false; }
+    else draw();
+  };
+  field.addEventListener('change',show);
+  area.onchange=()=>{ generation++; gps.disabled=false; zone='';status.textContent='';switchArea(area.value); };
+  gps.onclick=()=>{
+    const seq=++generation;
+    gps.disabled=true; status.textContent=t('Locating…');
+    estimateDistrict(value=>{
+      if (seq!==generation || !form.isConnected || !form.closest('dialog[open]')) return;
+      gps.disabled=false; zone=value; status.textContent=districtMessage(value);
+      if (value && !context.pin) switchArea('all');
+      else draw();
+    });
+  };
+  const tap=e=>{
+    const svg=e.target.closest('svg');
+    if (!svg) return;
+    const chosen=e.target.closest('.venue-hall-hit');
+    if (chosen) return switchArea(chosen.dataset.id);
+    const matrix=svg.getScreenCTM();
+    if (!matrix) return;
+    const point=new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse());
+    const [left,top,w,h]=drawing(hall,event);
+    const x=Math.round((point.x-left)/w*10000),y=Math.round((point.y-top)/h*10000);
+    if (x<0||x>10000||y<0||y>10000) return;
+    form.querySelector('.form-error').hidden=true;
+    context.pin={hall,x,y};
+    svg.querySelector('.meet-mark')?.remove();
+    svg.insertAdjacentHTML('beforeend',mapMarker(context.pin,hall,event));
+    message();
+  };
+  canvas.onclick=tap;
+  canvas.onkeydown=e=>{
+    if (['Enter',' '].includes(e.key) && e.target.closest('.venue-hall-hit')) {
+      e.preventDefault();e.stopPropagation();tap(e);
+    }
+  };
+  for (const b of picker.querySelectorAll('[data-zoom]')) b.onclick=()=>{
+    const scroller=()=>canvas.querySelector('.venue-viewport')||canvas;
+    const prev=scroller();
+    const cx=(prev.scrollLeft+prev.clientWidth/2)/prev.scrollWidth;
+    const cy=(prev.scrollTop+prev.clientHeight/2)/prev.scrollHeight;
+    zoom=Math.min(4,Math.max(1,zoom+Number(b.dataset.zoom)));
+    draw();
+    const next=scroller();
+    next.scrollTo(cx*next.scrollWidth-next.clientWidth/2,cy*next.scrollHeight-next.clientHeight/2);
+  };
+  show();
+}
+
+function overview(visits,point,zone,mark='') {
   const meeting=meetingPoints[point];
   const pin=meeting?.point ? '<g class="meeting-pin" role="img" aria-label="'+t(meeting.label)+'"><title>'+t(meeting.label)+
     '</title><circle cx="'+meeting.point[0]+'" cy="'+meeting.point[1]+'" r="9"/>'+
@@ -50,7 +198,7 @@ function overview(visits,point) {
     route.map(points=>line(points,'venue-overview-route')).join('')+
     Object.entries(halls).map(([hall,[x,y,w,h]])=>'<g data-action="map-hall" data-id="'+hall+'" class="venue-hall-hit" role="button" tabindex="0" aria-label="'+floorLabel(hall)+'"><rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="4" class="'+(visits.includes(hall)?'visited-hall':'')+'"/>'+mapText(x+w/2,y+h/2+5,overviewLabel(hall))+'</g>').join('')+
     mapText(221,174,t('Galleria'),'venue-note')+mapText(328,200,t('Bridge'),'venue-note')+
-    mapText(408,229,t('Entrance'),'venue-note')+mapText(477,192,t('Atrium'),'venue-note')+pin+
+    mapText(408,229,t('Entrance'),'venue-note')+mapText(477,192,t('Atrium'),'venue-note')+districtOverlay(zone)+pin+mark+
     '</svg>';
 }
 
@@ -66,7 +214,7 @@ function aisleControls(hall,rules) {
     '</select>'+(marks.length?'<button class="mini-btn" data-action="aisle-undo">'+t('Undo last mark')+'</button>':'')+'</div></details>';
 }
 
-function detailed(hall,route,zoom,pin,event,risk) {
+function detailed(hall,route,zoom,pin,event,risk,mark='',picker=false) {
   const plan=floorView(hall,event);
   const width=plan.view[2], height=plan.view[3];
   const [sx,sy,sw,sh]=regionBounds(plan.region,event);
@@ -93,7 +241,8 @@ function detailed(hall,route,zoom,pin,event,risk) {
     route.rules.filter(r=>r.hall===hall).map(({point:[x,y],mode})=>
       '<g class="aisle-mark" transform="translate('+x+' '+y+')"><circle r="'+aisleRadius+'"/><text font-size="'+aisleRadius*1.8+'">'+aisleSymbols[mode]+'</text></g>').join('')+
     (pin?.hall===hall?'<circle class="venue-start" cx="'+pin.point[0]+'" cy="'+pin.point[1]+'" r="'+radius+'"/>':'')+
-    '</svg></div>';
+    (picker?'<g class="meet-entry" transform="translate('+plan.entry.join(' ')+')"><circle r="'+radius+'"/>'+
+      '<title>'+t('Hall access')+'</title></g>':'')+mark+'</svg></div>';
 }
 
 export function venuePanel(stops,start,options,escape) {
@@ -102,6 +251,7 @@ export function venuePanel(stops,start,options,escape) {
   const risk=options.risk || (()=>'');
   const mark=stop=>({limited:t('Purchase limit'),low:t('Low stock')}[risk(stop)] || '');
   const hall=options.hall || route.mapped.find(p=>p.location)?.location.hall || 'all';
+  const selection=mapMarker(options.meetingPin,hall,event);
   const choices = ['all',...venueHalls];
   const unmatched=route.mapped.filter(p=>!p.location);
   const unavailable=route.legs.filter(leg=>!leg.path.length);
@@ -112,9 +262,9 @@ export function venuePanel(stops,start,options,escape) {
     '</select></label>'+
     (hall==='all'?'':('<div class="venue-zoom" aria-label="'+t('Map zoom')+'"><button type="button" class="mini-btn" data-action="map-zoom" data-id="-1" aria-label="'+t('Zoom out')+'"')+(options.zoom<=1?' disabled':'')+('>−</button><button type="button" class="mini-btn" data-action="map-zoom" data-id="1" aria-label="'+t('Zoom in')+'"')+(options.zoom>=4?' disabled':'')+'>+</button></div>')+
     '<a href="'+mapPage(hall,event)+('" target="_blank" rel="noopener noreferrer">'+t('Official map ↗')+'</a></div>')+
-    (options.returnButton || '')+
+    (options.meetingTools || '')+(options.returnButton || '')+
     (hall==='all'?'':aisleControls(hall,route.rules))+
-    (hall==='all'?overview(route.visits,options.meetingPoint):detailed(hall,route,options.zoom,options.pin,event,risk))+
+    (hall==='all'?overview(route.visits,options.meetingPoint,options.zone,selection):detailed(hall,route,options.zoom,options.pin,event,risk,selection))+
     (hall==='all' && route.visits.length>1?'<p class="venue-trail">'+route.visits.map(floorLabel).join(' → ')+'</p>':'')+
     (pending.length?('<div class="venue-stops" aria-label="'+t('Map stops')+'">')+pending.map(({stop,index,location})=>
       '<button type="button" class="venue-stop-chip" data-action="map-stop" data-id="'+index+'"><span>'+index+'</span><b>'+escape(stop.booth || t('Booth not set'))+'</b> '+escape(stop.name)+(options.browse?.(stop)?' · '+t('Browse only'):'')+(mark(stop)?'<small class="venue-stock">'+mark(stop)+'</small>':'')+(location?'':(' '+t('· Not located')))+'</button>').join('')+'</div>':'')+

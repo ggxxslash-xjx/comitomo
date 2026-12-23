@@ -3,7 +3,8 @@ import {circleInitial} from './artwork.js';
 import {giftPolicies,scheduleStates,queueStates,queueLifetime,meetingPoints,clockMinutes,publicLink,effectiveBoothInfo,visitPlan,eventClock} from './day-plans.js';
 import {id,person,postUrl,priorityRank} from './core.js';
 import {zoneLabel} from './support.js';
-import {venueRoute} from './venue.js';
+import {venueRoute,venueHalls} from './venue.js';
+import {bindMeetingPicker,pinLabel} from './venue-view.js';
 import {sheetThumbnailer,renderHallMap,exportPlanImage} from './day-export.js';
 
 const giftLabel={unknown:'Unconfirmed',accept:'Gifts accepted',letters:'Letters only',decline:'Gifts declined'};
@@ -41,7 +42,21 @@ function browsingStops(board,buyer) {
 export function createOutings(app,markup) {
   const {esc,button,mini,pill,option,modal,form,input,select,textArea,check}=markup;
   const rows=kind=>app.local().outings?.[kind] || {};
-  const current=()=>app.snapshot()?.coordination || emptyCoordination;
+  const demo=()=>app.localDemo && app.local().demoGroup;
+  const current=()=>demo()?app.local().demoMeetings || emptyCoordination:app.snapshot()?.coordination || emptyCoordination;
+  async function meetingMutation(data) {
+    if (!demo()) return app.mutate(data);
+    const state=app.local().demoMeetings??={queues:[],meetings:[],replies:[]};
+    const me=app.me();
+    if (data.action==='meet') state.meetings.push({...data,creator:me,createdAt:Date.now()});
+    else if (data.action==='cancel-meet') {
+      state.meetings=state.meetings.filter(m=>m.id!==data.id);
+      state.replies=state.replies.filter(r=>r.meetingId!==data.id);
+    } else {
+      state.replies=state.replies.filter(r=>r.meetingId!==data.id || r.memberId!==me);
+      state.replies.push({meetingId:data.id,memberId:me,status:data.status});
+    }
+  }
   const link=(url,label)=>url?'<a class="outing-link" href="'+esc(url)+'" rel="noopener noreferrer" target="_blank">'+esc(t(label))+' ↗</a>':'';
   const fieldOptions=(items,labels,value)=>items.map(item=>option(item,t(labels[item]),value)).join('');
   const save=(kind,key,value)=>{
@@ -188,9 +203,9 @@ export function createOutings(app,markup) {
       {outing:{kind,key,publicId,actualId:actual?.id,day}});
   }
   const dayMeetings=day=>current().meetings.filter(m=>m.day===day);
-  const meetingName=m=>t(meetingPoints[m.point]?.label || meetingPoints.other.label);
+  const meetingName=m=>pinLabel(m.pin,app.event,m.day) || t(meetingPoints[m.point]?.label || meetingPoints.other.label);
   function meetingsCard(board,day) {
-    if (!app.token()) return '';
+    if (!app.token() && !demo()) return '';
     const meetings=dayMeetings(day);
     const content=meetings.map(m=>{
       const replies=current().replies.filter(r=>r.meetingId===m.id);
@@ -202,22 +217,33 @@ export function createOutings(app,markup) {
         (replies.length?'<p>'+esc(replies.map(r=>person(board.people,r.memberId)+' · '+t(meetingReply[r.status])).join('、'))+'</p>':'')+
         '<div class="actions">'+(!own?control(meetingReply.going,'outing-going'):'')+
         (own?.status!=='arrived'?control(meetingReply.arrived,'outing-arrived'):'')+
-        (m.point!=='other'?control('Show on venue map','outing-map'):'')+control('View handoff checklist','outing-handoff')+
+        (m.pin || m.point!=='other'?control('Show on venue map','outing-map'):'')+control('View handoff checklist','outing-handoff')+
         (m.creator===me?control('Cancel meetup','outing-cancel'):'')+'</div></article>';
     }).join('');
     return '<section class="card outing-card"><div class="card-head"><div><h2>'+t('Meetups and handoffs')+'</h2><p>'+esc(app.dateLabel(day))+'</p></div>'+
-      button(t('Schedule a meetup'),'outing-meet',{day,icon:'pin'})+'</div><div class="panel">'+(content ||
+      button(t('Schedule a meetup'),'outing-meet',{day,icon:'pin'})+'</div><div class="panel">'+
+      (demo()?'<p class="form-note">'+t('Sample group · Only on this device')+'</p>':'')+(content ||
         '<p class="panel-text">'+t('Choose a time and place so group members can confirm or check in.')+'</p>')+'</div></section>';
   }
-  function meetForm(board,day) {
+  function meetForm(board,day,initial) {
+    const context={day,id:id(),pin:null};
+    const picker='<div class="meet-picker" hidden><div class="meet-controls">'+
+      select(t('Map area'),'meetHall',option('all',t('All halls'),'all')+venueHalls.map(h=>option(h,zoneLabel(h),'')).join(''))+
+      '<button type="button" class="mini-btn" data-locate>'+t('GPS location')+'</button>'+
+      '<div class="venue-zoom">'+[-1,1].map(n=>'<button type="button" class="mini-btn" data-zoom="'+n+'" aria-label="'+t(n<0?'Zoom out':'Zoom in')+'">'+(n<0?'−':'+')+'</button>').join('')+'</div></div>'+
+      '<p class="form-note" role="status"></p><div class="meet-canvas"></div><output aria-live="polite"></output>'+
+      '<p class="form-note">'+t('GPS stays on this device. Only the pin you select is shared when you send.')+'</p></div>';
     const members=board.people.filter(p=>p.id!==app.me());
     const points=app.event==='C109'?Object.keys(meetingPoints):['other'];
+    const selected=(initial || app.event==='C109')?'map':'other';
     modal(t('Schedule a meetup'),form('outing-meet',
       '<p class="form-note">'+esc(app.dateLabel(day))+(points.length>1?' · '+link(officialPoints,'Official meetup guide'):'')+'</p>'+
-      input(t('Meetup time (Japan time)'),'time','','type="time" required')+
-      select(t('Invite'),'invitee',option('',t('All members'),'')+members.map(p=>option(p.id,p.name,'')).join(''))+
-      select(t('Meeting point'),'point',points.map(point=>option(point,t(meetingPoints[point].label),points[0])).join(''))+
-      textArea(t('Meeting details (required for a custom point)'),'note','','maxlength="180"'),t('Send meetup invitation')),{outing:{day,id:id()}});
+      '<div class="meet-who">'+input(t('Meetup time (Japan time)'),'time','','type="time" required')+
+      select(t('Invite'),'invitee',option('',t('All members'),'')+members.map(p=>option(p.id,p.name,'')).join(''))+'</div>'+
+      select(t('Meeting point'),'point',option('map',t('Pick on map'),selected)+points.map(point=>option(point,t(meetingPoints[point].label),selected)).join(''))+
+      picker+(demo()?'<p class="form-note">'+t('Sample group · Only on this device')+'</p>':'')+
+      textArea(t('Meeting notes (optional)'),'note','','rows="1" maxlength="180"'),t(demo()?'Save on this device':'Send meetup invitation')),{outing:context});
+    bindMeetingPicker(document.querySelector('#dialog [data-form="outing-meet"]'),app.event,context,initial);
   }
   function laterCard() {
     const entries=Object.entries(rows('later')).sort(([,a],[,b])=>Number(!!a.done)-Number(!!b.done) || b.at-a.at);
@@ -371,7 +397,7 @@ export function createOutings(app,markup) {
     } else if (action==='outing-unshare') {
       await app.mutate({action:'clear-queue',circleId:target,day});
       app.finish(t('Shared queue report retracted.'));
-    } else if (action==='outing-meet') meetForm(board,day);
+    } else if (action==='outing-meet' || action==='outing-pick') meetForm(board,day,target);
     else {
       const meeting=dayMeetings(day).find(m=>m.id===target);
       if (!meeting) return;
@@ -379,7 +405,7 @@ export function createOutings(app,markup) {
       else if (action==='outing-handoff') app.handoff(meeting);
       else {
         const update=action.slice('outing-'.length);
-        await app.mutate(update==='cancel'?{action:'cancel-meet',id:meeting.id}:{action:'reply-meet',id:meeting.id,status:update});
+        await meetingMutation(update==='cancel'?{action:'cancel-meet',id:meeting.id}:{action:'reply-meet',id:meeting.id,status:update});
         app.modify(false);
       }
     }
@@ -392,8 +418,12 @@ export function createOutings(app,markup) {
   async function submit(type,field,fields,context) {
     const {kind,key,publicId,actualId,day,id:meetingId}=context.outing;
     if (type==='outing-meet') {
-      await app.mutate({action:'meet',id:meetingId,day,time:field('time'),point:field('point'),note:field('note'),invitee:field('invitee')});
-      app.finish(t('Meetup invitation sent.'));
+      const point=field('point'),note=field('note'),pin=point==='map'?context.outing.pin:null;
+      if (point==='map' && !pin) throw Error(t('Tap a booth or a spot near an entrance or exit.'));
+      if (point==='other' && !note) throw Error(t('Meeting details (required for a custom point)'));
+      await meetingMutation({action:'meet',id:meetingId,day,time:field('time'),point:pin?'other':point,
+        ...(pin?{pin}:{}),note,invitee:field('invitee')});
+      app.finish(t(demo()?'Sample group · Only on this device':'Meetup invitation sent.'));
       return;
     }
     if (type==='outing-later') {
@@ -435,7 +465,7 @@ export function createOutings(app,markup) {
     }
     app.finish(t('Booth visit notes saved.'),share);
   }
-  return {action,submit,visits,stop,nextReminder,unavailable,preparation,circleButton,meetingsCard,laterButton,actionBar,
+  return {action,submit,dayMeetings,visits,stop,nextReminder,unavailable,preparation,circleButton,meetingsCard,laterButton,actionBar,
     queueInTeam:(group,board,day,visit)=>queueText(visit,board)+circleButton(group.key,day),
     timed:()=>Object.keys(rows('reservation')).length || Object.keys(rows('timing')).length || Object.keys(rows('queue')).length ||
       current().queues.length || Object.values(app.watches()).some(events=>events.some(event=>event.type==='timing'))};

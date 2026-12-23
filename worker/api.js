@@ -212,8 +212,12 @@ async function coordinationSnapshot(db,member,scope,stamp) {
   const team=member.team_id, actor=member.id;
   const {results:queues}=await db.prepare('SELECT member_id AS memberId,circle_id AS circleId,day,status,note,at FROM booth_queues WHERE team_id=? AND at>? ORDER BY at DESC')
     .bind(team,stamp-queueLifetime).all();
-  const {results:meetings}=await db.prepare('SELECT id,creator,invitee,day,time,point,note,created_at AS createdAt FROM rendezvous WHERE team_id=? AND (invitee IS NULL OR creator=? OR invitee=?) ORDER BY day,time')
+  const {results:meetings}=await db.prepare('SELECT id,creator,invitee,day,time,point,note,map_pin AS pin,created_at AS createdAt FROM rendezvous WHERE team_id=? AND (invitee IS NULL OR creator=? OR invitee=?) ORDER BY day,time')
     .bind(team,actor,actor).all();
+  for (const m of meetings) {
+    if (m.pin) m.pin=JSON.parse(m.pin);
+    else delete m.pin;
+  }
   const {results:replies}=await db.prepare(`SELECT r.meeting_id AS meetingId,r.member_id AS memberId,r.status
     FROM rendezvous_replies r JOIN rendezvous m ON m.id=r.meeting_id
     WHERE m.team_id=? AND (m.invitee IS NULL OR m.creator=? OR m.invitee=?)`).bind(team,actor,actor).all();
@@ -238,15 +242,20 @@ async function coordinateDay(db,member,input) {
   }
   if (!uuid(id)) throw bad('Invalid meetup details.');
   if (action==='meet') {
-    const {time,point}=input;
+    const {time,point,pin}=input;
+    // A manual mark in ten-thousandths of the selected drawing. Never accept
+    // device coordinates or a client-supplied location description in the pin.
+    if (pin!==undefined && (point!=='other' || !pin || Object.keys(pin).length!==3 ||
+        !(pin.hall==='all' || (hall(pin.hall) && /[0-9]$/.test(pin.hall))) ||
+        int(pin.x,10000)===null || int(pin.y,10000)===null)) throw bad('Invalid meetup details.');
     const note=str(input.note,180);
     const invitee=input.invitee || null;
     if (!eventDays(member.event).includes(day) || clockMinutes(time)===null || !Object.hasOwn(meetingPoints,point) ||
         (member.event!=='C109' && point!=='other') ||
-        (point==='other' && !note) || (invitee && (!uuid(invitee) || invitee===actor))) throw bad('Invalid meetup details.');
+        (point==='other' && !pin && !note) || (invitee && (!uuid(invitee) || invitee===actor))) throw bad('Invalid meetup details.');
     if (invitee && !await db.prepare('SELECT id FROM members WHERE id=? AND team_id=?').bind(invitee,team).first()) throw bad('Select another member of your group.');
-    await db.prepare('INSERT OR IGNORE INTO rendezvous(id,team_id,creator,invitee,day,time,point,note,created_at) VALUES(?,?,?,?,?,?,?,?,?)')
-      .bind(id,team,actor,invitee,day,time,point,note,stamp).run();
+    await db.prepare('INSERT OR IGNORE INTO rendezvous(id,team_id,creator,invitee,day,time,point,note,map_pin,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
+      .bind(id,team,actor,invitee,day,time,point,note,pin?JSON.stringify(pin):null,stamp).run();
   } else if (action==='cancel-meet') {
     const result=await db.prepare('DELETE FROM rendezvous WHERE id=? AND team_id=? AND creator=?').bind(id,team,actor).run();
     if (!result.meta.changes) throw bad('Only the organizer can cancel the meetup.',403);

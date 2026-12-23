@@ -134,6 +134,24 @@ try {
         else assert.equal(await page.locator('.venue-viewport').getAttribute('data-hall'),hall);
       }
       await picker.selectOption('东1');
+      await action('outing-pick').click();
+      const meeting=modal.locator('[data-form=outing-meet]');
+      await meeting.locator('[name=time]').fill('12:15');
+      await meeting.locator('[name=meetHall]').selectOption('all');
+      const entrance=await meeting.locator('.venue-overview').evaluate(el=>{
+        el.scrollIntoView({block:'center'});
+        const {x,y}=new DOMPoint(408,214).matrixTransform(el.getScreenCTM());
+        return {x,y};
+      });
+      await page.mouse.click(entrance.x,entrance.y);
+      await meeting.locator('.meet-mark').waitFor();
+      await submit('outing-meet');
+      await modal.waitFor({state:'hidden'});
+      await action('outing-map').click();
+      await page.locator('.route-map .meet-mark').waitFor();
+      await action('outing-cancel').click();
+      assert.equal(await page.locator('.route-map .meet-mark').count(),0);
+      await picker.selectOption('东1');
       const detours=page.locator('.aisle-controls');
       await detours.locator('summary').click();
       await detours.locator('select').selectOption('closed');

@@ -847,3 +847,32 @@ html.standalone-app{
 .backup-record{overflow-wrap:anywhere;font-size:.87rem}
 .backup-record summary{cursor:pointer;font-weight:700}
 .backup-line{display:grid;gap:3px}
+
+/* Meetup pins and local district estimates */
+.meet-tools,.meet-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.meet-tools .mini-btn,.meet-controls .mini-btn{min-height:36px;color:var(--blue-dark)}
+.meet-tools [data-action=outing-pick]{background:var(--pale)}
+#dialog:has([data-form="outing-meet"]) .dialog-head{padding:9px 12px}
+.dialog-body:has(> [data-form="outing-meet"]){padding:10px 12px 14px}
+.meet-who{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:8px}
+[data-form="outing-meet"]{gap:9px}
+[data-form="outing-meet"] textarea{min-height:42px}
+[data-form="outing-meet"] .dialog-actions{position:sticky;bottom:0;background:white;padding-block:6px;margin-top:0}
+.meet-picker{min-width:0;display:grid;gap:8px}
+.meet-picker[hidden],.meet-controls+p:empty{display:none}
+.meet-controls{align-items:end}
+.meet-controls label{flex:1 1 110px}
+.meet-controls select{height:38px;padding:6px 22px 6px 8px;font-size:.85rem}
+.meet-controls .mini-btn{padding-inline:7px;height:38px}
+.meet-canvas{min-width:0;max-height:46dvh;overflow:auto}
+.meet-canvas .venue-viewport,.meet-canvas .venue-floor.zoom-1{max-height:clamp(220px,34dvh,400px)}
+.meet-canvas .venue-overview{max-width:none}
+.meet-canvas svg{cursor:crosshair}
+.meet-mark,.gps-area{pointer-events:none}
+.meet-mark{fill:#e44a23}
+.meet-entry{fill:#10856b;stroke:white;stroke-width:1.5}
+.gps-area rect{fill:#1977ed;fill-opacity:.18;stroke:#166bdd;stroke-width:2;stroke-dasharray:4 2}
+.meet-picker output,.meet-caption{display:flex;align-items:center;gap:7px;color:#953815;font-size:.85rem;font-weight:700}
+.meet-picker output::before,.meet-caption::before{content:"";width:10px;height:10px;flex:none;border-radius:50%;background:#e44a23}
+[data-form="outing-meet"]{grid-template-columns:minmax(0,1fr);gap:9px}
+[data-form="outing-meet"] textarea{min-height:48px;height:52px}
