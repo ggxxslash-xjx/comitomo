@@ -19,6 +19,10 @@ for (const engine of [webkit,chromium]) {
       id:crypto.randomUUID(),name:'Fixture '+i,day:2,hall:'东1',booth:'ア-1'+i+'a',priority,shared:i===5,
       products:i===0?[]:[item(i===4?1:0)]
     }));
+    for (const day of [1,3]) {
+      circles.push({id:crypto.randomUUID(),name:'Fixture '+(day===1?6:7),day,hall:'东1',
+        booth:day===1?'ア-16a':'ア-17a',priority:'must',shared:false,products:[item(1)]});
+    }
     const friend={...circles[5],id:crypto.randomUUID(),products:[item(1)]};
     await api('member',peer,{revision:0,doc:{name:'Peer',activeDays:[2],circles:[friend]}},'PUT');
     const snapshot=await api('team',owner);
@@ -64,6 +68,35 @@ for (const engine of [webkit,chromium]) {
     await page.locator('.mode-btn[data-id=prep]').click();
     check(await rows.innerText(),[0,1,2,3,4,5]);
     assert.equal(await note.count(),0);
+    const selectDay=day=>page.locator('#day-tag-'+day).click();
+    const showAll=()=>page.locator('.circles-card [data-action=list-edition]').click();
+    const tab=id=>page.locator('.mobile-nav [data-id="'+id+'"]').click();
+    const dates=()=>rows.locator('.circle-date').allTextContents();
+    await selectDay(1);
+    check(await rows.innerText(),[6]);
+    assert.deepEqual(await dates(),['12/29']);
+    await showAll();
+    check(await rows.innerText(),[0,1,2,3,4,5,6,7]);
+    await tab('route');
+    await selectDay(3);
+    check(await page.locator('.route-checklist').innerText(),[7]);
+    await tab('circles');
+    check(await rows.innerText(),[7]);
+    assert.deepEqual(await dates(),['12/31']);
+    await showAll();
+    await toggle.click();
+    await tab('circles');
+    check(await rows.innerText(),[7]);
+    assert.deepEqual(await dates(),['12/31']);
+    await showAll();
+    check(await rows.innerText(),[0,1,5,6,7]);
+    await selectDay(3);
+    check(await rows.innerText(),[7]);
+    await selectDay(1);
+    check(await rows.innerText(),[6]);
+    assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('comike-together-v1')).local.circles.map(c=>c.day)),[2,2,2,2,2,2,1,3]);
+    await page.locator('.mode-btn[data-id=prep]').click();
+    check(await rows.innerText(),[6]);
     await time('2026-12-31T14:59:59Z');
     assert.equal(await hint(),true);
     await time('2026-12-31T15:00:00Z');

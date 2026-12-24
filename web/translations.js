@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Keep the circle list on the selected date when switching views.": ["画面を切り替えても、選択した日のサークルだけが一覧に表示されるようにしました。", "切换页面后，社团清单只显示所选日期的社团。", "切換頁面後，社團清單只顯示所選日期的社團。", "Keep the circle list on the selected date when switching views.", "화면을 전환해도 선택한 날짜의 서클만 목록에 표시됩니다."],
   "Find four C109 cosplay areas and their daily hours on the 3D map.": ["C109のコスプレエリア4か所の場所と利用時間を立体マップで確認できます。", "立体地图新增 C109 四个 Cosplay 区域的导航和每日时段。", "立體地圖新增 C109 四個 Cosplay 區域的導覽和每日時段。", "Find four C109 cosplay areas and their daily hours on the 3D map.", "입체 지도에서 C109 코스프레 구역 네 곳의 위치와 날짜별 이용 시간을 확인하세요."],
   "East 8 indoor & outdoor": ["東8（屋内・屋外）", "东8馆内外", "東8館內外", "East 8 indoor & outdoor", "동8 실내·야외"],
   "Outside East 7 · Antenna": ["東7外アンテナサイト", "东7馆外天线区", "東7館外天線區", "Outside East 7 · Antenna", "동7 야외 안테나 사이트"],

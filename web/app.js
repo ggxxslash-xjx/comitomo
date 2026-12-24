@@ -1066,6 +1066,7 @@ function circleList(board) {
     const urgent=['sold','low','limited'].find(state=>stock.some(product=>product.stock===state));
     const origin=inheritedEdition(circle);
     const itemCount=products.length?products.length+' '+tr('Product count suffix'):tr('No items yet');
+    const rowDate=eventDays.includes(circle.day)?'<small class="circle-date">'+edition.month+'/'+edition.dates[circle.day-1]+'</small>':'';
     const status=(ui.allCircles?pill(circle.day?'Day '+circle.day:tr('Date unconfirmed'),circle.day?'blue':'orange'):'')+(urgent?stockBadge({stock:urgent}):'')+priorityBadge(circle.priority)+
       (origin?pill(tr('Carried over from {event}',{event:origin}),'gray'):'');
     const visible=products.filter(product=>!product.privateHistory);
@@ -1075,7 +1076,7 @@ function circleList(board) {
       (visible.length?'<div class="sample-products own-gallery">'+visible.map(product=>galleryProduct(circle,product,group)).join('')+'</div>':''):'';
     const refresh='<button type="button" class="circle-refresh" data-action="circle-refresh" data-id="'+esc(circle.id)+'" aria-label="'+esc(tr('Update circle from X')+' · '+circle.name)+'">'+
       icon('refresh')+'<span>'+tr('Update')+'</span><span>'+tr('Let go to update')+'</span></button>';
-    return '<div class="circle-entry">'+exampleLabel(circle)+'<div class="circle-swipe">'+refresh+'<div class="circle-row"><span class="circle-title">'+(cover(circle) || coverPlaceholder(circle.name))+'<button type="button" class="grow circle-open" data-action="circle-open" data-id="'+esc(circle.id)+'"'+dayAttribute(circle.day)+'><b>'+esc(circle.name)+'</b><small>'+esc([artist,circle.x && titleKey(circle.name)!==titleKey('@'+circle.x)?'@'+circle.x:'',itemCount].filter(Boolean).join(' · '))+'</small>'+inlineMediaNote(circle)+'</button></span><span class="cell place">'+esc(circle.booth || tr('Not set'))+'<small>'+esc(circle.hall?zoneLabel(circle.hall):tr('Hall not set'))+'</small></span><span class="cell">'+(shared?pill(tr('Group'),'blue','team'):pill(tr('Local'),'gray','lock'))+'</span><span class="cell circle-status">'+status+'</span><span class="cell row-chevron">'+icon('chevron')+'</span></div></div>'+plan+'</div>';
+    return '<div class="circle-entry">'+exampleLabel(circle)+'<div class="circle-swipe">'+refresh+'<div class="circle-row"><span class="circle-title">'+(cover(circle) || coverPlaceholder(circle.name))+'<button type="button" class="grow circle-open" data-action="circle-open" data-id="'+esc(circle.id)+'"'+dayAttribute(circle.day)+'><b>'+esc(circle.name)+'</b><small>'+esc([artist,circle.x && titleKey(circle.name)!==titleKey('@'+circle.x)?'@'+circle.x:'',itemCount].filter(Boolean).join(' · '))+'</small>'+inlineMediaNote(circle)+'</button></span><span class="cell place">'+esc(circle.booth || tr('Not set'))+'<small>'+esc(circle.hall?zoneLabel(circle.hall):tr('Hall not set'))+'</small>'+rowDate+'</span><span class="cell">'+(shared?pill(tr('Group'),'blue','team'):pill(tr('Local'),'gray','lock'))+'</span><span class="cell circle-status">'+status+'</span><span class="cell row-chevron">'+icon('chevron')+'</span></div></div>'+plan+'</div>';
   }).join('');
   const empty=circles.length!==visibleCircles.length || ui.q || ui.visibility!=='all' || ui.stock!=='all' || ui.priority!=='all'?tr('No circles match these filters.'):tr(ui.allCircles?'No circles saved for this edition yet.':'No circles for this day yet.');
   const outside=accountQuery && !ui.allCircles && local.circles.some(c=>c.day!==ui.day && handle(c.x).includes(accountQuery));
@@ -3791,16 +3792,22 @@ async function act(action,target,day=ui.day) {
     panel?.querySelector('h2')?.focus({preventScroll:true});
     panel?.scrollIntoView({block:'start'});
   }
-  else if (action==='nav') { ui.tab=target; render(); }
+  else if (action==='nav') {
+    if (target==='circles' && ui.tab!=='circles') ui.allCircles=false;
+    ui.tab=target;
+    render();
+  }
   else if (action==='mode') {
+    ui.allCircles=false;
     ui.mode=target;
     ui.tab=target==='day'?'route':'circles';
     render();
     runWatch();
   } else if (action==='day') {
     const date=Number(target);
-    if (!eventDays.includes(date) || date===ui.day && !(ui.tab==='circles' && ui.allCircles)) return;
-    if (ui.tab==='circles') ui.allCircles=false;
+    if (!eventDays.includes(date) || date===ui.day && !ui.allCircles) return;
+    // A date selection applies to the circle list even from the route, team or ledger.
+    ui.allCircles=false;
     mapGPS=null; ui.day=date; ui.meetingPin=null; ui.mapHall=''; ui.mapZoom=1; ui.mapPin=null; ui.mapFocus=null;
     persist(); render();
     root.querySelector('.day-btn.active')?.focus({preventScroll:true});
@@ -4885,7 +4892,8 @@ function openViewer(profile) {
   pendingSave=saved.pendingSave || null;
   queuedRevision=saved.queuedRevision ?? (writePending?memberRevision(snapshot):null);
   ui.day=eventDays.includes(saved.day)?saved.day:defaultDay;
-  ui.allCircles=saved.allCircles ?? local.circles.some(circle=>!circle.day);
+  // Keep undated imports discoverable, but discard stale all-days filters on a dated list.
+  ui.allCircles=saved.allCircles!==false && local.circles.some(circle=>!circle.day);
   ui.monitor=!!saved.monitor;
   ui.sortColumn=Object.hasOwn(sortColumns,saved.sortColumn)?saved.sortColumn:'';
   ui.sortDesc=!!saved.sortDesc;
@@ -4902,7 +4910,7 @@ function openViewer(profile) {
     if (['circles','team','ledger','route'].includes(resumeView.tab)) ui.tab=resumeView.tab;
     if (['prep','day'].includes(resumeView.mode)) ui.mode=resumeView.mode;
     if (eventDays.includes(resumeView.day)) ui.day=resumeView.day;
-    ui.allCircles=!!resumeView.allCircles;
+    ui.allCircles=ui.tab==='circles' && ui.mode==='prep' && ui.allCircles && !!resumeView.allCircles;
     requestAnimationFrame(()=>window.scrollTo(0,resumeView.scroll || 0));
   }
   render();
