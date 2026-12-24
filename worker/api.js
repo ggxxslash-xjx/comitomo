@@ -1,6 +1,6 @@
 import {venueId} from '../web/venue-ids.js';
 import {stockAnalysisInstructions,menuAnalysisInstructions} from './x-prompts.js';
-import {conflictsWithComitia,menuEditions,menuScore,menuSources,announcementDay,watchObservations} from './announcements.js';
+import {conflictsWithComitia,menuEditions,menuScore,menuSources,menuWords,menuPreview,announcementDay,watchObservations} from './announcements.js';
 import {sendSiteEmail,emailAuthRoute,emailLoginConfigured,findEmailInvite,emailInviteViewer,activeEmailViewer} from './email-auth.js';
 import {c108Artwork,c108Samples} from '../web/c108-samples.js';
 import {passageDay,defaultEdition,editions,mentionsComitia,editionExists,editionEnded} from '../web/events.js';
@@ -762,7 +762,7 @@ function publicAnalysisResult(items,posts,source,usage) {
     source:source || (posts.length===1 ? reference(posts[0]) : ''),usage
   };
 }
-const menuTerms='(お品書き OR おしながき OR 頒布物 OR 新刊 OR 新刊セット OR 販売グッズ一覧 OR 物販一覧 OR 販売商品一覧)';
+const menuTerms='(お品書き OR おしながき OR 頒布物 OR 頒布物MENU OR 頒布物メニュー OR 新刊 OR 新刊セット OR 販売グッズ一覧 OR 物販一覧 OR 販売商品一覧)';
 const archiveSearch={C108:{start_time:'2026-07-15T00:00:00Z',end_time:'2026-08-17T00:00:00Z'}};
 async function searchMenuPosts(env,account,event) {
   const dates=archiveSearch[event];
@@ -1029,7 +1029,7 @@ export async function discoverMenu(db,env,input) {
   if (!post) return {circle,items:[]};
   const cached=await readPublicResource(db,publicMenuKey(event,post.id));
   const menuLink=post.menuLinks?.[0];
-  const menuArt=/お品書き|おしながき|頒布物一覧/.test(post.text)?menuArtwork(post.images):undefined;
+  const menuArt=artworkMenu(post)?menuArtwork(post.images):undefined;
   if (cached?.items?.length) return {...cached,circle,menuArt,menuLink,cached:true};
   if (source && !post.images.length && menuLink) {
     const related=await searchMenuPosts(env,account,event);
@@ -1042,7 +1042,6 @@ export async function discoverMenu(db,env,input) {
 }
 const exhibitorMenu=text=>/企業ブース|[西南]\s*[34](?:[・、/]4)?\s*(?:ホール|館|\s+\d{3,4})|会場(?:販売|物販|限定)/.test(text) &&
   /(?:グッズ|物販|販売商品|販売物|販売品|商品)(?:の)?(?:一覧|リスト|ライン(?:ナ|ア)ップ)|物販メニュー/.test(text);
-const menuWords=/品書き|おしながき|おし書き|お品がき|オシナガキ|頒布(?:物|品)?(?:一覧|リスト)|お品書/;
 const cutWords=/サークル[・ ]?カット|サクカ/;
 const placementWords=/(?:あなた|貴方)のサークル.{0,180}配置され(?:ました|ています)|(?:[東西南]地区|ブロック).{0,80}配置され(?:ました|ています)/s;
 function artworkWindow(event) {
@@ -1072,7 +1071,7 @@ function artworkEdition(post,event) {
 function artworkMenu(post) {
   const text=post.text.normalize('NFKC');
   if (/通販限定|通販のみ|事後通販|通販専用/.test(text) && !/会場(?:販売|物販|限定|頒布)/.test(text)) return false;
-  return (menuWords.test(text) || exhibitorMenu(text)) && !/今夜公開予定|後日公開|作成中|準備中|後日.{0,6}公開/.test(text);
+  return (menuWords.test(text) || exhibitorMenu(text)) && !menuPreview.test(text);
 }
 
 // Preserve the photo even on failure. Never forward raw provider errors.
@@ -1211,7 +1210,7 @@ export async function editionArtwork(db,env,input) {
   let posts=prior;
   if (refreshCircle || (needCover && !hasCover(prior)) || (wantMenu && !hasMenu(prior))) {
     try {
-      const queryTerms=[...eventTerms,...(wantMenu?['お品書き','おしながき','頒布物一覧','販売グッズ一覧','物販一覧','販売商品一覧']:[]),...(needCover?['サークルカット','サクカ','表紙']:[])];
+      const queryTerms=[...eventTerms,...(wantMenu?['お品書き','おしながき','頒布物一覧','頒布物MENU','頒布物メニュー','販売グッズ一覧','物販一覧','販売商品一覧']:[]),...(needCover?['サークルカット','サクカ','表紙']:[])];
       const fetched=await search('from:'+account+' ('+queryTerms.join(' OR ')+')');
       if (incremental) {
         // Avoid expanding media on every unrelated announcement. Fetch only

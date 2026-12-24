@@ -2462,6 +2462,9 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
                   (!need.menu || prior.menu) && (!profileNeeded || prior.profile) && (!refreshCircle || prior.swipe)) query.after=prior.through;
               // Only a deliberate swipe may reopen the older window for an unfilled v127 cover.
               if (refreshCircle && need.cover && !prior?.allocations) delete query.after;
+              // A swipe can recover a previously missed sheet. Do not reset a whole batch's cursors.
+              if (refreshCircle && need.menu && !circle.menuSource && !menuReference(circle) && !prior?.menuTitles) delete query.after;
+              checkpoint.menuTitles=need.menu && (!query.after || !!prior?.menuTitles);
               if (checkDay && query.after) query.checkDay=true;
               checkpoint.allocations=need.cover && (!query.after || !!prior?.allocations);
             }

@@ -151,3 +151,23 @@ test('an exhibitor sales sheet retains both pages and ignores mail-order promoti
   assert.deepEqual(result.placement,{day:0,hall:'西4',booth:'1271'});
   assert.equal(result.circleName,user.name);
 });
+
+test('caption-only distribution menu titles qualify without a booth and keep all attached pages',async t=>{
+  const row=(id,text)=>({id,text,author_id:user.id,attachments:{media_keys:['a','b']}});
+  const sheet=row('93451','C109 Cloud Garden 頒布物MENUです');
+  const data=[row('93458','C109 頒布物MENUは後日公開'),row('93457','C109 頒布物メニュー 準備中'),
+    row('93456','C109 頒布物MENU 通販専用'),row('93455','C109 頒布物MENUは明日公開予定'),
+    row('93454','COMITIA 頒布物MENU'),row('93453','C108 頒布物MENU'),row('93452','C109 Cafe MENU'),sheet];
+  const media=['a','b'].map(media_key=>({media_key,type:'photo',url:'https://pbs.twimg.com/media/'+media_key+'.png'}));
+  const {calls,run}=fixture(t,url=>url.pathname.endsWith('/all')?{data,includes:{users:[user]}}:
+    {data:sheet,includes:{users:[user],media}});
+  const knownSource='https://x.com/i/web/status/93451';
+  for (const title of ['頒布物MENUです','頒布物 Ｍｅｎｕ','頒布物のメニュー','頒布品 menu']) {
+    sheet.text='C109 Cloud Garden '+title;
+    const result=await run({knownSource});
+    assert.equal(result.source,knownSource,title);
+    assert.equal(result.menuArt.pages.length,1);
+    assert.equal(result.unchanged,true);
+    assert.deepEqual(calls.splice(0).map(c=>c.pathname),['/2/tweets/search/all','/2/tweets/93451']);
+  }
+});

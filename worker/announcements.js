@@ -8,7 +8,9 @@ export function conflictsWithComitia(post,event) {
   return mentionsComitia(post.authorName) && !menuEditions(post.text).includes(event) &&
     !post.text.normalize('NFKC').includes(editions[event]?.season);
 }
-const menuCaption=/お品書き|おしながき|頒布物一覧/;
+// Match a distribution heading, never a standalone cafe or restaurant menu.
+export const menuWords=/品書き|おしながき|おし書き|お品がき|オシナガキ|お品書|頒布(?:物|品)?\s*(?:の\s*)?(?:一覧|リスト|メニュー|menu(?![a-z]))/i;
+export const menuPreview=/今夜公開予定|後日公開|作成中|準備中|後日.{0,6}公開|頒布(?:物|品)?[^\n]{0,16}(?:公開予定|投稿予定|明日公開)/i;
 const stockSignals={
   sold:/完売(?!間近|寸前|しそう|見込|まで)|売り切(?!れそう)|品切(?!れそう)|売切|售罄|切货|(?<!almost )sold[ -]?out(?! soon)/i,
   low:/残り|残部|残少|僅少|在庫少|完売間近|あと(?:わずか|少し)|少量|告急|low stock|almost sold out|few left/i,
@@ -18,7 +20,7 @@ const stockSignals={
 export function menuScore(post,event) {
   const text=post.text.normalize('NFKC'), named=menuEditions(text);
   if (conflictsWithComitia(post,event) || named.length && !named.includes(event)) return 0;
-  const menu=menuCaption.test(text), photos=post.images?.length>0;
+  const menu=menuWords.test(text) && !menuPreview.test(text), photos=post.images?.length>0;
   const preview=/配信告知|お品書きを?出します|お品書き.*(?:忘れ|今夜公開)|予約開始/.test(text);
   return Math.max(1,2+(menu?10:0)+(photos?3:0)+(menu && photos?12:0)+(named.includes(event)?5:0)+
     (text.includes(editions[event].season)?2:0)+(menu && /[東西南][1-8]?\s*[A-Zア-ンあ-ん][-ー]?\d/i.test(text)?3:0)-(preview?12:0));

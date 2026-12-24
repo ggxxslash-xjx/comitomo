@@ -17,6 +17,7 @@ for (const engine of [webkit,chromium]) {
         day:2,hall:'',booth:'',memo:'local only',mediaNextAt:Date.now()+86400000,
         products:i?[]:[{id:'old',name:'既刊',kind:'single',qty:2,memo:'private',bought:0},{id:'changed',name:'見本集',price:700,kind:'single',qty:1,bought:0}]}));
       circles[0].artworkSync={event:'C109',account:'mock_swipe',cover:true,menu:true,profile:true,swipe:true,through:Date.now()-600000};
+      circles[1].artworkSync={...circles[0].artworkSync,account:'fixture_1',allocations:true};
       const local={name:'QA',circles,activeDays:[1,2,3],notices:[],checks:{},claims:{},tickets:{},starts:{},completed:[],currentSpot:{},visited:{},shortfalls:[]};
       localStorage.setItem('comike-together-v1',JSON.stringify({local,token:''}));
     });
@@ -93,6 +94,7 @@ for (const engine of [webkit,chromium]) {
     await mouse.move(a,box.y+20);await mouse.down();await mouse.move(a-124,box.y+20,{steps:8});await mouse.up();
     const apply=dialog.locator('[data-action=use-circle-update]');
     await apply.waitFor();
+    assert.equal(queries[1].after,undefined,'a legacy cursor must not hide an earlier menu on swipe');
     assert.equal((await saved())[1].name,'Fixture 1');
     await apply.tap();
     assert.equal((await saved())[1].name,'架空文庫');
