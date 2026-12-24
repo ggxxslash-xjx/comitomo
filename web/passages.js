@@ -9,7 +9,8 @@ const halls=[...east,...west,...south];
 const upper=new Map([['西3','upperWest'],['西4','west4'],['南3','upperSouth'],['南4','south4']]);
 const passageHall=hall=>upper.get(hall) || (halls.includes(hall)?hall:'');
 const labels={
-  east8:'East 8 · cosplay area',link:'Link Space',gallery:'East Galleria',bridge:'North Concourse / bridge',
+  east8:'East 8 indoor & outdoor',antenna:'Outside East 7 · Antenna',garden:'Conference Tower garden',
+  link:'Link Space',gallery:'East Galleria',bridge:'North Concourse / bridge',
   dining:'North restaurants / garden',central:'Entrance Hall',concourse:'South Concourse',atrium:'West Atrium',
   crossing:'West–South outdoor passage',upperWest:'West 3',west4:'West 4',roof:'Rooftop exhibition area',
   upperSouth:'South 3',south4:'South 4',near:'South 1 side · escalator / lift',middle:'South centre · stairs / escalator',
@@ -25,6 +26,7 @@ const location=id=>title(id)+' · '+floor(id)+'F';
 // detour must never become an indoor shortcut.
 const twoWay=[
   ...east.slice(0,3).map(h=>[h,'gallery']),[v.east7,'link'],['east8','link'],['link','gallery'],
+  [v.east7,'antenna'],['dining','garden'],
   ['gallery','bridge'],['bridge','central'],['bridge','dining'],['central','concourse'],
   ['concourse','atrium'],...west.map(h=>['atrium',h]),
   ['atrium','crossing'],['crossing',v.south1],[v.south1,v.south2],
@@ -40,6 +42,8 @@ const directed=[
 const connections=[...twoWay,...twoWay.map(([a,b])=>[b,a]),...directed];
 const selectable=places.filter(id=>connections.some(([a])=>a===id));
 function instruction(a,b) {
+  if (a==='antenna'||b==='antenna') return 'Follow outdoor signs at East 7';
+  if (a==='garden'||b==='garden') return 'Follow garden signs outside Conference Tower 1F';
   if(a==='atrium' && b==='concourse') return 'Use the stairs up if permitted';
   if(a==='event' && b==='roof') return 'Check the rooftop stairs';
   if((a==='atrium' && b==='roof')||(a==='upperWest' && b==='concourse')) return 'Follow the escalator direction';
@@ -195,6 +199,9 @@ export function passageGuide(root,request,esc,persist) {
     }
     if (key==='depart' && places.includes(b.dataset.exit)) {
       s.end=b.dataset.exit; s.pin=''; s.level=0; s.zoom=false;
+    }
+    if (key==='cosplay' && places.includes(b.dataset.area)) {
+      s.end=b.dataset.area; s.pin=''; s.level=0; s.zoom=false; s.history=false;
     }
     if (key==='history') {
       s.history=!s.history;

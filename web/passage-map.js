@@ -5,6 +5,7 @@ import {t,locale} from './locale.js';
 
 const atlas={
   [v.east7]:[44,295,1],east8:[43,346,1],[v.east3]:[87,365,1],[v.east2]:[128,382,1],[v.east1]:[169,399,1],
+  antenna:[26,252,1],garden:[254,285,1],
   link:[86,321,1],gallery:[183,361,1],dining:[210,302,1],
   [v.west1]:[257,355,1],[v.west2]:[299,373,1],atrium:[296,333,1],crossing:[349,311,1],
   [v.south1]:[395,330,1],[v.south2]:[443,310,1],taxi:[356,407,1],bus:[427,407,1],
@@ -23,6 +24,7 @@ const codes={
   ja:['東','西','南'],zh:['东','西','南'],'zh-TW':['東','西','南'],en:['E','W','S'],ko:['동','서','남']
 };
 const captions={
+  antenna:['Antenna label',54,-17],garden:['Garden label',42,5],
   link:['Link space label',7,-30],gallery:['Galleria label',-8,-32],atrium:['Atrium label',-34,-27],
   bridge:['North bridge',-56,5],central:['Entrance label',-13,-32],concourse:['South concourse',0,-29],
   connector:['South link',54,5],exit:['Plaza label',19,42],event:['Event label',12,-23],
@@ -36,7 +38,7 @@ const centers={
   upperWest:[247,62],west4:[289,44],upperSouth:[368,47],south4:[416,27]
 };
 const port=id=>centers[id]||atlas[id];
-const sheets={0:'-10 0 510 450',1:'0 252 500 198',2:'0 86 500 189',4:'164 0 336 101'};
+const sheets={0:'-10 0 510 450',1:'0 216 500 234',2:'0 86 500 189',4:'164 0 336 101'};
 const svgText=(x,y,value,cls='')=>'<text x="'+x+'" y="'+y+'" class="'+cls+'">'+value+'</text>';
 function slab(x,y,a,b,tint,depth=8) {
   const [face,left,right]=colors[tint],k=.42;
@@ -56,7 +58,9 @@ function deck(level) {
     span([atlas.rinkai,atlas.exit,atlas.yuri],14)+span([atlas.central,atlas.exit],18)+
     span([atlas.exit,atlas.event,atlas.connector,atlas.near,atlas.far],17)+slab(241,178,25,25,'neutral')+
     slab(241,222,17,18,'plaza')+slab(338,207,15,15,'plaza');
-  return span([[65,304],atlas.link,[199,368]],18)+span([port('east8'),atlas.link],14)+
+  return span([atlas.antenna,port(v.east7)],12)+span([atlas.dining,atlas.garden],12)+
+    slab(26,252,16,16,'plaza')+slab(254,285,16,16,'plaza')+
+    span([[65,304],atlas.link,[199,368]],18)+span([port('east8'),atlas.link],14)+
     slab(296,333,23,29,'neutral')+span([atlas.atrium,atlas.crossing,port(v.south1),port(v.south2)],17)+
     slab(210,302,16,16,'neutral')+span([atlas.taxi,atlas.bus],18);
 }
@@ -97,6 +101,30 @@ function routeLine(a,b,active) {
   return '<g data-guide-segment="'+a+' '+b+'">'+path(pts,'white',10)+path(pts,color,6)+
     (active?path(pts,'#a5dfff',3,'class="stack-flow" stroke-dasharray="4 14"'):'')+arrow+'</g>';
 }
+// C109 posted schedule (JST). These are destinations, not live opening reports.
+const cosplay={
+  east8:{name:'East 8 indoor & outdoor',from:'10:30',badge:[19,368]},
+  antenna:{name:'Outside East 7 · Antenna',from:'13:00',badge:[26,229]},
+  roof:{name:'Rooftop exhibition area',from:'12:00',badge:[314,27]},
+  garden:{name:'Conference Tower garden',from:'10:30',badge:[239,311]}
+};
+function camera(id) {
+  if (!Object.hasOwn(cosplay,id)) return '';
+  const [x,y]=cosplay[id].badge;
+  return '<g transform="translate('+x+' '+y+')" aria-hidden="true">'+dot(0,0,12,'#7537a0')+
+    '<path fill="white" d="M-7 -4H-4L-3 -6H3L4 -4H7V5H-7Z"/>'+dot(0,0,3,'#7537a0','none')+'</g>';
+}
+function areaButtons(s) {
+  const buttons=Object.entries(cosplay).map(([id,area])=>{
+    const until=s.day===3||id==='antenna'?'16:00':'16:30';
+    return '<button type="button" data-path="cosplay" data-area="'+id+'" aria-pressed="'+(s.end===id)+'">'+
+      '<span>'+t(area.name)+'</span><small>'+floor(id)+'F · '+area.from+'–'+until+'</small></button>';
+  }).join('');
+  return '<div class="stack-cosplay"><div><strong>'+t('Cosplay areas · schedule (JST)')+'</strong>'+
+    '<a target="_blank" rel="noopener noreferrer" href="https://www.comiket.co.jp/info-p/C109/images/C109CosAreaMap.png">'+t('Official area map')+' ↗</a></div>'+
+    buttons+'<div>'+t('Weather and crowds may change access. Follow staff.')+'</div>'+
+    (!s.start&&Object.hasOwn(cosplay,s.end)?'<strong role="status">'+t('Choose your location to see the route.')+'</strong>':'')+'</div>';
+}
 function landmark(id,s,route,avoid,location) {
   const [x,y]=atlas[id],[u,w]=port(id),caption=captions[id];
   const start=s.start===id,end=s.end===id,blocked=avoid.has(id),selected=s.pin===id;
@@ -108,7 +136,7 @@ function landmark(id,s,route,avoid,location) {
     route.includes(id)?dot(u,w,5,'white','#263bd3',3):caption?dot(u,w,5,'#798ca9'):'';
   const stem=caption?path([[x,y],[x+offset*.72,y+(caption[2]-4)*.72]],'#8fa0bd',1.5):'';
   return '<g role="button" tabindex="0" data-path="pin" data-landmark="'+id+'" aria-label="'+location(id)+'" aria-pressed="'+selected+'">'+
-    stem+captionText+point+'<ellipse cx="'+x+'" cy="'+y+'" rx="22" ry="19" fill="transparent"/>'+
+    stem+captionText+camera(id)+point+'<ellipse cx="'+x+'" cy="'+y+'" rx="22" ry="19" fill="transparent"/>'+
     '<circle class="stack-ring" cx="'+u+'" cy="'+w+'" r="14" fill="none" stroke-width="2.5"/></g>';
 }
 // Historical exterior path is drawn separately. It is never an edge in
@@ -163,6 +191,7 @@ export function passageMap(s,route,avoid,location,selectable) {
     (s.pin?'<div class="stack-choice"><strong>'+location(s.pin)+'</strong>'+
       (!selectable.includes(s.pin)?'':button('origin','Start here'))+button('target','Go here')+'</div>':
       '<div class="stack-tip">'+t('Tap a landmark to set your route')+'</div>')+
+    areaButtons(s)+
     '<div class="stack-exits"><strong>'+t('Exit')+'</strong>'+['rinkai','yuri','taxi','bus'].map(id=>
       '<button type="button" data-path="depart" data-exit="'+id+'" aria-pressed="'+(s.end===id)+'">'+t(captions[id][0])+'</button>').join('')+'</div>'+
     reference(s)+'</div>';

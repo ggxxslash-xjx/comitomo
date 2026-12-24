@@ -824,6 +824,11 @@ html.standalone-app{
 .guide-list summary{padding:8px 0;cursor:pointer;color:var(--blue-dark);font-weight:600}
 @media(prefers-reduced-motion:no-preference){.stack-flow{animation:stack-direction 1.3s linear infinite}}
 @keyframes stack-direction{to{stroke-dashoffset:-36}}
+.stack-cosplay{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:8px 4px;border-top:1px solid var(--line);font-size:.76rem;color:var(--muted)}
+.stack-cosplay>div,.stack-cosplay>strong{grid-column:1/-1}
+.stack-cosplay>div:first-child{display:flex;flex-wrap:wrap;gap:3px 8px;justify-content:space-between;color:#7537a0}
+.stack-cosplay button{display:flex;flex-direction:column;gap:2px;padding:6px 2px;font-size:.79rem;line-height:1.25;white-space:normal;overflow-wrap:anywhere}
+.stack-cosplay button small{font-size:.73rem;font-weight:500;font-variant-numeric:tabular-nums}
 .stack-exits{display:flex;align-items:center;gap:5px;flex-wrap:wrap;border-top:1px solid var(--line);padding:7px 3px 3px;font-size:.78rem}
 .stack-exits button{flex:auto;padding:4px;min-height:34px;font-size:.78rem}
 .stack-reference{margin:4px 2px 1px;border-radius:7px;background:#fff5e4;color:#874506;font-size:.78rem}

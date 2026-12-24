@@ -2,9 +2,30 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
+import {passageMap,floor} from '../web/passage-map.js';
 import {passageDay} from '../web/events.js';
 import {passageRoute,passageOrigin} from '../web/passages.js';
 import {passageFeed,passageBulletins} from '../worker/api.js';
+
+test('C109 cosplay areas are reachable landmarks with daily JST schedules',()=>{
+  for (const [id,level] of [['east8',1],['antenna',1],['garden',1],['roof',4]]) {
+    assert.equal(floor(id),level);
+    assert.equal(passageRoute('东1',id).at(-1),id);
+    assert.equal(passageRoute(id,'西2').at(-1),'西2');
+    assert.deepEqual(passageRoute('东1',id,new Set([id])),[]);
+  }
+  assert.deepEqual(passageRoute('antenna','east8'),['antenna','东7','link','east8']);
+  assert.deepEqual(passageRoute('东1','garden',new Set(['dining'])),[]);
+  assert.deepEqual(passageRoute('东3','antenna',new Set(['link'])),[]);
+  for (const day of [1,2,3]) {
+    const html=passageMap({day,end:'garden'},[],new Set(),id=>id,[]);
+    const close=day===3?'16:00':'16:30';
+    const times=[...html.matchAll(/data-area="(\w+)"[^<]*<span>[^<]*<\/span><small>([^<]+)/g)];
+    assert.deepEqual(Object.fromEntries(times.map(([,id,hours])=>[id,hours])),{
+      east8:'1F · 10:30–'+close,antenna:'1F · 13:00–16:00',roof:'4F · 12:00–'+close,garden:'1F · 10:30–'+close
+    });
+  }
+});
 
 const at=Date.parse('2026-12-29T02:00:00Z');
 const sample={id:'11111',author_id:'12345',created_at:new Date(at-10000).toISOString(),text:'東西連絡通路は通行止めです'};

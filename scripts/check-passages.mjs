@@ -36,6 +36,25 @@ for (const engine of [webkit,chromium]) {
     const plane=()=>page.locator('[data-storey]').evaluateAll(nodes=>nodes.map(n=>Number(n.dataset.storey)));
     const tap=id=>page.locator('[data-landmark="'+id+'"] ellipse').last().click();
     const segments=()=>page.locator('[data-guide-segment]').count();
+    assert.equal(await page.locator('.stack-cosplay [data-area]').count(),4);
+    for (const dest of ['east8','antenna','roof','garden']) {
+      const area=page.locator('[data-area="'+dest+'"]');
+      await area.click();
+      assert.equal(await area.getAttribute('aria-pressed'),'true');
+      assert.equal(await picker('end').inputValue(),dest);
+      assert.equal(await page.locator('.guide-steps li').last().getAttribute('data-node'),dest);
+      assert.ok(await segments()>0);
+    }
+    assert.ok(await page.locator('.stack-cosplay').evaluate(el=>el.scrollWidth<=el.clientWidth));
+    await show(1);
+    await tap('antenna');
+    await button('origin').click();
+    assert.equal(await picker('start').inputValue(),'antenna');
+    await tap('garden');
+    await button('target').click();
+    assert.equal(await picker('end').inputValue(),'garden');
+    await picker('start').selectOption('东1');
+    assert.equal(calls.length,0);
     await picker('end').selectOption('atrium');
     assert.deepEqual(await plane(),[1,2,4]);
     assert.equal(await segments(),5);
