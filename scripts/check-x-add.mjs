@@ -179,6 +179,16 @@ for (const engine of [webkit,chromium]) {
     assert.equal(pinned.name,response.circleName);
     assert.equal(pinned.booth,response.placement.booth);
     assert.equal(pinned.shared,false);
+    for(const [account,booth,hall] of [['qa_short','ス-14','东2'],['qa_unclear','A-12','']]) {
+      response={status:'found',placement:{day:3,booth},source:'https://x.com/'+account};
+      await search('@'+account);
+      assert.equal(await preview.locator('[name=day]').inputValue(),'3');
+      assert.equal(await preview.locator('[name=hall]').inputValue(),hall);
+      assert.equal(await preview.locator('[name=booth]').inputValue(),booth);
+      await confirm();
+      const added=(await saved()).find(c=>c.x===account);
+      assert.deepEqual([added.day,added.hall,added.booth],[3,hall,booth]);
+    }
     assert.deepEqual(errors,[]);
     console.log(engine.name()+': X add, dates, duplicates, daily lists, offline and limits passed');
   } finally { await browser.close(); }

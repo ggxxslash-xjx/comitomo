@@ -793,7 +793,9 @@ function withDisplayPlacement(base,display,event,account) {
   if (!compatiblePlacement(old,placement)) {
     return {artist,status:'ambiguous',retryAt:base.retryAt};
   }
-  if (old && (!placement.booth || old.booth && old.hall?.length>=placement.hall.length)) return result;
+  if (old && (!placement.booth || old.booth && (!placement.hall ||
+      /[ab]$/i.test(old.booth) && !/[ab]$/i.test(placement.booth) ||
+      old.hall?.length>=placement.hall.length))) return result;
   return {...result,status:'found',placement,source:'https://x.com/'+account};
 }
 const otherParticipation=/一般参加|売り子|他サークル.*委託|お手伝い|ゲスト参加/;
@@ -875,7 +877,7 @@ export async function discoverBooth(db,env,input,actor) {
   if (result.status==='withdrawn') return {status:'missing',retryAt};
   const profileDays=datedBooths(display,event);
   const shown=xDisplayName(display,event);
-  if (shown.explicit && shown.placement?.booth && result.placement?.booth && shown.placement.day!==result.placement.day &&
+  if (shown.explicit && shown.placement?.hall && shown.placement.booth && result.placement?.booth && shown.placement.day!==result.placement.day &&
       posts.some(p=>sourceKey(p.id)===result.source && menuEditions(p.text).includes(event))) {
     profileDays.push({place:shown.placement},{place:result.placement});
   }
@@ -1274,7 +1276,7 @@ export async function editionArtwork(db,env,input) {
   });
   const displayDays=datedBooths(liveDisplay,event);
   const display=xDisplayName(liveDisplay,event);
-  if (display.explicit && display.placement?.booth && allEntries.some(e=>
+  if (display.explicit && display.placement?.hall && display.placement.booth && allEntries.some(e=>
       e.place.day!==display.placement.day && menuEditions(e.post.text).includes(event))) {
     displayDays.push({place:display.placement});
   }

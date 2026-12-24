@@ -112,3 +112,12 @@ test('manual cover URL keeps the two photos and requires the same author and pos
   await assert.rejects(findCircleCover(null,env,{...request,account:'qa_other'}));
   await assert.rejects(findCircleCover(null,env,{...request,source:request.source+'1'}));
 });
+
+test('manual refresh recovers a seasonal attendance day when no menu has been posted',async t=>{
+  const {calls,run}=fixture(t,url=>url.pathname.includes('/by/username/')?
+    {data:{...user,name:'試作工房☆冬コミ三日目ス14'}}:{meta:{result_count:0}});
+  const result=await run({cover:true,profile:true,refreshCircle:true,incremental:false});
+  assert.deepEqual(result.placement,{day:3,booth:'ス-14'});
+  assert.equal(result.artist,'試作工房☆');
+  assert.equal(calls.filter(u=>u.pathname.includes('/by/username/')).length,1);
+});

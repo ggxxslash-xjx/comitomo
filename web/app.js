@@ -858,13 +858,19 @@ function needsInheritedBooth(circle) {
   return !!(inheritedEdition(circle) && handle(circle.x) && !(circle.day && circle.hall && circle.booth));
 }
 const needsPersonalPlacement=circle=>!!handle(circle.x) && (placementPending(circle) || needsInheritedBooth(circle));
+function inferredHall(day,booth) {
+  if (!eventDays.includes(day) || !booth) return '';
+  return locateBooth({day,booth},EVENT)?.hall || '';
+}
 function fillInheritedBooth(circle,result,fromStoredName=false) {
   const {day,hall:rawHall,booth:rawBooth}=result.placement || {};
-  const hall=hallName(rawHall), booth=boothName(rawBooth), source=placementSource(result.source,circle.x);
+  const booth=boothName(rawBooth), source=placementSource(result.source,circle.x);
+  const hall=hallName(rawHall) || (!rawHall && inferredHall(day,booth));
   if (!eventDays.includes(day) || (!source && !fromStoredName)) return 'missing';
-  if (!rawHall && !rawBooth) {
-    if (circle.day && circle.day!==day) return 'different';
+  if (!rawHall && !hall) {
+    if (!compatiblePlacement(circle,{day,booth})) return 'different';
     circle.day=day;
+    if (booth) circle.booth ||= booth;
     if (source) circle.boothSource=source;
     return 'found';
   }
@@ -872,7 +878,7 @@ function fillInheritedBooth(circle,result,fromStoredName=false) {
   if (!compatiblePlacement(circle,{day,hall,booth})) return 'different';
   circle.day ||= day;
   if (!circle.hall || hall.startsWith(circle.hall) && hall.length>circle.hall.length) circle.hall=hall.length>1?hall:locateBooth({day,hall,booth},EVENT)?.hall || hall;
-  circle.booth ||= booth;
+  if (!circle.booth || (/\d$/.test(circle.booth) && /[ab]$/i.test(booth))) circle.booth=booth;
   if (source) circle.boothSource=source;
   return 'found';
 }
@@ -2458,7 +2464,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
                 circle.x=result.account;
                 lookupAccount=handle(result.account);
               }
-              if (!conflict && result.placement && (!circle.hall || !circle.booth || !circle.day || circle.hall.length===1)) {
+              if (!conflict && result.placement && (!circle.hall || !circle.booth || !circle.day || circle.hall.length===1 || /\d$/.test(circle.booth))) {
                 const before=[circle.day,circle.hall,circle.booth].join('/');
                 const status=fillInheritedBooth(circle,{placement:result.placement,source:result.placementSource});
                 if (circle.shared && status==='found' && before!==[circle.day,circle.hall,circle.booth].join('/')) modify(true,false);
@@ -2792,7 +2798,7 @@ function discoveryPreview(account,result,circle,placementMessage='') {
     (profile.cover?productArtwork({name:profile.name,art:profile.cover},'',true,false,true):'')+
     (circle?'':input(tr('Circle name'),'name',profile.name,'required maxlength="160"'))+
     (needsLocation?'<div class="fields triple">'+select(tr('Date'),'day',option(0,tr('Date unconfirmed'),day)+DAYS.map((d,i)=>option(i+1,d,day)).join(''))+
-    select(tr('Hall'),'hall',hallOptions(profile.hall || circle?.hall))+input(tr('Booth number'),'booth',profile.booth || circle?.booth,'maxlength="16"')+'</div>':'')+
+    select(tr('Hall'),'hall',hallOptions(profile.hall || circle?.hall || inferredHall(day,profile.booth)))+input(tr('Booth number'),'booth',profile.booth || circle?.booth,'maxlength="16"')+'</div>':'')+
     (circle?'':extraDays(result,account,day).map(entry=>check(esc(tr('Also add this day')+' · '+daySummary(entry,profile.name)),'also-'+entry.placement.day,true)).join(''))+
     (source?'<a class="artwork-source" href="'+esc(source)+'" target="_blank" rel="noopener noreferrer">'+tr('Original X post')+' ↗</a>':'')+
     (result.menuLink?'<a class="artwork-source" href="'+esc(result.menuLink)+'" target="_blank" rel="noopener noreferrer">'+tr('Open the artist’s linked menu')+' ↗</a>':'')+
@@ -2822,7 +2828,7 @@ function mergeDiscoveredCircle(planner,draft,{cid,account,result}) {
       if (draft.booth) circle.booth=draft.booth;
     } else {
       if (!circle.hall || draft.hall.startsWith(circle.hall) && (!circle.booth || circle.booth===draft.booth)) circle.hall=draft.hall || circle.hall;
-      circle.booth ||= draft.booth;
+      if (!circle.booth || (/\d$/.test(circle.booth) && /[ab]$/i.test(draft.booth) && compatiblePlacement(circle,draft))) circle.booth=draft.booth;
     }
   }
   const items=result.items.filter(item=>!circle.products.some(p=>sharedProduct(circle,p) && productKey(p)===productKey(item)));

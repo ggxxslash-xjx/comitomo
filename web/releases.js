@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:133, date:'2026-12-24', notes:['Recognize event days in compact seasonal labels.']},
   {version:132, date:'2026-12-23', notes:['Align group controls and keep meetup fields clear of the send button.']},
   {version:131, date:'2026-12-23', notes:['Choose meetup points on the venue map and use GPS to estimate your area.']},
   {version:130, date:'2026-12-23', notes:['Show item prices and remaining totals for each stop on the daily route.']},

@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {api} from '../worker/api.js';
+import {xDisplayName,compatiblePlacement,sameCircle} from '../web/core.js';
 
 const notice='◎貴方のサークル「星の見本」は、火曜日 東地区 東３ホール ア63ab に配置されました。';
 const path='/api/personal/placement';
@@ -263,4 +264,36 @@ test('circle name recheck can match an exact menu caption and the creator beside
   assert.deepEqual(m.placement,{day:3,hall:'西',booth:'め-57ab'});
   assert.ok(m.unchanged);
   assert.ok(m.menuArt);
+});
+
+test('seasonal attendance labels preserve a stated day without inventing a table half or hall',async t=>{
+  const {lookup,calls}=setup(t);
+  const query=(suffix,text)=>lookup({pin:{text},profile:{name:'試作工房☆'+suffix,pinned_tweet_id:text?'987654321':null}});
+  for(const [suffix,place] of [
+    ['冬コミ3日目ス14',{day:3,booth:'ス-14'}],
+    ['＠冬コミ・３日目【ス－１４ｂ】',{day:3,booth:'ス-14b'}],
+    ['冬コミケ三日目 東２ス14',{day:3,hall:'东2',booth:'ス-14'}],
+    ['冬コミ12/30(水)',{day:2}],['冬コミ 木曜日',{day:3}],
+    ['冬コミ1日目',{day:1}],['C109・1日目ウ29ab',{day:1,booth:'ウ-29ab'}]
+  ]) {
+    const result=await query(suffix);
+    assert.equal(result.status,'found',suffix);
+    assert.deepEqual(result.placement,place);
+    assert.equal(result.artist,'試作工房☆');
+    assert.equal(calls.length,2);
+  }
+  for (const suffix of ['冬コミ','冬コミ新刊','冬コミ3日目(火)ス14','冬コミ3日目ス14 欠席します',
+    '夏コミ3日目東ス14a','昨年の冬コミ3日目ス14','2025年冬コミ3日目ス14','冬コミ3日目ス14 COMITIA160',
+    '冬コミ3日目ス14/1日目ウ29a','冬コミ 売り子 3日目東2ス14a','冬コミ4日目ス14','C108 冬コミ3日目ス14']) {
+    assert.equal((await query(suffix)).status,'missing',suffix);
+  }
+  const old=await query('冬コミ3日目ス14','C109 3日目 東2ス14b');
+  assert.deepEqual(old.placement,{day:3,hall:'东2',booth:'ス-14b'});
+  assert.equal((await query('冬コミ3日目ス14','C109 2日目 東2ス14b')).status,'ambiguous');
+  assert.deepEqual(xDisplayName('試作☆夏コミ二日目ウ29','C108').placement,{day:2,booth:'ウ-29'});
+  const partial={day:3,hall:'东2',booth:'ス-14',name:'A',x:'qa_alpha'};
+  assert.ok(compatiblePlacement(partial,{booth:'ス-14b'}));
+  assert.ok(!compatiblePlacement(partial,{booth:'ス-13b'}));
+  assert.ok(!compatiblePlacement({booth:'ス-14a'},{booth:'ス-14b'}));
+  assert.ok(!sameCircle(partial,{...partial,name:'B',x:'qa_beta'}));
 });

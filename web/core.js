@@ -71,6 +71,8 @@ export function dayNumber(value, fallback = 2, event = defaultEdition) {
 const boothPattern = /([\p{Script=Hiragana}\p{Script=Katakana}A-Za-z]{1,2})[\s–－-]*(\d{1,3})\s*[-–－]?\s*(ab|a|b)(?![a-z])/iu;
 export function boothName(value) {
   const text = norm(value).replace(/ホール|ブロック|スペース|地区/g, ' ').replace(/[「」“”]/g, '').replace(/[aA]\s*[・/／]\s*[bB]/g, 'ab');
+  const whole=text.match(/^([ァ-ンぁ-んA-Za-z])\s*[-–－]?\s*(\d{1,2})$/);
+  if (whole && Number(whole[2])) return whole[1]+'-'+whole[2].padStart(2,'0');
   const code = text.match(boothPattern);
   if (!code) return '';
   return code[1] + '-' + code[2].padStart(2, '0') + code[3].toLowerCase();
@@ -81,8 +83,9 @@ export function circleKey(c) {
 export function sameCircle(a,b) {
   if (a.day !== b.day) return false;
   if (a.hall && b.hall && a.hall !== b.hall && !a.hall.startsWith(b.hall) && !b.hall.startsWith(a.hall)) return false;
-  if (!compatibleBooth(a.booth,b.booth)) return false;
-  return !!(a.booth && b.booth && a.hall && b.hall) || !!(a.x && a.x===b.x) || circleKey(a) === circleKey(b);
+  if (!compatibleBooth(a.booth,b.booth)) return !!a.x && a.x===b.x && placementBoothMatches(a.booth,b.booth);
+  // An unsuffixed table number alone cannot identify two circles as the same.
+  return !!(a.booth && b.booth && /[ab]$/i.test(a.booth) && a.hall && b.hall) || !!(a.x && a.x===b.x) || circleKey(a) === circleKey(b);
 }
 export const circlePriorities=['must','want','optional','hold'];
 export const circlePriority=value=>circlePriorities.includes(value)?value:value==='high'?'must':'want';
@@ -156,9 +159,14 @@ function compatibleBooth(a,b) {
 }
 
 // A day or hall may be absent from the post or less precise than the saved value.
+function placementBoothMatches(a,b) {
+  if (compatibleBooth(a,b)) return true;
+  const table=code=>code.replace(/(\d)(?:ab|a|b)$/,'$1');
+  return (a===table(a) || b===table(b)) && table(a)===table(b);
+}
 export function compatiblePlacement(a,b) {
   return !a || !b || ((!a.day || !b.day || a.day===b.day) &&
-    compatibleBooth(a.booth?.toLowerCase(),b.booth?.toLowerCase()) &&
+    placementBoothMatches(a.booth?.toLowerCase(),b.booth?.toLowerCase()) &&
     (!a.hall || !b.hall || a.hall.startsWith(b.hall) || b.hall.startsWith(a.hall)));
 }
 
@@ -254,20 +262,32 @@ const displayLocation=String.raw`[・,:\s-]*[【〖「(\[]?\s*`+displayHall+Stri
 // Keep the tail bounded so a second booth, cancellation or unrelated event cannot be swallowed.
 const displayPromo=/^(?:FANBOX|fantia|pixiv|BOOTH|Skeb|通販|更新中?|始めました|開設|受付中|新刊|公開中?|[・|/!&◆◇★☆\s\p{Extended_Pictographic}\uFE0F])+$/iu;
 const displaySuffix=new RegExp('^(?:'+displayEdition+')?'+displayDay+displayLocation+displayEnd+'(?<promo>.*)$','iu');
-const displayDayOnly=new RegExp('^'+displayEdition+displayDay+displayEnd+'$','iu');
+// Short labels may omit the region, table half, or both. Require an event
+// marker so numbers in ordinary pen names do not become attendance dates.
+const seasonMarker=String.raw`#?(?<season>[冬夏]コミ)(?:ケ)?[\s:・-]*`;
+const compactLocation=String.raw`[・,:\s-]*[【〖「(\[]?\s*`+'(?:'+displayHall+String.raw`[・,:\s]*)?`+displayBooth+'?'+trailingHall;
+const compactDisplay=new RegExp('^(?:'+displayEdition+'|'+seasonMarker+')'+displayDay+'(?:'+compactLocation+')?'+displayEnd+'(?<promo>.*)$','iu');
 export function xDisplayName(value,event) {
   const original=cleanName(value);
-  if (mentionsComitia(original)) return {artist:original};
+  if (mentionsComitia(original) || /欠席|不参加|落選|一般参加|売り子|お手伝い|ゲスト参加|委託/.test(original)) return {artist:original};
+  const seasons=norm(original).match(/[冬夏]コミ/g) || [];
+  if (seasons.some(s=>s!==editions[event]?.season) ||
+      /(?:昨年|去年|来年|前回|前々回|過去)(?:の)?\s*[冬夏]コミ/.test(norm(original))) return {artist:original};
   const edition=editions[event];
   for (const start of original.matchAll(/[#＃ＣCコ冬夏０-９0-9一二三月火水木金土日東西南]/gi)) {
     const prefix=original.slice(0,start.index).replace(/[\s@＠|｜【〖（(]+$/u,'');
     if (!prefix) continue;
     const suffix=norm(original.slice(start.index));
-    const m=displaySuffix.exec(suffix)?.groups || displayDayOnly.exec(suffix)?.groups;
+    const m=displaySuffix.exec(suffix)?.groups || compactDisplay.exec(suffix)?.groups;
     if (!m) continue;
-    if (m.promo && (!m.number || !displayPromo.test(m.promo))) continue;
+    if (m.season && /(?:19|20)\d{2}年?$/.test(norm(prefix))) {
+      const year=norm(prefix).match(/(\d{4})年?$/)[1];
+      if (Number(year)!==edition?.year) return {artist:original};
+    }
+    if (m.promo && (!(m.number || m.season) || !displayPromo.test(m.promo))) continue;
     const hasDate=!!(m.ordinal || m.weekday || m.date);
     if (!hasDate && !(m.number && m.region)) continue;
+    if (/[冬夏]コミ(?:ケ)?/u.test(norm(prefix))) return {artist:original};
     if (/(?:C|コミケ|コミックマーケット|[冬夏]コミ)\s*\d{3}\b/iu.test(norm(prefix))) return {artist:original};
     // A second placement in a multi-day display name needs individual confirmation.
     if (/(?:[a-zァ-ンぁ-ん][\s‐–－-]*\d{1,2}(?:ab|a|b)|[123一二三]日目)[\s】〗」)\]/／,、|｜・]*$/iu.test(norm(prefix))) return {artist:original};
@@ -280,7 +300,12 @@ export function xDisplayName(value,event) {
     if (m.weekday) days.push(edition.weekdays.indexOf(m.weekday)+1);
     if (m.date) days.push(Number(m.month)===edition.month?edition.dates.indexOf(Number(m.date))+1:0);
     if (days.length && days.every(d=>d===days[0] && d>0 && d<=edition.days.length)) {
-      result.placement={day:days[0],...(m.region?{hall:hallName(m.region+(m.tailHall || m.hall || '')),booth:boothName(m.block+m.slot+m.side)}:{})};
+      result.placement={day:days[0]};
+      const booth=m.block && boothName(m.block+m.slot+(m.side || ''));
+      if (booth) {
+        result.placement.booth=booth;
+        if (m.region) result.placement.hall=hallName(m.region+(m.tailHall || m.hall || ''));
+      }
       result.explicit=!!m.number;
     }
     return result;
@@ -610,7 +635,7 @@ export function buildBoard(local, members, myId, day, overrides = {}, tasks = []
     for (const c of member.circles.filter(c => c.day === day && (member.id===myId || c.shared)).sort((a,b)=>a.id.localeCompare(b.id))) {
       let group = c.shared ? groups.find(g => g.shared && sameCircle(g,c)) : undefined;
       if (!group) {
-        group = {...c,hall:c.hall || '',priority:circlePriority(c.priority), products:[], variants:[], key:c.shared ? (c.booth && c.hall ? day + ':' + c.hall[0] + ':' + c.booth.replace(/ab$/, 'a') : circleKey(c)) : 'local:' + c.id};
+        group = {...c,hall:c.hall || '',priority:circlePriority(c.priority), products:[], variants:[], key:c.shared ? (c.booth && c.hall && /[ab]$/i.test(c.booth) ? day + ':' + c.hall[0] + ':' + c.booth.replace(/ab$/, 'a') : circleKey(c)) : 'local:' + c.id};
         groups.push(group);
       }
       group.variants.push({circle:c, owner:member.id});
