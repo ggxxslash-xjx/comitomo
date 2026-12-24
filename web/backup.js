@@ -59,6 +59,7 @@ function circleRecord(source,days,receiptFor) {
   return {id:source.id,name:text(source.name),artist:text(source.artist,160),x:handle(source.x),day:days.includes(source.day)?source.day:0,hall:hallName(source.hall),
     booth:boothName(source.booth),priority:circlePriority(source.priority),priorityEdited:bool(source.priorityEdited),shared:false,
     memo:text(source.memo,1000),catalog:/^https:\/\/(?:webcatalog\.|www\.)?circle\.ms\//.test(catalog)?catalog:'',
+    ...(editionExists(source.placementEdition)?{placementEdition:source.placementEdition}:{}),...(source.reviewBooth?{reviewBooth:true}:{}),
     boothSource:postUrl(source.boothSource),menuSource:postUrl(source.menuSource),
     personalCoverSource:postUrl(source.personalCoverSource),linkedMenuPost:postUrl(source.linkedMenuPost),placementImage:bool(source.placementImage),
     latestMenuSource:postUrl(source.latestMenuSource),menuAnalyzedPost:postUrl(source.menuAnalyzedPost),artworkCheckedAt:number(source.artworkCheckedAt) || 0,

@@ -59,14 +59,22 @@ export function dayNumber(value, fallback = 2, event = defaultEdition) {
   const text = norm(value);
   const edition = editions[event];
   const match = text.match(/(?:^|[^0-9])(\d{1,2})\s*[\/月.-]\s*(\d{1,2})(?![0-9])/);
-  if (match) return Number(match[1])===edition.month ? edition.dates.indexOf(Number(match[2]))+1 : 0;
+  const year=text.match(/(?:^|\D)((?:19|20)\d\d)\s*[年月./-]/)?.[1];
+  if (year && Number(year)!==edition.year) return 0;
+  const date=match && Number(match[1])===edition.month ? edition.dates.indexOf(Number(match[2]))+1 : 0;
+  if (match && !date) return 0;
   const weekday = [
     [/火|周二|星期二|Tuesday/i,'火'], [/水|周三|星期三|Wednesday/i,'水'], [/木|周四|星期四|Thursday/i,'木'],
     [/土|周六|星期六|Saturday/i,'土'], [/^日(?:曜(?:日)?)?$|周日|星期[日天]|Sunday|[（(]日[)）]/i,'日']
   ].find(([pattern])=>pattern.test(text))?.[1];
-  if (weekday && edition.weekdays.includes(weekday)) return edition.weekdays.indexOf(weekday)+1;
+  if (weekday) {
+    const day=edition.weekdays.indexOf(weekday)+1;
+    return date && date!==day ? 0 : day;
+  }
+  if (date) return date;
+  if (/^(?:[月金](?:曜日?)?|周[一五]|星期[一五]|Monday|Friday)$/i.test(text)) return 0;
   const ordinal = Number(text.match(/^(?:第\s*)?([123])(?:\s*(?:日目|天))?$/)?.[1]);
-  return ordinal && ordinal<=edition.days.length ? ordinal : fallback;
+  return ordinal ? (ordinal<=edition.days.length?ordinal:0) : fallback;
 }
 const boothPattern = /([\p{Script=Hiragana}\p{Script=Katakana}A-Za-z]{1,2})[\s–－-]*(\d{1,3})\s*[-–－]?\s*(ab|a|b)(?![a-z])/iu;
 export function boothName(value) {
@@ -414,6 +422,7 @@ const columns = {
   num: ['番号','spacenumber','space番号','no'], block: ['block','ブロック','区块'],
   side: ['side','ab','スペース枝番','枝番','番号枝番'],
   hall: ['hall','area','ホール','地区','館','展厅','展馆'],
+  event: ['event','edition','開催回','イベント','届次'],
   day: ['date','day','曜日','開催日','参加日','日程','日期','天数'],
   x: ['x','twitter','twitterurl','xurl','xアカウント','twitterアカウント','账号'],
   memo: ['memo','メモ','备注','note'], catalog: ['url','catalog','webcatalog','webカタログ','サークルurl'],
@@ -428,20 +437,30 @@ function catalogColor(value) {
   return raw.slice(0,40);
 }
 // The Web Catalog checklist is a tagged file, not a table with column names.
+function checkCatalogEdition(cell,event) {
+  const value=norm(cell);
+  const number=/^\d{3}$/.test(value)?value:value.match(/^(?:Comic\s*Market|コミックマーケット|コミケ|C)\s*[-#]?\s*(\d{2,4})(?!\d)/i)?.[1];
+  if (number && 'C'+number!==event) throw Error(t('These favorites are for C')+number+t('. Switch editions before importing.'));
+  return !!number;
+}
+function checklistDay(value,event,verified) {
+  if (!verified && /^(?:第\s*)?\d(?:\s*(?:日目|天))?$/.test(norm(value))) return 0;
+  return dayNumber(value,0,event);
+}
 function officialChecklist(records,event) {
   const circles=[], skipped=[];
+  let verified=false;
   for (const {row,line} of records) {
     const type=titleKey(row[0]);
     if (type==='header') {
-      const number=norm(row[2]).match(/^(?:Comic\s*Market|C)\s*(\d+)$/i)?.[1];
-      if (number && 'C'+number!==event) throw Error(t('These favorites are for C')+number+t('. Switch editions before importing.'));
+      verified=checkCatalogEdition(row[2],event);
       continue;
     }
     if (['color','lastselect','macprintinfo'].includes(type)) continue;
     const unmatched=type==='unknown';
     const name=cleanName(unmatched?row[1]:type==='circle'?row[10]:'');
     if (!name) { skipped.push(line); continue; }
-    const day=unmatched?0:dayNumber(row[5],0,event);
+    const day=unmatched?0:checklistDay(row[5],event,verified);
     const slot=norm(row[8]), side=norm(row[21]).toLowerCase();
     const suffix={0:'a',1:'b',a:'a',b:'b',ab:'ab'}[side] || '';
     const space=/^\d{1,3}(?:ab|[ab])?$/i.test(slot) ? boothName(norm(row[7])+slot+(/[ab]$/i.test(slot)?'':suffix)) : '';
@@ -450,7 +469,7 @@ function officialChecklist(records,event) {
     const catalog=/^https:\/\/webcatalog\.circle\.ms\/Circle\/\d+\/?$/i.test(website)?website:'';
     const color=unmatched?'':catalogColor(row[2]);
     circles.push({id:id(),name,artist:cleanName(row[unmatched?3:12]),day,hall:day?hallName(row[6]):'',booth:day?space:'',x:handle(profile?.[1]),
-      memo:(row[unmatched?4:17] || '').slice(0,1000),catalog,...(color?{color}:{}),priority:'want',shared:false,products:[]});
+      memo:(row[unmatched?4:17] || '').slice(0,1000),catalog:day?catalog:'',...(verified && day && space?{placementEdition:event}:{}),...(color?{color}:{}),priority:'want',shared:false,products:[]});
   }
   return {circles,skipped};
 }
@@ -464,28 +483,33 @@ export function parseCatalog(input, fallback = 2, event = defaultEdition) {
     return officialChecklist(rows,event);
   }
   const result = [], skipped = [];
-  let header;
+  let header, tagged=false;
   for (const {row,line:lineNumber} of rows) {
+    if (!header && row.length===1 && /^(?:Comic\s*Market|コミックマーケット|コミケ|C)\s*[-#]?\s*\d{2,4}$/i.test(norm(row[0])) && checkCatalogEdition(row[0],event)) { tagged=true; continue; }
     const keys = row.map(x => titleKey(x).replace(/[_-]/g, ''));
     const found = Object.fromEntries(Object.entries(columns).map(([key, values]) => [key, keys.findIndex(k => values.includes(k))]));
     if (!header && found.name >= 0 && (found.booth >= 0 || found.day >= 0 || found.hall >= 0 || found.block >= 0)) { header = found; continue; }
     if (/^(?:cc-event|catarom)$/i.test(row[0])) {
       const entries=/^catarom$/i.test(row[0])?row.slice(2):row.slice(1);
+      for (const entry of entries) tagged=checkCatalogEdition(entry,event) || tagged;
       const edition=entries.map(norm).find(cell=>/^(?:C|Comic\s*Market)?\s*\d{2,4}$/i.test(cell));
       const number=edition?.match(/\d+$/)?.[0];
+      if (number) tagged=true;
       if (number && 'C'+number!==event) throw Error(t('These favorites are for C')+number+t('. Switch editions before importing.'));
     }
     if (/^(?:catarom|cc-(?:folder|version|event))/i.test(row[0]) || /^(?:circle\.ms|comic\s*market)/i.test(row[0]) && row.length === 1) continue;
     const line = row.join(' ');
+    let verified=tagged;
     let name = '', artist = '', booth = '', hall = '', day = fallback, x = '', memo = '', catalog = '', color = '';
     if (header) {
       const at = key => row[header[key]] || '';
       const place = [at('booth'), at('block') + at('num') + at('side')].join(' ');
       name = at('name'); artist=at('artist'); booth = boothName(place); hall = hallName(at('hall')) || hallName(at('booth'));
-      day = dayNumber(at('day') || at('booth'), fallback,event); x = handle(at('x')); memo = at('memo'); catalog = at('catalog'); color=catalogColor(at('color'));
+      if (at('event')) verified=checkCatalogEdition(at('event'),event) || tagged;
+      day = dayNumber(at('day') || at('booth'),0,event); x = handle(at('x')); memo = at('memo'); catalog = at('catalog'); color=catalogColor(at('color'));
     } else if (row.length >= 10 && /^[東东西南]/.test(norm(row[5])) && /^[\p{L}]{1,3}$/u.test(norm(row[6])) && /^\d{1,3}(?:\s*(?:ab|a|b))?$/i.test(norm(row[7]))) {
       const slot = norm(row[7]);
-      day = dayNumber(row[4], fallback,event);
+      day = checklistDay(row[4],event,tagged);
       hall = hallName(row[5]);
       booth = boothName(norm(row[6]) + slot + (/[ab]$/i.test(slot) ? '' : norm(row[22]) === '1' ? 'b' : 'a'));
       name = row[9]; artist=row[11];
@@ -502,9 +526,10 @@ export function parseCatalog(input, fallback = 2, event = defaultEdition) {
       const areaIdx = cells.findIndex(v => /^[东西南東]\s*(?:(?:地区|[1-8])\s*)?(?:ホール)?$/.test(v));
       if (dayIdx >= 0 || areaIdx >= 0) {
         const a = areaIdx >= 0 ? areaIdx : dayIdx + 1;
-        day = dayNumber(cells[dayIdx], fallback,event); hall = hallName(cells[a]);
+        day = checklistDay(cells[dayIdx],event,tagged); hall = hallName(cells[a]);
         for (const width of [1,2,3]) {
           const candidate = boothName(cells.slice(a+1, a+1+width).join(''));
+          if (candidate && /\d$/.test(candidate) && /^(?:ab|[ab12])$/i.test(cells[a+1+width])) continue;
           if (candidate) {
             booth = candidate;
             const beyond = a+1+width;
@@ -521,7 +546,7 @@ export function parseCatalog(input, fallback = 2, event = defaultEdition) {
       if (!booth || !name) {
         const loc = norm(line).match(/(?:(?:第)?([123])(?:日目|天)\s*)?([東东西南])\s*([1-8])?\s*(?:地区|ホール|馆|厅)?\s*[「“"']?([\p{Script=Hiragana}\p{Script=Katakana}a-z]{1,2})[」”"']?\s*(?:ブロック)?[\s–－-]*(\d{1,3})\s*[-–－]?\s*(ab|a|b)(?![a-z])/iu);
         if (loc) {
-          day = dayNumber(loc[1] || norm(line).match(/(?:12[月/](?:29|30|31)|0?8[月/](?:15|16))/)?.[0], fallback,event);
+          day = dayNumber(cells[dayIdx] || norm(line).match(/(?:\d{4}[年/.-])?(?:12[月/.-](?:29|30|31)|0?8[月/.-](?:15|16))/)?.[0] || loc[1], row.length===1?fallback:0,event);
           hall = hallName(loc[2] + (loc[3] || ''));
           booth = boothName(loc[4] + loc[5] + loc[6]);
           const cleaned = norm(line).replace(/https?:\/\/\S+|@[\w]+|(?:2026[\/.年-])?(?:12[月/](?:29|30|31)|0?8[月/](?:15|16))(?:日)?(?:\s*\([^)]*\))?/g, '');
@@ -536,7 +561,7 @@ export function parseCatalog(input, fallback = 2, event = defaultEdition) {
     }
     if (!name || (!booth && !header)) { skipped.push(lineNumber); continue; }
     if (!day) { hall=''; booth=''; catalog=''; }
-    result.push({ id:id(), name:cleanName(name), artist:cleanName(artist), hall, booth, day, x, memo:memo.slice(0,1000), catalog, ...(color?{color}:{}),priority:'want', shared:false, products:[] });
+    result.push({ id:id(), name:cleanName(name), artist:cleanName(artist), ...(verified && day && booth?{placementEdition:event}:{}), hall, booth, day, x, memo:memo.slice(0,1000), catalog, ...(color?{color}:{}),priority:'want', shared:false, products:[] });
   }
   return { circles:result, skipped };
 }
@@ -567,7 +592,17 @@ export function mergeCatalogCircles(current,imported,mapping,overwrite=false) {
         processed.add(existing.id);
         continue;
       }
-      if (draft.day && draft.booth && draft.hall) Object.assign(existing,{day:draft.day,hall:draft.hall,booth:draft.booth});
+      if (draft.day && draft.booth && draft.hall) {
+        if (existing.day!==draft.day || existing.hall!==draft.hall || existing.booth!==draft.booth) {
+          delete existing.boothSource;
+          delete existing.placementEdition;
+        }
+        Object.assign(existing,{day:draft.day,hall:draft.hall,booth:draft.booth});
+        if (draft.placementEdition) {
+          existing.placementEdition=draft.placementEdition;
+          delete existing.reviewBooth;
+        }
+      }
       if (draft.catalog) existing.catalog=draft.catalog;
       existing.x ||= draft.x;
       existing.memo ||= draft.memo;
@@ -755,7 +790,7 @@ export function routeRisk(circle,buyer) {
 }
 
 export function makeRoute(board, buyer, start, visited, mapDistance, visits, nextKey) {
-  const pending = board.groups.filter(c => !(c.inheritedFrom && !(c.day && c.hall && c.booth)) && !visited.has(c.key) && !visits?.get(c.key)?.blocked &&
+  const pending = board.groups.filter(c => !c.reviewBooth && !(c.inheritedFrom && !(c.day && c.hall && c.booth)) && !visited.has(c.key) && !visits?.get(c.key)?.blocked &&
     (visits?.get(c.key)?.browse || visits?.get(c.key)?.extra || c.products.some(p => p.stock !== 'sold' && p.lines.some(l => l.buyer === buyer && l.bought < l.qty))));
   const route = [];
   const urgency={low:48,limited:16};

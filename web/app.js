@@ -215,7 +215,16 @@ function carryFromPrevious(destination) {
   if (!prior?.circles?.length) return {changed:false,shared:false};
   const shared=new Map(destination.circles.filter(c=>c.shared).map(c=>[c.id,circlePriority(c.priority)]));
   const changed=inheritCircles(destination,{circles:prior.circles.filter(circle=>!isDemoCircle(circle))},priorEdition);
-  return {changed,shared:changed && destination.circles.some(c=>shared.has(c.id) && shared.get(c.id)!==circlePriority(c.priority))};
+  let flagged=false;
+  for (const c of destination.circles) {
+    if (!c.day || !c.booth || c.reviewBooth || c.placementEdition===EVENT || placementSource(c.boothSource,c.x)) continue;
+    if (prior.circles.some(p=>!isDemoCircle(p) && p.booth && sameCircleIdentity(c,p) &&
+        compatiblePlacement(c,{hall:p.hall,booth:p.booth}))) {
+      c.reviewBooth=true;
+      flagged=true;
+    }
+  }
+  return {changed:changed || flagged,shared:changed && destination.circles.some(c=>shared.has(c.id) && shared.get(c.id)!==circlePriority(c.priority))};
 }
 let localKey='', priorKey='', snapshotKey='';
 let viewer=null, previousViewer='', viewerLoading=true, viewerRequest, signedOutHere=false;
@@ -880,6 +889,8 @@ function fillInheritedBooth(circle,result,fromStoredName=false) {
   if (!circle.hall || hall.startsWith(circle.hall) && hall.length>circle.hall.length) circle.hall=hall.length>1?hall:locateBooth({day,hall,booth},EVENT)?.hall || hall;
   if (!circle.booth || (/\d$/.test(circle.booth) && /[ab]$/i.test(booth))) circle.booth=booth;
   if (source) circle.boothSource=source;
+  circle.placementEdition=EVENT;
+  delete circle.reviewBooth;
   return 'found';
 }
 const boothLookupLabels={
@@ -897,7 +908,7 @@ function boothLookupNote(circle) {
 function inheritedView() {
   if (!priorEdition) return '';
   const carried=local.circles.filter(circle=>inheritedEdition(circle)===priorEdition);
-  const pending=carried.filter(placementPending).length;
+  const pending=carried.filter(c=>c.reviewBooth || placementPending(c)).length;
   const summary=carried.length?tr('{pending} to confirm · {confirmed} listed on their event days',{pending,confirmed:carried.length-pending}):tr('Circles followed in this browser during the previous edition carry over automatically.');
   return '<section class="card inherit-card"><div class="card-head"><div><h2>'+tr('Circles carried over from {event}',{event:priorEdition})+'</h2><p>'+summary+'</p></div><a class="btn" href="'+editionPath(priorEdition)+'">'+tr('View {event} list',{event:priorEdition})+'</a></div></section>';
 }
@@ -2235,7 +2246,7 @@ async function manualArtwork() {
   const candidates=local.circles.filter(c=>{
     if (liveEdition() && !trialService.real(c)) return false;
     const download=pendingPhoto(c) || pendingCrops(c);
-    if (resumeSince && c.artworkCheckedAt>=resumeSince && !download) return false;
+    if (resumeSince && c.artworkCheckedAt>=resumeSince && !download && c.day && !c.reviewBooth) return false;
     return download || knownArtwork(c) || (!paused && viewer.paid!==false && providerAvailable('x'));
   });
   if (candidates.length) {
@@ -2382,7 +2393,8 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
         const updateMenu=refresh || !!(checkLatest && circle.menuSource && !knownArtwork(circle));
         const need={cover:(!refresh || refreshCircle) && missing.cover && !circle.personalCover && !circle.cover,
           menu:!!circle.pendingArtworkPost || updateMenu || needsCrops(circle) || (missing.menu && !menuReference(circle))};
-        const profileNeeded=refreshCircle || handle(circle.x) && (checkLatest || need.cover || need.menu) && !(circle.day && circle.hall?.length>1 && circle.booth);
+        const checkDay=checkLatest && !!handle(circle.x) && (!circle.day || !!circle.reviewBooth || !!circle.inheritedFrom && !circle.booth);
+        const profileNeeded=refreshCircle || checkDay || handle(circle.x) && (checkLatest || need.cover || need.menu) && !(circle.day && circle.hall?.length>1 && circle.booth);
         if (!recoverOnly && (need.cover || need.menu || profileNeeded)) {
           const sample=knownArtwork(circle);
           let result;
@@ -2407,6 +2419,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
                   (!need.menu || prior.menu) && (!profileNeeded || prior.profile) && (!refreshCircle || prior.swipe)) query.after=prior.through;
               // Only a deliberate swipe may reopen the older window for an unfilled v127 cover.
               if (refreshCircle && need.cover && !prior?.allocations) delete query.after;
+              if (checkDay && query.after) query.checkDay=true;
               checkpoint.allocations=need.cover && (!query.after || !!prior?.allocations);
             }
             const fallback=!account && !retryMenu && lookupArtist;
@@ -2464,7 +2477,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
                 circle.x=result.account;
                 lookupAccount=handle(result.account);
               }
-              if (!conflict && result.placement && (!circle.hall || !circle.booth || !circle.day || circle.hall.length===1 || /\d$/.test(circle.booth))) {
+              if (!conflict && result.placement && (circle.reviewBooth || !circle.hall || !circle.booth || !circle.day || circle.hall.length===1 || /\d$/.test(circle.booth))) {
                 const before=[circle.day,circle.hall,circle.booth].join('/');
                 const status=fillInheritedBooth(circle,{placement:result.placement,source:result.placementSource});
                 if (circle.shared && status==='found' && before!==[circle.day,circle.hall,circle.booth].join('/')) modify(true,false);
@@ -2642,7 +2655,9 @@ function recordMenuAnalysis(circle,result) {
   else delete circle.analysisRetryAt;
   return analysisStatus(circle);
 }
+const priorBoothNote='Same booth as last time. Verify the date and booth, then save to include it in your route.';
 function inlineMediaNote(circle) {
+  if (circle.reviewBooth) return '<small class="media-outcome">'+esc(tr(priorBoothNote))+'</small>';
   const note=analysisStatus(circle) || (matchMessages[circle.artworkMatch]?tr(matchMessages[circle.artworkMatch]):'');
   return note?'<small class="media-outcome">'+esc(note)+'</small>':'';
 }
@@ -2843,6 +2858,10 @@ function mergeDiscoveredCircle(planner,draft,{cid,account,result}) {
   }
   if (!circle.shared && result.placementSource && circle.day===result.placement.day &&
       (!result.placement.booth || (circle.booth===result.placement.booth && circle.hall===result.placement.hall))) circle.boothSource=result.placementSource;
+  if (!circle.shared && draft.day && draft.booth && draft.hall && compatiblePlacement(circle,draft)) {
+    circle.placementEdition=EVENT;
+    delete circle.reviewBooth;
+  }
   return {circle,existing};
 }
 async function readPublicPhoto(url) {
@@ -3207,6 +3226,7 @@ function circleForm(c) {
     detailsActions+'<div class="artwork-editor">'+cover(c,true)+'<div class="grow">'+officialCatalogLink(c)+(c?.shared && token && viewer.paid!==false?button(tr('Import a public X cover'),'public-cover',{icon:'x'}):'')+(placementSource(c?.boothSource,c?.x)?'<a class="artwork-source" href="'+esc(placementSource(c.boothSource,c.x))+'" target="_blank" rel="noopener noreferrer">'+tr(postUrl(c.boothSource)?'View the X booth announcement':'View X profile')+' ↗</a>':'')+(c?.coverSource?'<a class="artwork-source" href="'+esc(c.coverSource)+'" target="_blank" rel="noopener noreferrer">'+tr('Original post ↗')+'</a>':'')+imageFile(tr('Circle cover · On this device'),'cover')+(localArtwork('circle',c?.id)?check(tr('Remove cover'),'remove-cover'):'')+'</div></div>'+
     '<div class="fields circle-names">'+input(tr('Circle name'),'name',c?.name,'required maxlength="160"')+
     input(tr('Lead creator (pen name)'),'artist',c && circleArtist(c),'maxlength="160"')+'</div>'+
+    (c?.reviewBooth?'<p class="form-note">'+esc(tr(priorBoothNote))+'</p>':'')+
     '<div class="fields triple">'+select(tr('Date'),'day',option(0,tr('Date unconfirmed'),c?.day??ui.day)+DAYS.map((d,i)=>option(i+1,d,c?.day??ui.day)).join(''))+
     select(tr('Hall'),'hall',hallOptions(c?.hall))+input(tr('Booth number'),'booth',c?.booth,'placeholder="ア-14a" maxlength="16"')+'</div>'+
     '<div class="fields circle-account-row"><div class="circle-account"><div><label for="circle-x">'+tr('Circle\'s X account')+'</label>'+
@@ -3840,7 +3860,13 @@ async function act(action,target,day=ui.day) {
     }
     if (change.extra) {
       addExtraDay(local,change.extra,change.circle,handle(change.circle.x));
-    } else Object.assign(change.product || change.circle,change.fields);
+    } else {
+      Object.assign(change.product || change.circle,change.fields);
+      if (change.fields.booth && !change.product) {
+        change.circle.placementEdition=EVENT;
+        delete change.circle.reviewBooth;
+      }
+    }
     change.used=true;
     artworkRedrawPending=true;
     if (modify(false,false)) {
@@ -4394,6 +4420,9 @@ dialog.addEventListener('submit',async event=>{
       const name=cleanName(field('name'));
       if (handle(c.x)!==x || (!x && (c.name!==name || circleArtist(c)!==cleanName(field('artist'))))) resetArtworkLookup(c);
       Object.assign(c,{name,artist:cleanName(field('artist')),day,hall,booth,x,catalog,memo:field('memo'),priority,priorityEdited:edited,shared,assignee:field('assignee')});
+      delete c.reviewBooth;
+      if (day && hall && booth) c.placementEdition=EVENT;
+      else delete c.placementEdition;
       tidyCircleNames(c);
       if (!previous) local.circles.push(c);
       if (day) ui.day=day;

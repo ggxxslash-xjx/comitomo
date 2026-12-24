@@ -121,3 +121,18 @@ test('manual refresh recovers a seasonal attendance day when no menu has been po
   assert.equal(result.artist,'試作工房☆');
   assert.equal(calls.filter(u=>u.pathname.includes('/by/username/')).length,1);
 });
+
+test('bulk repair keeps the cursor and checks a missing date even on an empty page',async t=>{
+  const {calls,run}=fixture(t,url=>url.pathname.includes('/by/username/')?
+    {data:{...user,name:'試作工房☆冬コミ三日目ス14'}}:{meta:{result_count:0}});
+  const after=stamp-3600000;
+  const result=await run({after,profile:true,checkDay:true});
+  assert.deepEqual(result.placement,{day:3,booth:'ス-14'});
+  assert.equal(result.noUpdates,true);
+  assert.equal(calls.length,2);
+  assert.equal(Date.parse(calls[0].searchParams.get('start_time')),after);
+  assert.equal(calls[1].searchParams.has('expansions'),false);
+  const complete=await run({after,profile:true});
+  assert.equal(calls.length,3);
+  assert.equal(complete.noUpdates,true);
+});

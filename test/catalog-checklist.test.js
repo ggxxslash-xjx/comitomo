@@ -79,3 +79,22 @@ test('restores the catalog pen name into an existing order and carries it to the
   assert.equal(next.circles[0].artist,'藍ペン');
   assert.equal(parseCatalog('サークル名,ペンネーム,日程,摊位\n架空社,青い空,水,東2 ア-12a').circles[0].artist,'青い空');
 });
+
+test('prior or inconsistent calendar dates cannot inherit the selected day',()=>{
+  const table='Circle,Date,Booth\n見本,';
+  for(const day of ['土曜日','日曜','Saturday','8/16','2025/12/30','12/30(土)','']) {
+    const [c]=parseCatalog(table+day+',東1 ウ-12a',2,'C109').circles;
+    assert.deepEqual([c.day,c.hall,c.booth],[0,'',''],day);
+  }
+  for(const file of ['ComicMarket108\n'+table+'1,東1 ウ-12a','Event,Circle,Day,Booth\nC108,見本,1,東1 ウ-12a',
+    header.replace('ComicMarket109','コミックマーケット１０８')]) assert.throws(()=>parseCatalog(file,1,'C109'),/108/);
+  const old=entry('12','1','土','東','ウ','12','見本','青','0');
+  assert.equal(parseCatalog(old,3,'C109').circles[0].day,0);
+  assert.equal(parseCatalog(old,3,'C108').circles[0].day,1);
+  const [c]=parseCatalog([header,entry('12','1','火','東','ウ','12','見本','青','0')].join('\n'),2,'C109').circles;
+  assert.equal(c.placementEdition,'C109');
+  const saved=[{...c,placementEdition:'',reviewBooth:true}];
+  mergeCatalogCircles(saved,[c],new Map());
+  assert.equal(saved[0].reviewBooth,undefined);
+  assert.equal(saved[0].placementEdition,'C109');
+});

@@ -108,3 +108,12 @@ test('each edition closes at Tokyo midnight after its final day',()=>{
     assert.equal(editionEnded(event,end),true);
   }
 });
+
+test('a repeated booth awaiting review stays out of navigation but keeps the order',()=>{
+  const c=circle('old',{reviewBooth:true,products:[product('p')]});
+  const route=()=>makeRoute(buildBoard({circles:[c]},[],'me',2),'me',{},new Set(),()=>1);
+  assert.equal(route().length,0);
+  assert.equal(c.products[0].qty,1);
+  delete c.reviewBooth;
+  assert.equal(route().length,1);
+});

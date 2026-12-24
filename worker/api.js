@@ -1110,6 +1110,7 @@ export async function editionArtwork(db,env,input) {
   const through=Math.min(window.end,Math.floor(now()/1000)*1000-120000);
   const after=incremental && Number.isSafeInteger(input.after) && input.after>window.start && input.after<=through
     ?input.after:0;
+  const checkDay=after && input.profile===true && input.checkDay===true && !refreshCircle;
   const search=async query=>{
     const {start,end}=window;
     if (after && after===end) return [];
@@ -1226,7 +1227,10 @@ export async function editionArtwork(db,env,input) {
       }
       liveDisplay ||= fetched.find(p=>p.author===account)?.authorName;
       posts=[...fetched.filter(eligible),...prior];
-      if (after && !posts.length && !result.cover) return {...result,noUpdates:true};
+      if (after && !posts.length && !result.cover) {
+        if (!checkDay) return {...result,noUpdates:true};
+        result.noUpdates=true;
+      }
     } catch (error) {
       profileAfterSearchError=input.profile===true && error.status===502;
       if (!profileAfterSearchError && input.account && !result.cover && !hasCover(prior) && !hasMenu(prior)) throw error;
@@ -1240,7 +1244,7 @@ export async function editionArtwork(db,env,input) {
   const shownDay=xDisplayName(liveDisplay,event).placement?.day;
   const needPin=refreshCircle && (!hasMenu(posts) || !posts.some(p=>dayOf(p)) && !xDisplayName(liveDisplay,event).placement?.booth ||
     shownDay && !posts.some(p=>dayOf(p)===shownDay && artworkMenu(p)));
-  if (!after && !exact && input.profile && (!liveDisplay || needPin) && (!result.searchError || profileAfterSearchError)) {
+  if ((!after || checkDay) && !exact && input.profile && (!liveDisplay || needPin) && (!result.searchError || profileAfterSearchError)) {
     try {
       if (needPin) {
         const {start,end}=artworkWindow(event);
