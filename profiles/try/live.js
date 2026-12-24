@@ -88,7 +88,7 @@ async function liveRequest(path,data){
    r.circle={name:r.circleName||'@'+data.account,artist:r.artist,cover:canUseCover(place,r)?r.cover:undefined,...place}
    r.items||=[]
    if(!r.placement)delete r.placementSource
-   if(!r.menuArt&&!r.cover&&!place.day&&!r.artist)throw Error(tr('Live missing'))
+   if(!r.menuArt&&!r.cover&&!place.day&&!corporateHall(place.booth,EVENT)&&!r.artist)throw Error(tr('Live missing'))
  }
  return r
 }

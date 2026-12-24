@@ -7,7 +7,8 @@ export const SUPPORT_ZONES = [
   [venueId.west,'West area'],[venueId.west1,'West Hall 1'],[venueId.west2,'West Hall 2'],[venueId.center,'Central entrance'],
   [venueId.south,'South area'],[venueId.south1,'South Hall 1'],[venueId.south2,'South Hall 2']
 ];
-export const zoneLabel = zone => t(SUPPORT_ZONES.find(([value])=>value===zone)?.[1] || 'Location not set');
+const upperHalls=new Map([['西3','West Hall 3'],['西4','West Hall 4'],['南3','South Hall 3'],['南4','South Hall 4']]);
+export const zoneLabel = zone => t(upperHalls.get(zone) || SUPPORT_ZONES.find(([value])=>value===zone)?.[1] || 'Location not set');
 const minute = 60000;
 
 // Approximate exhibition building centers from OpenStreetMap ways 543048841,

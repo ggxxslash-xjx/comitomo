@@ -3,6 +3,18 @@ import {venueId} from './venue-ids.js';
 import {t} from './locale.js';
 import {defaultEdition,editions,mentionsComitia} from './events.js';
 export const HALLS = [venueId.east1, venueId.east2, venueId.east3, venueId.east7, venueId.west1, venueId.west2, venueId.south1, venueId.south2];
+// Only the numbered stands on the C109 corporate plans. Do not infer
+// locations from a number range: some three-digit stands are also listed.
+const corporateIds={
+  '西3':'1111 1121 1122 1123 1124 1131 1132 1133 1134 1141 1151 1221 1222 1223 1224 1225 1226 1231 1232 1233 1234 1235 1236 1241 1242 1911 1912 1913 1914 1921 1922 1923',
+  '西4':'1161 1162 1171 1172 1173 1174 1271 1272 1321 1322 1323 1324 1331 1332 1333 1334 1341 1351 1352 1353 1361 1421 1422 1423 1424 1431 1441 1451 1461 1931 1932 1933 1941 1942 1943',
+  '南3':'111 112 121 122 911 912 913 2121 2122 2141 2221 2222 2231 2232 2233 2234 2235 2241 2242 2243 2311 2312 2313 2321 2322 2323 2324 2331 2332 2333 2334 2341 2342 2343 2344 2345 2911 2912 2913 2914 2915 2916',
+  '南4':'2411 2421 2422 2423 2424 2431 2432 2433 2434 2441 2511 2521 2522 2523 2531 2541 2621 2641'
+};
+export const corporateHalls=Object.keys(corporateIds);
+const corporateIndex=new Map(corporateHalls.flatMap(h=>corporateIds[h].split(' ').map(code=>[code,h])));
+export const corporateHall=(code,event=defaultEdition)=>event==='C109'?corporateIndex.get(norm(code)):undefined;
+
 export const id = () => crypto.randomUUID();
 export const yen = n => '¥' + n.toLocaleString('ja-JP');
 export const integer = (n, min = 0, max = 9999999) => Math.min(max, Math.max(min, Math.trunc(Number(n) || 0)));
@@ -53,7 +65,7 @@ export function hallName(value) {
   const match = norm(value).replace(/東/g, venueId.east).match(/([东西南])\s*(?:地区\s*)?([1-8])?/);
   if (!match) return '';
   const hall = match[1] + (match[2] || '');
-  return HALLS.includes(hall) || /^[东西南]$/.test(hall) ? hall : '';
+  return HALLS.includes(hall) || corporateHalls.includes(hall) || /^[东西南]$/.test(hall) ? hall : '';
 }
 export function dayNumber(value, fallback = 2, event = defaultEdition) {
   const text = norm(value);
@@ -79,6 +91,8 @@ export function dayNumber(value, fallback = 2, event = defaultEdition) {
 const boothPattern = /([\p{Script=Hiragana}\p{Script=Katakana}A-Za-z]{1,2})[\s–－-]*(\d{1,3})\s*[-–－]?\s*(ab|a|b)(?![a-z])/iu;
 export function boothName(value) {
   const text = norm(value).replace(/ホール|ブロック|スペース|地区/g, ' ').replace(/[「」“”]/g, '').replace(/[aA]\s*[・/／]\s*[bB]/g, 'ab');
+  const corporate=text.match(/^(?:[西南][34]\s*)?(?:企業)?(?:ブース)?\s*(?:番号|No\.?)?\s*[:#]?\s*(\d{3,4})$/i);
+  if (corporate && corporateHall(corporate[1])) return corporate[1];
   const whole=text.match(/^([ァ-ンぁ-んA-Za-z])\s*[-–－]?\s*(\d{1,2})$/);
   if (whole && Number(whole[2])) return whole[1]+'-'+whole[2].padStart(2,'0');
   const code = text.match(boothPattern);
@@ -187,6 +201,10 @@ export function announcedCircleName(text,place) {
   for (const line of text.split(/[\r\n]+/)) {
     const row=line.trim();
     if (/委託|ゲスト|合同誌|他サークル|欠席/.test(row)) continue;
+    if (corporateHalls.includes(place?.hall)) {
+      const named=norm(row).match(/(?:ブース(?:番号)?|No\.?)\s*[:#]?\s*(\d{3,4})\s*[(「『]([^()「」『』]{1,100})[)」』]/i);
+      if (named && named[1]===place.booth && !/税込|税抜|価格|販売価格|円$/.test(named[2])) names.add(named[2].trim());
+    }
     const explicit=row.match(/(?:あなた|貴方)のサークル[「『]([^」』]{1,160})[」』]/) ||
       row.match(/^サークル(?:名)?\s*[:：]\s*([^、。]{1,160})$/);
     if (explicit) {
@@ -227,6 +245,19 @@ export function announcedPlacement(text,event) {
     if (index!==-1) days.add(index+1);
   }
   const placements=new Map();
+  if (event==='C109') {
+    // Require an exhibitor/booth marker or an explicit upper hall. Avoid
+    // confusing prices, catalogue numbers and dates with numbered stands.
+    const pattern=/(?:([西南])\s*(?:地区\s*)?([34])(?:[・,、/]4)?\s*(?:ホール|館|馆)?\s*[・,、/→:「【(\s-]*|(?:企業)?ブース\s*)(?:企業\s*)?(?:ブース\s*)?(?:番号|No\.?|ナンバー)?\s*[:#「【(\s]*(\d{3,4})(?![\da-z]|\s*(?:円|個|点|枚|年))/gi;
+    const halls=[...caption.matchAll(/([東东西南])\s*(?:地区\s*)?([1-8])(?!\d|[・,、/]4)/g)].map(m=>m[1]+m[2]);
+    for (const [,area,,booth] of caption.matchAll(pattern)) {
+      const hall=corporateHall(booth,event);
+      if (!hall || area && hall[0]!==area || halls.length && !halls.includes(hall)) continue;
+      // An event range gives no single visit day (including abbreviated lists).
+      if (/12[月/]29日?(?:\(火\))?\s*[-~〜、,・/](?:12[月/])?3[01]|全日|(?:全|の)3日間/.test(caption)) days.clear();
+      placements.set(hall+':'+booth,{day:0,hall,booth});
+    }
+  }
   for (const match of caption.matchAll(announcedBooth)) {
     const tail=caption.slice(match.index+match[0].length).match(/^\s*\(\s*([東东西南])\s*([1237])\s*(?:ホール|館|馆)\s*\)/);
     if (tail && (hallName(tail[1])!==hallName(match[1]) || match[2] && match[2]!==tail[2])) continue;
@@ -234,7 +265,7 @@ export function announcedPlacement(text,event) {
     const booth=boothName(match[3]+match[4]+match[5]);
     if (hall && booth) placements.set(hall+':'+booth,{hall,booth});
   }
-  return {...(days.size===1?{day:[...days][0]}:{}),...(placements.size===1?[...placements.values()][0]:{})};
+  return {...(placements.size===1?[...placements.values()][0]:{}),...(days.size===1?{day:[...days][0]}:{})};
 }
 // Pair dates only with the booth in their own section. Never zip two lists by index.
 export function datedBooths(text,event) {

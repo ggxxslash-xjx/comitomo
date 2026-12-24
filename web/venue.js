@@ -2,20 +2,33 @@ import {venueId} from './venue-ids.js';
 import {floorPlans as c109} from './c109-data.js';
 import {floorPlans as c108} from './c108-data.js';
 import {defaultEdition,editionMap,editions} from './events.js';
-import {hallName, norm} from './core.js';
+import {hallName,norm,corporateHalls,corporateHall} from './core.js';
+import {corporateFloorPlans} from './c109-corporate.js';
 
-const plans = {C109:c109,C108:c108};
+const upper=corporateFloorPlans();
+const plans = {C109:{regions:{...c109.regions,...upper.regions},halls:{...c109.halls,...upper.halls}},C108:c108};
 export const venueHalls = Object.keys(c109.halls);
+export const hallsFor=(event=defaultEdition)=>Object.keys(plans[event].halls);
+export const regionImage=(region,event=defaultEdition)=>plans[event].regions[region].image || './'+event.toLowerCase()+'-'+region+'.svg';
 export const floorView = (hall,event=defaultEdition) => Object.hasOwn(plans[event].halls,hall) ? plans[event].halls[hall] : undefined;
 export const regionBounds = (region,event=defaultEdition) => plans[event].regions[region].bounds;
 const pages = {east:3,east7:4,west:5,south:5};
-export const mapPage = (hall,event=defaultEdition) => editionMap(event)+'#page='+(pages[floorView(hall,event)?.region] || 2);
+export const mapPage = (hall,event=defaultEdition) => event==='C109' && corporateHalls.includes(hall)?
+  'https://www.comiket.co.jp/info-a/C109/C109kigyou/C109_Kigyou_Booth_Pamphlet.pdf#page='+(hall[0]==='西'?10:12):
+  editionMap(event)+'#page='+(pages[floorView(hall,event)?.region] || 2);
 
 export function locateBooth(stop,event=defaultEdition) {
+  const requested = hallName(stop?.hall);
+  const booth=norm(stop?.booth);
+  const corporate=corporateHall(booth,event);
+  if (corporate) {
+    if (requested && !corporate.startsWith(requested)) return null;
+    return {hall:corporate,point:floorView(corporate,event).stalls[booth]};
+  }
+  if (corporateHalls.includes(requested)) return null;
   const match = norm(stop?.booth).match(/^([ァ-ンぁ-んA-Za-z])\s*[-–－]?\s*(\d{1,2})\s*(?:[-–－]?\s*(?:ab|a\s*[・/]\s*b|a|b))?$/i);
   if (!match) return null;
   const [,letter,number] = match;
-  const requested = hallName(stop.hall);
   const found = venueHalls.flatMap(hall => {
     if (requested && requested[0] !== hall[0]) return [];
     const day = Number(stop.day);
@@ -50,11 +63,11 @@ function gridFor(region,event) {
   const plan = plans[event].regions[region];
   const [left,top] = plan.bounds;
   const {width,height,step} = plan;
-  const bytes = Uint8Array.from(atob(plan.walkable),char=>char.charCodeAt(0));
+  const bytes = !plan.mask && Uint8Array.from(atob(plan.walkable),char=>char.charCodeAt(0));
   const stride = Math.ceil(width/8);
   const grid = {
     width,height,
-    open(x,y) { return x>=0 && x<width && y>=0 && y<height && !!(bytes[y*stride+(x>>3)] & (128>>(x&7))); },
+    open(x,y) { return x>=0 && x<width && y>=0 && y<height && (plan.mask?!!plan.mask[y*width+x]:!!(bytes[y*stride+(x>>3)] & (128>>(x&7)))); },
     cell(point) { return [Math.round((point[0]-left)/step),Math.round((point[1]-top)/step)]; },
     point(index) { return [left+(index%width)*step,top+Math.floor(index/width)*step]; }
   };
@@ -120,7 +133,7 @@ export const aisleSymbols = {closed:'×',slow:'!',up:'↑',down:'↓',left:'←'
 export const aisleLifetime = 20*60000;
 export const aisleRadius = 6;
 export function aislePoint(hall,point,event=defaultEdition) {
-  if (!venueHalls.includes(hall) || !Array.isArray(point) || point.length!==2 || !point.every(Number.isFinite)) return null;
+  if (!hallsFor(event).includes(hall) || !Array.isArray(point) || point.length!==2 || !point.every(Number.isFinite)) return null;
   const grid=hallGrid(hall,event);
   const at=nearest(grid,point,grid.fromEntry);
   if (at<0) return null;

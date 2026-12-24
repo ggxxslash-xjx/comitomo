@@ -136,3 +136,18 @@ test('bulk repair keeps the cursor and checks a missing date even on an empty pa
   assert.equal(calls.length,3);
   assert.equal(complete.noUpdates,true);
 });
+
+test('an exhibitor sales sheet retains both pages and ignores mail-order promotions',async t=>{
+  const row=(id,text)=>({id,text,author_id:user.id,attachments:{media_keys:['a','b']}});
+  const sheet=row('92221','C109 西４ホール 企業ブース No.１２７１ 販売グッズ一覧');
+  const data=[row('92224','C109 企業ブース 1271 通販専用お品書き'),
+    row('92223','C109 企業ブース 1271 事後通販限定 グッズ一覧'),row('92222','C108 企業ブース 1271 お品書き'),sheet];
+  const media=['a','b'].map(media_key=>({media_key,type:'photo',url:'https://pbs.twimg.com/media/'+media_key+'.png'}));
+  const {calls,run}=fixture(t,url=>url.pathname.endsWith('/all')?{data,includes:{users:[user]}}:
+    {data:sheet,includes:{users:[user],media}});
+  const result=await run({knownSource:'https://x.com/i/web/status/92221'});
+  assert.deepEqual(calls.map(c=>c.pathname),['/2/tweets/search/all','/2/tweets/92221']);
+  assert.equal(result.menuArt.pages.length,1);
+  assert.deepEqual(result.placement,{day:0,hall:'西4',booth:'1271'});
+  assert.equal(result.circleName,user.name);
+});

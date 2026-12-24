@@ -10,9 +10,10 @@ import {t as tr,locale,languages,languageTag,localizedError,matchesTranslation,r
 import {defaultEdition,editionExists,editionInfo,editionMap,editionEnded,editions,previousEdition,editionTickets} from './events.js';
 import {c108Samples,c108Artwork} from './c108-samples.js';
 import {circleInitial,dailyXMessages,clearXCreditAlert,hasCreditPause,xCreditNotice,updateArtworkAllowance,loadArtwork,clearArtwork,savedMenuTypes,localArtwork,localArtworkBlob,openArtwork,prepareArtwork,saveArtwork,saveArtworkBatch,backupArtwork,restoreBackupArtwork,catalogPage} from './artwork.js';
+import {eventClock} from './day-plans.js';
 import {aislePoint,aisleLifetime,activeAisles,floorDistance,floorView,locateBooth} from './venue.js';
 import {venuePanel,pinPosition,pinLabel,estimateDistrict,districtMessage} from './venue-view.js';
-import {menuPages,xPhotoSize,HALLS,id,yen,integer,price,norm,titleKey,cleanName,xDisplayName,compatiblePlacement,placementSource,handle,postUrl,hallName,boothName,parseCatalog,decodeCatalog,localItems,putProducts,buildBoard,makeRoute,ledger,settlement,person,plannedPurchases,productKey,purchaseTotals,sameCircle,sharedProduct,pendingRequests,shareRequests,splitPrivateReceipt,observedStock,stockLimit,routeRisk,purchaseTaskKey,sharedReceipts,circlePriorities,circlePriority,priorityRank,ticketTypes,entryTickets,entryTicket,activeEntryTickets,sameCircleIdentity,inheritedEdition,inheritCircles,mergeCatalogCircles} from './core.js';
+import {menuPages,xPhotoSize,HALLS,corporateHalls,corporateHall,id,yen,integer,price,norm,titleKey,cleanName,xDisplayName,compatiblePlacement,placementSource,handle,postUrl,hallName,boothName,parseCatalog,decodeCatalog,localItems,putProducts,buildBoard,makeRoute,ledger,settlement,person,plannedPurchases,productKey,purchaseTotals,sameCircle,sharedProduct,pendingRequests,shareRequests,splitPrivateReceipt,observedStock,stockLimit,routeRisk,purchaseTaskKey,sharedReceipts,circlePriorities,circlePriority,priorityRank,ticketTypes,entryTickets,entryTicket,activeEntryTickets,sameCircleIdentity,inheritedEdition,inheritCircles,mergeCatalogCircles} from './core.js';
 import {createOutings,outingNoticeText} from './outings.js';
 import {backupGroup,hasEntryPlan,backupArtworkKeys,exportBackup,importBackup,mergeBackup} from './backup.js';
 import {downloadFile} from './day-export.js';
@@ -340,7 +341,7 @@ const mini = (label,action,target,day) => '<button type="button" class="mini-btn
 const pill = (label,color,mark) => '<span class="pill '+color+'">'+(mark?icon(mark):'')+esc(label)+'</span>';
 const option = (value, label, selected) => '<option value="'+esc(value)+'" '+(String(value)===String(selected)?'selected':'')+'>'+esc(label)+'</option>';
 const avatar = (name,i=0) => '<span class="avatar '+['','alt','third'][i%3]+'">'+esc(Array.from(name)[0] || tr('Me'))+'</span>';
-const hallOptions = selected => [['',tr('Not set')],...[...HALLS,venueId.east,venueId.west,venueId.south].map(h=>[h,zoneLabel(h)])].map(([v,l])=>option(v,l,selected)).join('');
+const hallOptions = selected => [['',tr('Not set')],...[...HALLS,...(EVENT==='C109'?corporateHalls:[]),venueId.east,venueId.west,venueId.south].map(h=>[h,zoneLabel(h)])].map(([v,l])=>option(v,l,selected)).join('');
 const stockLabels = {unknown:tr('Unconfirmed'),available:tr('Available'),limited:tr('Purchase limit'),low:tr('Low stock'),sold:tr('Sold out')};
 const shortageLabels={sold:'Already sold out',limited:'Purchase limit',carry:'Too much to carry',cash:'Not enough cash',other:'Other'};
 const stockColors={limited:'orange',low:'red',sold:'red',available:'green'};
@@ -668,16 +669,23 @@ function bellIndicator() {
   const supportUnread = supportRequests().some(r=>supportAttention(r) && r.updatedAt>ui.seen);
   return supportUnread || taskInbox().length || local.notices.some(n=>isQuotaNotice(n)?!n.read:n.at>ui.seen) ? '<span class="notice-indicator"></span>' : '';
 }
+function eventDayHint() {
+  return ui.mode==='prep' && eventDays.some(day=>eventClock(EVENT,day).live);
+}
+function refreshDayHint() {
+  root.querySelector('.mode-btn[data-id="day"]')?.classList.toggle('is-today',eventDayHint());
+}
 function heading() {
   const notification=bellIndicator();
-  return '<header class="top"><div class="top-inner">'+brandWithRelease()+('<nav class="top-nav" aria-label="'+tr('Main navigation')+'">')+nav()+('</nav><div class="head-actions"><div class="mode" aria-label="'+tr('Mode')+'"><button type="button" class="mode-btn ')+(ui.mode==='prep'?'active':'')+'" data-action="mode" data-id="prep" aria-pressed="'+(ui.mode==='prep')+'">'+icon('clip')+(tr('Preparation')+'</button><button type="button" class="mode-btn ')+(ui.mode==='day'?'active':'')+'" data-action="mode" data-id="day" aria-pressed="'+(ui.mode==='day')+'">'+icon('bolt')+(tr('Event day')+'</button></div><button type="button" class="icon-btn" aria-label="'+tr('Notifications')+'" data-action="notices">')+icon('bell')+notification+'</button></div></div></header>';
+  return '<header class="top"><div class="top-inner">'+brandWithRelease()+('<nav class="top-nav" aria-label="'+tr('Main navigation')+'">')+nav()+('</nav><div class="head-actions"><div class="mode" aria-label="'+tr('Mode')+'"><button type="button" class="mode-btn ')+(ui.mode==='prep'?'active':'')+'" data-action="mode" data-id="prep" aria-pressed="'+(ui.mode==='prep')+'">'+icon('clip')+(tr('Preparation')+'</button><button type="button" class="mode-btn ')+(ui.mode==='day'?'active':eventDayHint()?'is-today':'')+'" data-action="mode" data-id="day" aria-pressed="'+(ui.mode==='day')+'">'+icon('bolt')+(tr('Event day')+'</button></div><button type="button" class="icon-btn" aria-label="'+tr('Notifications')+'" data-action="notices">')+icon('bell')+notification+'</button></div></div></header>';
 }
 function summary(board,books) {
+  const picks=ui.mode==='day'?dayPicks(board):null;
   const budget = books.totals[me()] || {budget:0,unknown:0,spent:0};
   const goods = board.groups.reduce((sum,c)=>sum+c.products.reduce((n,p)=>n+p.lines.filter(l=>l.owner===me()).reduce((a,l)=>a+l.qty,0),0),0);
   const sold = board.groups.reduce((n,c)=>n+c.products.filter(p=>p.stock==='sold').length,0);
   return '<div class="metrics">'+[
-    ['grid','',tr('Circles for this day'),local.circles.filter(c=>c.day===ui.day).length],
+    ['grid','',tr('Circles for this day'),local.circles.filter(c=>c.day===ui.day && (!picks || dayVisible(c,picks))).length],
     ['bag','orange',tr('Items for this day'),goods],
     ['wallet','green',ui.mode==='day'?tr('Amount purchased'):tr('Estimated budget for this day'),yen(ui.mode==='day'?budget.spent:budget.budget)],
     ['bolt','red',tr('Sold-out items'),sold]
@@ -868,14 +876,23 @@ function needsInheritedBooth(circle) {
 }
 const needsPersonalPlacement=circle=>!!handle(circle.x) && (placementPending(circle) || needsInheritedBooth(circle));
 function inferredHall(day,booth) {
+  const upper=corporateHall(booth,EVENT);
+  if (upper) return upper;
   if (!eventDays.includes(day) || !booth) return '';
   return locateBooth({day,booth},EVENT)?.hall || '';
 }
 function fillInheritedBooth(circle,result,fromStoredName=false) {
-  const {day,hall:rawHall,booth:rawBooth}=result.placement || {};
+  const {day:announcedDay,hall:rawHall,booth:rawBooth}=result.placement || {};
+  const day=announcedDay || (corporateHall(rawBooth,EVENT)?circle.day:0);
   const booth=boothName(rawBooth), source=placementSource(result.source,circle.x);
   const hall=hallName(rawHall) || (!rawHall && inferredHall(day,booth));
-  if (!eventDays.includes(day) || (!source && !fromStoredName)) return 'missing';
+  if (!source && !fromStoredName) return 'missing';
+  if (!day && hall && corporateHall(booth,EVENT)===hall && !circle.day && compatiblePlacement(circle,{hall,booth})) {
+    Object.assign(circle,{hall,booth});
+    if (source) circle.boothSource=source;
+    return 'chooseDay';
+  }
+  if (!eventDays.includes(day)) return 'missing';
   if (!rawHall && !hall) {
     if (!compatiblePlacement(circle,{day,booth})) return 'different';
     circle.day=day;
@@ -894,6 +911,7 @@ function fillInheritedBooth(circle,result,fromStoredName=false) {
   return 'found';
 }
 const boothLookupLabels={
+  chooseDay:'Choose a visit day for this corporate booth.',
   missing:'No confirmed booth for this edition on X yet',
   ambiguous:'X has conflicting booth announcements. Check the posts.',
   different:'The X announcement differs from your entry. Please check.',
@@ -984,10 +1002,29 @@ function circlesView(board) {
   return '<div class="stack">'+overview+(ui.mode==='prep'?outings.preparation(board,ui.day):'')+archive+
     circleList(board)+'</div>';
 }
+function dayFilterNote() {
+  return ui.mode==='day'?'<p class="day-filter-note">'+esc(tr('Event day visibility'))+'</p>':'';
+}
+// Apply the owner's priority, but count selections across both parts of a shared circle.
+function dayPicks(board,buyer=me()) {
+  const picks=new Set();
+  for (const group of board.groups) {
+    if (!group.products.some(p=>p.lines.some(l=>l.qty>0 && !l.product.privateHistory))) continue;
+    for (const v of group.variants) if (v.owner===buyer) picks.add(v.circle.id);
+  }
+  return picks;
+}
+function dayVisible(circle,picks) {
+  return priorityRank(circle.priority)<2 || picks.has(circle.id) ||
+    circle.products.some(p=>p.qty>0 && !p.privateHistory);
+}
 function circleList(board) {
-  const visibleCircles=local.circles.filter(circle=>ui.allCircles || circle.day===ui.day);
-  const sharedDays=new Set(visibleCircles.filter(circle=>circle.shared && eventDays.includes(circle.day)).map(circle=>circle.day));
-  const sharedGroups=new Map([...sharedDays].flatMap(day=>(day===ui.day?board:stateBoard(day)).groups.filter(group=>group.shared)
+  const circles=local.circles.filter(circle=>ui.allCircles || circle.day===ui.day);
+  const sharedDays=new Set(circles.filter(circle=>circle.shared && eventDays.includes(circle.day)).map(circle=>circle.day));
+  const boards=[...sharedDays].map(day=>day===ui.day?board:stateBoard(day));
+  const picks=ui.mode==='day'?new Set(boards.flatMap(b=>[...dayPicks(b)])):null;
+  const visibleCircles=picks?circles.filter(c=>dayVisible(c,picks)):circles;
+  const sharedGroups=new Map(boards.flatMap(b=>b.groups.filter(group=>group.shared)
     .flatMap(group=>group.variants.filter(variant=>variant.owner===me()).map(variant=>[variant.circle.id,group]))));
   const query=titleKey(ui.q);
   const accountQuery=query.startsWith('@')?query.slice(1):'';
@@ -1040,10 +1077,10 @@ function circleList(board) {
       icon('refresh')+'<span>'+tr('Update')+'</span><span>'+tr('Let go to update')+'</span></button>';
     return '<div class="circle-entry">'+exampleLabel(circle)+'<div class="circle-swipe">'+refresh+'<div class="circle-row"><span class="circle-title">'+(cover(circle) || coverPlaceholder(circle.name))+'<button type="button" class="grow circle-open" data-action="circle-open" data-id="'+esc(circle.id)+'"'+dayAttribute(circle.day)+'><b>'+esc(circle.name)+'</b><small>'+esc([artist,circle.x && titleKey(circle.name)!==titleKey('@'+circle.x)?'@'+circle.x:'',itemCount].filter(Boolean).join(' · '))+'</small>'+inlineMediaNote(circle)+'</button></span><span class="cell place">'+esc(circle.booth || tr('Not set'))+'<small>'+esc(circle.hall?zoneLabel(circle.hall):tr('Hall not set'))+'</small></span><span class="cell">'+(shared?pill(tr('Group'),'blue','team'):pill(tr('Local'),'gray','lock'))+'</span><span class="cell circle-status">'+status+'</span><span class="cell row-chevron">'+icon('chevron')+'</span></div></div>'+plan+'</div>';
   }).join('');
-  const empty=ui.q || ui.visibility!=='all' || ui.stock!=='all' || ui.priority!=='all'?tr('No circles match these filters.'):tr(ui.allCircles?'No circles saved for this edition yet.':'No circles for this day yet.');
+  const empty=circles.length!==visibleCircles.length || ui.q || ui.visibility!=='all' || ui.stock!=='all' || ui.priority!=='all'?tr('No circles match these filters.'):tr(ui.allCircles?'No circles saved for this edition yet.':'No circles for this day yet.');
   const outside=accountQuery && !ui.allCircles && local.circles.some(c=>c.day!==ui.day && handle(c.x).includes(accountQuery));
   const switcher=button(tr(ui.allCircles?'Show circles for the selected day':'Show all circles this edition'),ui.allCircles?'list-day':'list-edition');
-  const list='<section class="card circles-card"><div class="card-head"><div><h2 tabindex="-1">'+tr('Circles')+'</h2><p>'+esc(ui.allCircles?EVENT+' · '+tr('All circles this edition'):dateLabel())+' · '+tr('My circles · On this device by default')+'</p></div>'+switcher+'</div><div class="search-row"><label class="search">'+icon('search')+('<input id="query" aria-label="'+tr('Search circles')+'" placeholder="'+tr('Search circles, booths, or items')+'" value="')+esc(ui.q)+('"></label><select id="visibility" aria-label="'+tr('Sharing')+'">')+[['all',tr('All visibility')],['group',tr('Shared')],['local',tr('On this device')]].map(([v,l])=>option(v,l,ui.visibility)).join('')+('</select><select id="priority" aria-label="'+tr('Visit priority')+'">')+option('all',tr('All priorities'),ui.priority)+priorityOptions(ui.priority)+('</select><select id="stock" aria-label="'+tr('Stock filter')+'">')+option('all',tr('All stock'),ui.stock)+option('sold',tr('Sold out only'),ui.stock)+('</select></div>')+circleSortHeader()+('<div id="rows">')+(rows || '<p class="empty">'+empty+'</p>')+(outside?button(tr('Find this account across the edition'),'list-edition',{class:'account-match',id:'account'}):'')+'</div></section>';
+  const list='<section class="card circles-card"><div class="card-head"><div><h2 tabindex="-1">'+tr('Circles')+'</h2><p>'+esc(ui.allCircles?EVENT+' · '+tr('All circles this edition'):dateLabel())+' · '+tr('My circles · On this device by default')+'</p></div>'+switcher+'</div>'+dayFilterNote()+'<div class="search-row"><label class="search">'+icon('search')+('<input id="query" aria-label="'+tr('Search circles')+'" placeholder="'+tr('Search circles, booths, or items')+'" value="')+esc(ui.q)+('"></label><select id="visibility" aria-label="'+tr('Sharing')+'">')+[['all',tr('All visibility')],['group',tr('Shared')],['local',tr('On this device')]].map(([v,l])=>option(v,l,ui.visibility)).join('')+('</select><select id="priority" aria-label="'+tr('Visit priority')+'">')+option('all',tr('All priorities'),ui.priority)+priorityOptions(ui.priority)+('</select><select id="stock" aria-label="'+tr('Stock filter')+'">')+option('all',tr('All stock'),ui.stock)+option('sold',tr('Sold out only'),ui.stock)+('</select></div>')+circleSortHeader()+('<div id="rows">')+(rows || '<p class="empty">'+empty+'</p>')+(outside?button(tr('Find this account across the edition'),'list-edition',{class:'account-match',id:'account'}):'')+'</div></section>';
   return list;
 }
 let activeRoute = [];
@@ -1056,9 +1093,14 @@ function routeForDate(day,board,buyer) {
   const previous=buyer===me()?local.currentSpot?.[day]:null;
   const start={...(previous || {hall:member?.starts?.[day] || '',booth:''}),day};
   const distance=(from,to)=>floorDistance(from,to,EVENT);
+  const picks=ui.mode==='day'?dayPicks(board,buyer):null;
+  const routing=picks?{...board,groups:board.groups.filter(group=>{
+    const own=group.variants.filter(v=>v.owner===buyer);
+    return !own.length || own.some(v=>dayVisible(v.circle,picks));
+  })}:board;
   const visits=outings.visits(day,board,buyer);
-  const open=makeRoute(board,buyer,start,seen,distance,visits,order?.next);
-  const deferred=seen.size?makeRoute(board,buyer,start,new Set(open.map(c=>c.key)),distance,visits).filter(c=>seen.has(c.key)):[];
+  const open=makeRoute(routing,buyer,start,seen,distance,visits,order?.next);
+  const deferred=seen.size?makeRoute(routing,buyer,start,new Set(open.map(c=>c.key)),distance,visits).filter(c=>seen.has(c.key)):[];
   const revisits=deferred.filter(c=>later.has(c.key)).map(c=>({key:c.key,name:c.name,at:later.get(c.key)})).sort((a,b)=>a.at-b.at);
   const next=open.length && open[0].key===order?.next?order.next:null;
   return {day,board,buyer,start,open,deferred,visits,revisits,next};
@@ -1327,7 +1369,7 @@ function routeView(board) {
     (meeting?.pin && meeting.pin.hall===ui.mapHall?'<p class="meet-caption">'+esc(tr('Meeting point')+' · '+meeting.time+' JST · '+pinLabel(meeting.pin,EVENT,ui.day))+'</p>':'');
   const map=venuePanel(open,start,{meetingTools,zone:gps?.zone,meetingPin:meeting?.pin,aisles:local.aisles,returnButton:mapReturn?.toList?returnButton:'',hall:ui.mapHall,zoom:ui.mapZoom,pin:ui.mapPin,event:EVENT,browse:stop=>visits.get(stop.key)?.browse,meetingPoint:meeting?.point,risk:stop=>routeRisk(stop,buyer)},esc);
   return '<div class="stack"><section class="card"><div class="card-head"><div><h2>'+tr('Event route')+'</h2><p>'+esc(dateLabel())+'</p></div><div class="actions">'+outings.actionBar()+'</div></div><div class="panel">'+selectors+
-    guidePanel+taskShortcut(board)+(local.circles.some(c=>placementPending(c) && inheritedEdition(c))?
+    dayFilterNote()+guidePanel+taskShortcut(board)+(local.circles.some(c=>placementPending(c) && inheritedEdition(c))?
       '<div class="route-task-link">'+button(tr('Review carried-over circles'),'open-inherited')+'</div>':'')+outings.nextReminder(route)+'<div class="route-map" tabindex="-1" data-map-day="'+ui.day+'">'+map+'</div></div></section>'+outings.meetingsCard(board,ui.day)+(localDemo?'':supportCard(board))+
     '<section class="card route-checklist"><div class="card-head"><div><h2>'+tr('Today’s stops and shopping list')+'</h2><p>'+esc(dateLabel())+'</p></div></div><div class="panel">'+(checklist?routeSearch()+checklist:'<p class="empty">'+tr('No stops left to shop.')+'</p>')+'</div></section>'+(mapReturn?.toList?'':returnButton)+'</div>';
 }
@@ -1785,7 +1827,7 @@ function menuIdentityFields(result){
  '<div class="fields">'+input(tr('Lead creator (pen name)'),'artist',result.artist||'','maxlength="160"')+
  '<div class="circle-account"><div><label for="trial-x">'+esc(tr("Circle's X account"))+'</label><a hidden target="_blank" rel="noopener noreferrer">'+esc(tr('Open X'))+'</a></div>'+
  '<input id="trial-x" name="x" placeholder="@handle" value="'+esc(result.handle?'@'+result.handle:'')+'" maxlength="110" autocapitalize="none" spellcheck="false"></div></div>'+
- '<div class="fields triple">'+select(tr('Date'),'day',option(0,tr('Unconfirmed'),result.day||0)+DAYS.map((d,i)=>option(i+1,d,result.day)).join(''))+select(tr('Hall'),'hall',hallOptions(hallName(result.hall)))+input(tr('Booth'),'booth',box,'maxlength="16" placeholder="ア-14a"')+'</div>'
+ '<div class="fields triple">'+select(tr('Date'),'day',option(0,tr('Unconfirmed'),result.day||0)+DAYS.map((d,i)=>option(i+1,d,result.day)).join(''))+select(tr('Hall'),'hall',hallOptions(hallName(result.hall) || corporateHall(box,EVENT)))+input(tr('Booth'),'booth',box,'maxlength="16" placeholder="ア-14a"')+'</div>'
 }
 
 function modal(title,body,context={}) {
@@ -2075,7 +2117,7 @@ function planChange(control,operation) {
     product.qty=next;
     modify(sharedProduct(circle,product),false);
   }
-  if (redraw) {
+  if (redraw || (changed && !next && ui.mode==='day' && priorityRank(circle.priority)>=2)) {
     const before=control.getBoundingClientRect().top;
     const focused=document.activeElement===control;
     const attribute=control.dataset.planChange?'data-plan-change':'data-delta';
@@ -2806,6 +2848,7 @@ function discoveryPreview(account,result,circle,placementMessage='') {
   const source=postUrl(result.source || result.pendingSource);
   const needsLocation=!circle || placementPending(circle);
   const day=profile.day || circle?.day || 0;
+  if (!day && !result.placementConflict && corporateHall(profile.booth,EVENT)) placementMessage=tr('Choose a visit day for this corporate booth.');
   const note=offlineOnly()?'':result.items.length?tr('Check the items, event day, and booth. After saving, pick items and set quantities in prep mode.'):result.accountOnly?tr(manualMediaNote):tr('No items were found. Save the account to search again later or paste a link to the original post.');
   modal(tr('Review X import'),form('x-discover-confirm',
     (placementMessage?'<p class="form-note placement-result" role="status">'+esc(placementMessage)+(result.placementSource?' · <a href="'+esc(result.placementSource)+'" target="_blank" rel="noopener noreferrer">'+tr(postUrl(result.placementSource)?'Original X post':'View X profile')+'</a>':'')+'</p>':'')+(note?'<p class="form-note">'+esc(note)+'</p>':'')+cleanupPreview()+
@@ -4003,6 +4046,12 @@ window.addEventListener('beforeunload',event=>{
   event.preventDefault();
   event.returnValue='';
 });
+dialog.addEventListener('input',event=>{
+  const field=event.target;
+  if (field.name!=='booth' || !field.form?.elements.hall) return;
+  const hall=corporateHall(boothName(field.value),EVENT);
+  if (hall) field.form.elements.hall.value=hall;
+},true);
 dialog.addEventListener('change',event=>{
   if (currentModal.providerSettings && event.target.name==='remember') {
     const field=event.target.form.querySelector('[data-passphrase]');
@@ -4586,12 +4635,13 @@ dialog.addEventListener('submit',async event=>{
               found={...found,...found.placements[0],status:'found'};
             }
             if (found.artist && !result.circle.artist) result.circle={...result.circle,artist:xDisplayName(found.artist,EVENT).artist};
-            if (found.status==='found' && eventDays.includes(found.placement?.day) && placementSource(found.source,account)) {
+            if (found.status==='found' && placementSource(found.source,account) &&
+                (eventDays.includes(found.placement?.day) || (!found.placement?.day && corporateHall(found.placement?.booth,EVENT)))) {
               result.circle={...result.circle,...(result.circle.day && result.circle.day!==found.placement.day?{booth:'',hall:''}:{}),...found.placement};
               if (found.circleName && result.circle.name==='@'+account) result.circle.name=cleanName(found.circleName);
               result.placementSource=placementSource(found.source,account);
               result.placement=found.placement;
-              message=tr(postUrl(found.source)?'Attendance day announced on X: {date}':'Attendance day in the X display name: {date}',{date:dateLabel(found.placement.day)});
+              if (found.placement.day) message=tr(postUrl(found.source)?'Attendance day announced on X: {date}':'Attendance day in the X display name: {date}',{date:dateLabel(found.placement.day)});
             } else message=tr(found.status==='ambiguous'?'X has conflicting booth announcements. Check the posts.':'No X announcement confirmed an attendance day for this edition.');
           } catch (error) {
             message=tr('The attendance day lookup on X could not be completed.')+' '+error.message;
@@ -4951,6 +5001,7 @@ setInterval(()=>{
   reconnect();
 },4000);
 setInterval(()=>{
+  refreshDayHint();
   runWatch();
   if (!dialog.open && !typing() && ui.tab==='route' && document.visibilityState==='visible') {
     const due=root.querySelector('.route-change[data-remind-at]');
@@ -5007,7 +5058,8 @@ window.addEventListener('storage',event=>{
 });
 document.addEventListener('visibilitychange',()=>{
   if (document.visibilityState!=='visible') return;
+  refreshDayHint();
   if (ui.tab==='route' && !dialog.open && !typing() && root.querySelector('[data-aisle-expiry]')) render();
   void loadCapabilities()?.then(()=>reconnect());
 });
-window.addEventListener('pageshow',event=>{ if (event.persisted) void loadCapabilities(); });
+window.addEventListener('pageshow',event=>{ refreshDayHint(); if (event.persisted) void loadCapabilities(); });

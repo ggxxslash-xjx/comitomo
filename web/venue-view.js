@@ -3,12 +3,16 @@ import {meetingPoints} from './day-plans.js';
 import {t,locale} from './locale.js';
 import {zoneLabel,gpsZone} from './support.js';
 import {defaultEdition,editions} from './events.js';
-import {aisleSymbols,aisleRadius,floorView,mapPage,venueHalls,venueRoute,regionBounds} from './venue.js';
+import {aisleSymbols,aisleRadius,floorView,mapPage,regionImage,hallsFor,venueRoute,regionBounds} from './venue.js';
 
 const halls = {
   [venueId.east7]:[53,196,70,39], [venueId.east3]:[129,78,65,54], [venueId.east2]:[200,78,65,54], [venueId.east1]:[271,78,65,54],
   [venueId.west1]:[418,101,62,53], [venueId.west2]:[487,101,62,53], [venueId.south1]:[503,40,46,47], [venueId.south2]:[503,5,46,31]
 };
+// Upper-floor selectors are separate from the ground-floor corridor diagram.
+// Route lines are only drawn for passages represented by the ground plan.
+const upperHalls={'西3':[125,13,72,43],'西4':[203,13,72,43],'南3':[281,13,72,43],'南4':[359,13,72,43]};
+const overviewHalls=event=>event==='C109'?{...halls,...upperHalls}:halls;
 const nodes = {[venueId.east7]:[93,189], [venueId.east3]:[161,132], [venueId.east2]:[232,132], [venueId.east1]:[303,132], g3:[161,153],
   g2:[232,153], g1:[303,153], g7:[125,153], bridge:[373,204], entry:[406,170],
   atrium:[483,167], [venueId.west1]:[449,154], [venueId.west2]:[518,154], [venueId.south1]:[548,66], [venueId.south2]:[548,20], south:[562,167]};
@@ -16,6 +20,7 @@ const passages = [[venueId.east7,'g7'],[venueId.east3,'g3'],[venueId.east2,'g2']
   ['g1','bridge'],['bridge','entry'],['entry','atrium'],['atrium',venueId.west1],['atrium',venueId.west2],['atrium','south'],['south',venueId.south1],[venueId.south1,venueId.south2]];
 const paths = passages.map(([a,b])=>[nodes[a],nodes[b]]);
 function connection(start,end) {
+  if (!nodes[start] || !nodes[end]) return [];
   const queue=[[start]];
   const seen=new Set([start]);
   while (queue.length) {
@@ -56,7 +61,7 @@ export function pinLabel(pin,event,day) {
   const [x,y]=point;
   const distance=([a,b])=>Math.hypot(x-a,y-b);
   if (hall==='all') {
-    for (const [key,[a,b,w,h]] of Object.entries(halls)) {
+    for (const [key,[a,b,w,h]] of Object.entries(overviewHalls(event))) {
       if (x>=a && x<=a+w && y>=b && y<=b+h) return zoneLabel(key);
     }
     const landmarks=[['Entrance',[408,214]],['Atrium',[483,167]],['Bridge',[373,204]],['Galleria',[221,153]]];
@@ -68,7 +73,7 @@ export function pinLabel(pin,event,day) {
   for (const [code,pos] of Object.entries(plan.stalls)) {
     const d=distance(pos);
     if (d<best && !editions[event].absent[day]?.includes(hall+':'+code[0])) {
-      near=code[0]+'-'+code.slice(1); best=d;
+      near=/^\d+$/.test(code)?code:code[0]+'-'+code.slice(1); best=d;
     }
   }
   if (!near && distance(plan.entry)<plan.view[2]*.045) near=t('Hall access');
@@ -103,7 +108,7 @@ export function districtMessage(zone) {
 // The picker has its own zoom and selection, independent of the route and
 // temporary aisle restrictions. Screen transforms account for scrolling.
 export function bindMeetingPicker(form,event,context,initial) {
-  let hall=venueHalls.includes(initial)?initial:'all', zoom=1, generation=0, zone='';
+  let hall=hallsFor(event).includes(initial)?initial:'all', zoom=1, generation=0, zone='';
   const field=form.elements.point, picker=form.querySelector('.meet-picker');
   const area=picker.querySelector('select'), canvas=picker.querySelector('.meet-canvas');
   const status=picker.querySelector('[role=status]'), gps=picker.querySelector('[data-locate]');
@@ -114,7 +119,7 @@ export function bindMeetingPicker(form,event,context,initial) {
     picker.querySelector('[data-zoom="-1"]').disabled=zoom===1;
     picker.querySelector('[data-zoom="1"]').disabled=zoom===4;
     const mark=mapMarker(context.pin,hall,event);
-    const html=hall==='all'?overview([],null,zone,mark):
+    const html=hall==='all'?overview([],null,zone,mark,event):
       detailed(hall,{mapped:[],legs:[],rules:[]},zoom,null,event,null,mark,true);
     canvas.innerHTML=html;
     if (hall==='all') {
@@ -186,7 +191,7 @@ export function bindMeetingPicker(form,event,context,initial) {
   show();
 }
 
-function overview(visits,point,zone,mark='') {
+function overview(visits,point,zone,mark,event) {
   const meeting=meetingPoints[point];
   const pin=meeting?.point ? '<g class="meeting-pin" role="img" aria-label="'+t(meeting.label)+'"><title>'+t(meeting.label)+
     '</title><circle cx="'+meeting.point[0]+'" cy="'+meeting.point[1]+'" r="9"/>'+
@@ -196,7 +201,8 @@ function overview(visits,point,zone,mark='') {
     '<path d="M125 153H305L373 204L405 171H565V23" class="venue-corridor-bg"/>'+
     paths.map(points=>line(points,'venue-connection')).join('')+
     route.map(points=>line(points,'venue-overview-route')).join('')+
-    Object.entries(halls).map(([hall,[x,y,w,h]])=>'<g data-action="map-hall" data-id="'+hall+'" class="venue-hall-hit" role="button" tabindex="0" aria-label="'+floorLabel(hall)+'"><rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="4" class="'+(visits.includes(hall)?'visited-hall':'')+'"/>'+mapText(x+w/2,y+h/2+5,overviewLabel(hall))+'</g>').join('')+
+    (event==='C109'?mapText(99,40,'4F'):'')+
+    Object.entries(overviewHalls(event)).map(([hall,[x,y,w,h]])=>'<g data-action="map-hall" data-id="'+hall+'" class="venue-hall-hit" role="button" tabindex="0" aria-label="'+floorLabel(hall)+'"><rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="4" class="'+(visits.includes(hall)?'visited-hall':'')+'"/>'+mapText(x+w/2,y+h/2+5,(upperHalls[hall]?(locale==='en'?(hall[0]==='西'?'W':'S')+hall[1]:hall):overviewLabel(hall)))+'</g>').join('')+
     mapText(221,174,t('Galleria'),'venue-note')+mapText(328,200,t('Bridge'),'venue-note')+
     mapText(408,229,t('Entrance'),'venue-note')+mapText(477,192,t('Atrium'),'venue-note')+districtOverlay(zone)+pin+mark+
     '</svg>';
@@ -226,7 +232,7 @@ function detailed(hall,route,zoom,pin,event,risk,mark='',picker=false) {
     prevPoint='<circle class="venue-start" cx="'+x+'" cy="'+y+'" r="'+radius*.72+'"/>';
   }
   return '<div class="venue-viewport" data-hall="'+hall+'" tabindex="0" aria-label="'+floorLabel(hall)+(t('booth map, scroll to explore')+'"><svg class="venue-floor zoom-')+zoom+'" viewBox="'+plan.view.join(' ')+'" width="'+width+'" height="'+height+'" aria-label="'+floorLabel(hall)+(t('booths and stops')+'">')+
-    '<image href="./'+event.toLowerCase()+'-'+plan.region+'.svg" x="'+sx+'" y="'+sy+'" width="'+sw+'" height="'+sh+'"/>'+
+    '<image href="'+regionImage(plan.region,event)+'" x="'+sx+'" y="'+sy+'" width="'+sw+'" height="'+sh+'"/>'+
     route.legs.filter(leg=>leg.hall===hall).map(leg=>line(leg.path,'venue-route-outline')+line(leg.path,'venue-route-line')).join('')+
     prevPoint+
     markers.map(({location,index,stop})=>{
@@ -252,7 +258,7 @@ export function venuePanel(stops,start,options,escape) {
   const mark=stop=>({limited:t('Purchase limit'),low:t('Low stock')}[risk(stop)] || '');
   const hall=options.hall || route.mapped.find(p=>p.location)?.location.hall || 'all';
   const selection=mapMarker(options.meetingPin,hall,event);
-  const choices = ['all',...venueHalls];
+  const choices = ['all',...hallsFor(event)];
   const unmatched=route.mapped.filter(p=>!p.location);
   const unavailable=route.legs.filter(leg=>!leg.path.length);
   const pending=route.mapped.filter(({location})=>hall==='all' || !location || location.hall===hall);
@@ -264,7 +270,7 @@ export function venuePanel(stops,start,options,escape) {
     '<a href="'+mapPage(hall,event)+('" target="_blank" rel="noopener noreferrer">'+t('Official map ↗')+'</a></div>')+
     (options.meetingTools || '')+(options.returnButton || '')+
     (hall==='all'?'':aisleControls(hall,route.rules))+
-    (hall==='all'?overview(route.visits,options.meetingPoint,options.zone,selection):detailed(hall,route,options.zoom,options.pin,event,risk,selection))+
+    (hall==='all'?overview(route.visits,options.meetingPoint,options.zone,selection,event):detailed(hall,route,options.zoom,options.pin,event,risk,selection))+
     (hall==='all' && route.visits.length>1?'<p class="venue-trail">'+route.visits.map(floorLabel).join(' → ')+'</p>':'')+
     (pending.length?('<div class="venue-stops" aria-label="'+t('Map stops')+'">')+pending.map(({stop,index,location})=>
       '<button type="button" class="venue-stop-chip" data-action="map-stop" data-id="'+index+'"><span>'+index+'</span><b>'+escape(stop.booth || t('Booth not set'))+'</b> '+escape(stop.name)+(options.browse?.(stop)?' · '+t('Browse only'):'')+(mark(stop)?'<small class="venue-stock">'+mark(stop)+'</small>':'')+(location?'':(' '+t('· Not located')))+'</button>').join('')+'</div>':'')+

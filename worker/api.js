@@ -4,7 +4,7 @@ import {conflictsWithComitia,menuEditions,menuScore,menuSources,announcementDay,
 import {sendSiteEmail,emailAuthRoute,emailLoginConfigured,findEmailInvite,emailInviteViewer,activeEmailViewer} from './email-auth.js';
 import {c108Artwork,c108Samples} from '../web/c108-samples.js';
 import {passageDay,defaultEdition,editions,mentionsComitia,editionExists,editionEnded} from '../web/events.js';
-import {xPhotoSize,buildBoard,ledger,settlement,stockState,stockLimit,observedStock,purchaseTaskKey,purchaseTotals,circlePriority,entryTicket,activeEntryTickets,announcedPlacement,datedBooths,announcedCircleName,compatiblePlacement,xDisplayName,shortageReasons} from '../web/core.js';
+import {corporateHalls,corporateHall,xPhotoSize,buildBoard,ledger,settlement,stockState,stockLimit,observedStock,purchaseTaskKey,purchaseTotals,circlePriority,entryTicket,activeEntryTickets,announcedPlacement,datedBooths,announcedCircleName,compatiblePlacement,xDisplayName,shortageReasons} from '../web/core.js';
 import {queueStates,queueLifetime,meetingPoints,scheduleStates,clockMinutes} from '../web/day-plans.js';
 
 const json = (data, status = 200) => Response.json(data, {status, headers:{'Cache-Control':'no-store'}});
@@ -18,7 +18,7 @@ const uuid = value => typeof value === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3
 const str = (value, max = 160) => String(value ?? '').trim().slice(0,max);
 const int = (value, max = 9999999) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= max ? value : null;
 const venueHalls = new Set(Object.values(venueId).filter(id => id !== venueId.center));
-const hall = value => venueHalls.has(value) ? value : '';
+const hall = value => (venueHalls.has(value) || corporateHalls.includes(value)) ? value : '';
 const supportZone = value => value === venueId.center ? value : hall(value);
 const siteUserId=request=>str(request.headers.get('oai-authenticated-user-id'),160);
 async function siteViewer(request,env) {
@@ -762,7 +762,7 @@ function publicAnalysisResult(items,posts,source,usage) {
     source:source || (posts.length===1 ? reference(posts[0]) : ''),usage
   };
 }
-const menuTerms='(お品書き OR おしながき OR 頒布物 OR 新刊 OR 新刊セット)';
+const menuTerms='(お品書き OR おしながき OR 頒布物 OR 新刊 OR 新刊セット OR 販売グッズ一覧 OR 物販一覧 OR 販売商品一覧)';
 const archiveSearch={C108:{start_time:'2026-07-15T00:00:00Z',end_time:'2026-08-17T00:00:00Z'}};
 async function searchMenuPosts(env,account,event) {
   const dates=archiveSearch[event];
@@ -778,8 +778,14 @@ async function accountDisplayName(env,account) {
   return username(data?.username)===account?str(data.name):'';
 }
 function withDisplayPlacement(base,display,event,account) {
-  const {artist,placement,explicit}=xDisplayName(display,event);
+  const parsed=xDisplayName(display,event);
+  const upper=announcedPlacement(display,event);
+  const exhibit=corporateHall(upper.booth,event);
+  const placement=exhibit?upper:parsed.placement;
+  const explicit=!!exhibit || parsed.explicit;
+  const artist=exhibit?displayArtist(display):parsed.artist;
   const result=artist?{...base,artist}:base;
+  if (exhibit && !base.circleName && artist) result.circleName=artist;
   if (base.placements?.length) {
     if (placement && !base.placements.some(e=>compatiblePlacement(e.placement,placement))) return {status:'ambiguous',artist,retryAt:base.retryAt};
     return result;
@@ -801,7 +807,8 @@ function withDisplayPlacement(base,display,event,account) {
 const otherParticipation=/一般参加|売り子|他サークル.*委託|お手伝い|ゲスト参加/;
 const withdrawn=/落選|参加を見送|欠席(?:します|いたします)|今回は欠席|不参加/;
 function uniqueCircleName(entries) {
-  const names=new Set(entries.map(({post,place})=>announcedCircleName(post.text,place)).filter(Boolean));
+  const names=new Set(entries.map(({post,place})=>announcedCircleName(post.text,place) ||
+    (corporateHalls.includes(place.hall) && displayArtist(post.authorName || ''))).filter(Boolean));
   if (names.size===1) return [...names][0];
 }
 
@@ -907,6 +914,9 @@ function placementDays(confirmed,account) {
   const days=new Map();
   for (const entry of confirmed) {
     const day=entry.place.day;
+    // An undated booth notice is not an extra visit in addition to a dated menu.
+    if (!day && corporateHalls.includes(entry.place.hall) &&
+        confirmed.some(e=>e.place.day && e.place.booth===entry.place.booth && e.place.hall===entry.place.hall)) continue;
     if (!days.has(day)) days.set(day,[]);
     const group=days.get(day);
     if (group.some(other=>!compatiblePlacement(other.place,entry.place))) return [];
@@ -937,8 +947,8 @@ function matchBoothPosts(posts,account,event,start,end,allowDayOnly) {
       continue;
     }
     const parsed=boothAnnouncement(post,event,start,end);
-    if (!parsed.day) continue;
-    if (allowDayOnly && (parsed.booth || /サークル参加|出展します|出展予定|出店します|配置され|スペースをいただ|新刊を頒布/.test(post.text))) {
+    if (!parsed.day && !corporateHall(parsed.booth,event)) continue;
+    if (parsed.day && allowDayOnly && (parsed.booth || /サークル参加|出展します|出展予定|出店します|配置され|スペースをいただ|新刊を頒布/.test(post.text))) {
       attendance.set(parsed.day,sourceKey(post.id));
     }
     if (!parsed.hall || !parsed.booth) continue;
@@ -1030,6 +1040,8 @@ export async function discoverMenu(db,env,input) {
   const {items,usage}=await analyze(env,candidates,'','import',[],event);
   return {...publicAnalysisResult(items,candidates,source || sourceKey(post.id),usage),circle,menuArt,menuLink};
 }
+const exhibitorMenu=text=>/企業ブース|[西南]\s*[34](?:[・、/]4)?\s*(?:ホール|館|\s+\d{3,4})|会場(?:販売|物販|限定)/.test(text) &&
+  /(?:グッズ|物販|販売商品|販売物|販売品|商品)(?:の)?(?:一覧|リスト|ライン(?:ナ|ア)ップ)|物販メニュー/.test(text);
 const menuWords=/品書き|おしながき|おし書き|お品がき|オシナガキ|頒布(?:物|品)?(?:一覧|リスト)|お品書/;
 const cutWords=/サークル[・ ]?カット|サクカ/;
 const placementWords=/(?:あなた|貴方)のサークル.{0,180}配置され(?:ました|ています)|(?:[東西南]地区|ブロック).{0,80}配置され(?:ました|ています)/s;
@@ -1059,7 +1071,8 @@ function artworkEdition(post,event) {
 }
 function artworkMenu(post) {
   const text=post.text.normalize('NFKC');
-  return menuWords.test(text) && !/今夜公開予定|後日公開|作成中|準備中|後日.{0,6}公開/.test(text);
+  if (/通販限定|通販のみ|事後通販|通販専用/.test(text) && !/会場(?:販売|物販|限定|頒布)/.test(text)) return false;
+  return (menuWords.test(text) || exhibitorMenu(text)) && !/今夜公開予定|後日公開|作成中|準備中|後日.{0,6}公開/.test(text);
 }
 
 // Preserve the photo even on failure. Never forward raw provider errors.
@@ -1140,13 +1153,14 @@ export async function editionArtwork(db,env,input) {
       const caption=post.text.normalize('NFKC');
       if (/お手伝い|ゲスト|委託先|売り子|ご紹介|落選|欠席|参加を見送/.test(caption)) continue;
       const participating=/参加します|参加いたします|出展します|配置され(?:ました|ています)|スペースを(?:いただ|頂)きました|当選しました/.test(caption);
-      const menuName=artworkMenu(post) && announcedCircleName(post.text,announcedPlacement(event+' '+caption,event));
-      if (!participating && !menuName && !(byArtist && artworkMenu(post) && post.images.length)) continue;
+      const place=announcedPlacement(event+' '+caption,event);
+      const menuName=artworkMenu(post) && announcedCircleName(post.text,place);
+      if (!participating && !menuName && !(corporateHall(place.booth,event) && artworkMenu(post)) && !(byArtist && artworkMenu(post) && post.images.length)) continue;
       const names=[...caption.matchAll(/サークル(?:名)?\s*[:：]?\s*(?:「([^」]+)」|『([^』]+)』)/g)].map(m=>m[1] || m[2]);
       const plain=caption.match(/サークル名\s*:\s*([^、。\n]+)/)?.[1]?.trim();
       if (plain && !names.length) names.push(plain);
       if (menuName) names.push(menuName);
-      const ownName=xDisplayName(post.authorName,event).artist;
+      const ownName=corporateHall(place.booth,event)?displayArtist(post.authorName || ''):xDisplayName(post.authorName,event).artist;
       // A mention of the artist, or a circle of the same name, is not authorship.
       if (key(ownName)!==key(name) && (byArtist || !names.some(n=>key(n)===key(name)))) continue;
       if (!candidates.has(post.author)) candidates.set(post.author,new Set());
@@ -1184,7 +1198,7 @@ export async function editionArtwork(db,env,input) {
   // Keep all photos in the author's order, but never infer a cut from a menu or product ad.
   const allocation=p=>{
     const text=p.text.normalize('NFKC');
-    if (!placementWords.test(text) || menuWords.test(text) || withdrawn.test(text) || otherParticipation.test(text) ||
+    if (!placementWords.test(text) || menuWords.test(text) || exhibitorMenu(text) || withdrawn.test(text) || otherParticipation.test(text) ||
         /ゲスト|委託|欠席|新刊.{0,12}表紙|表紙.{0,12}新刊|通販開始|予約開始/s.test(text)) return;
     const place=boothAnnouncement(p,event,window.start,window.end);
     if (place.day && place.hall && place.booth) return place;
@@ -1197,7 +1211,7 @@ export async function editionArtwork(db,env,input) {
   let posts=prior;
   if (refreshCircle || (needCover && !hasCover(prior)) || (wantMenu && !hasMenu(prior))) {
     try {
-      const queryTerms=[...eventTerms,...(wantMenu?['お品書き','おしながき','頒布物一覧']:[]),...(needCover?['サークルカット','サクカ','表紙']:[])];
+      const queryTerms=[...eventTerms,...(wantMenu?['お品書き','おしながき','頒布物一覧','販売グッズ一覧','物販一覧','販売商品一覧']:[]),...(needCover?['サークルカット','サクカ','表紙']:[])];
       const fetched=await search('from:'+account+' ('+queryTerms.join(' OR ')+')');
       if (incremental) {
         // Avoid expanding media on every unrelated announcement. Fetch only
@@ -1276,7 +1290,7 @@ export async function editionArtwork(db,env,input) {
     const split=datedBooths(text,event);
     if (split.length) return split.map(entry=>({post:{...post,text:entry.text},place:entry.place}));
     const place=announcedPlacement(text,event);
-    return place.day && place.hall && place.booth?[{post,place}]:[];
+    return (place.day || corporateHall(place.booth,event)) && place.hall && place.booth?[{post,place}]:[];
   });
   const displayDays=datedBooths(liveDisplay,event);
   const display=xDisplayName(liveDisplay,event);

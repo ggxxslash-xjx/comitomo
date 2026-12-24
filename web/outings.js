@@ -3,7 +3,7 @@ import {circleInitial} from './artwork.js';
 import {giftPolicies,scheduleStates,queueStates,queueLifetime,meetingPoints,clockMinutes,publicLink,effectiveBoothInfo,visitPlan,eventClock} from './day-plans.js';
 import {id,person,postUrl,priorityRank} from './core.js';
 import {zoneLabel} from './support.js';
-import {venueRoute,venueHalls} from './venue.js';
+import {venueRoute,hallsFor} from './venue.js';
 import {bindMeetingPicker,pinLabel} from './venue-view.js';
 import {sheetThumbnailer,renderHallMap,exportPlanImage} from './day-export.js';
 
@@ -228,7 +228,7 @@ export function createOutings(app,markup) {
   function meetForm(board,day,initial) {
     const context={day,id:id(),pin:null};
     const picker='<div class="meet-picker" hidden><div class="meet-controls">'+
-      select(t('Map area'),'meetHall',option('all',t('All halls'),'all')+venueHalls.map(h=>option(h,zoneLabel(h),'')).join(''))+
+      select(t('Map area'),'meetHall',option('all',t('All halls'),'all')+hallsFor(app.event).map(h=>option(h,zoneLabel(h),'')).join(''))+
       '<button type="button" class="mini-btn" data-locate>'+t('GPS location')+'</button>'+
       '<div class="venue-zoom">'+[-1,1].map(n=>'<button type="button" class="mini-btn" data-zoom="'+n+'" aria-label="'+t(n<0?'Zoom out':'Zoom in')+'">'+(n<0?'−':'+')+'</button>').join('')+'</div></div>'+
       '<p class="form-note" role="status"></p><div class="meet-canvas"></div><output aria-live="polite"></output>'+

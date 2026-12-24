@@ -297,3 +297,13 @@ test('seasonal attendance labels preserve a stated day without inventing a table
   assert.ok(!compatiblePlacement({booth:'ス-14a'},{booth:'ス-14b'}));
   assert.ok(!sameCircle(partial,{...partial,name:'B',x:'qa_beta'}));
 });
+
+test('an exhibitor announcement without a visit date keeps its numbered booth for review',async t=>{
+  const {lookup}=setup(t);
+  const result=await lookup({search:['コミックマーケット109 西4ホール 企業ブース番号 1271(星印販売部)']});
+  assert.equal(result.status,'found');
+  assert.deepEqual(result.placement,{day:0,hall:'西4',booth:'1271'});
+  assert.equal(result.circleName,'星印販売部');
+  const dated=await lookup({search:['C109 西4ホール 企業ブース番号 1271','C109 12/30 企業ブース番号1271 お品書き']});
+  assert.deepEqual(dated.placement,{day:2,hall:'西4',booth:'1271'});
+});

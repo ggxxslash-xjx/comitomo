@@ -231,3 +231,15 @@ test('ordinary members can mark a drawing for the group or a single invitee with
   await call('day-coordination',member,{action:'cancel-meet',id:shared.id});
   assert.deepEqual(await list(guest),[]);
 });
+
+test('shared corporate stands keep their upper-floor hall and numeric booth',async t=>{
+  const {call}=await fixture(t);
+  const owner=await call('team',null,{event:'C109',team:'group',name:'Owner'},201);
+  const peer=await call('join',null,{event:'C109',invite:owner.invite,name:'Peer'},201);
+  const circle={id:crypto.randomUUID(),day:2,shared:true,name:'Star',hall:'西4',booth:'1271',
+    products:[{id:crypto.randomUUID(),name:'Set',qty:1,price:500}]};
+  await call('member',owner,{doc:{name:'Owner',activeDays:[2],circles:[circle]},revision:0},200,'PUT');
+  const stored=(await call('team',peer)).members.find(m=>m.id===owner.myId);
+  assert.equal(stored.circles[0].hall,'西4');
+  assert.equal(stored.circles[0].booth,'1271');
+});

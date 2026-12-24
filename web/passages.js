@@ -6,6 +6,8 @@ import {t} from './locale.js';
 
 const east=[v.east1,v.east2,v.east3,v.east7],west=[v.west1,v.west2],south=[v.south1,v.south2];
 const halls=[...east,...west,...south];
+const upper=new Map([['西3','upperWest'],['西4','west4'],['南3','upperSouth'],['南4','south4']]);
+const passageHall=hall=>upper.get(hall) || (halls.includes(hall)?hall:'');
 const labels={
   east8:'East 8 · cosplay area',link:'Link Space',gallery:'East Galleria',bridge:'North Concourse / bridge',
   dining:'North restaurants / garden',central:'Entrance Hall',concourse:'South Concourse',atrium:'West Atrium',
@@ -59,9 +61,9 @@ export function passageRoute(start,end,avoid=new Set()) {
   return [];
 }
 export function passageOrigin(zone,spot,stamp=Date.now()) {
-  const recent=spot?.at<=stamp && stamp-spot.at<1200000 && halls.includes(spot.hall)?spot.hall:'';
+  const recent=spot?.at<=stamp && stamp-spot.at<1200000?passageHall(spot.hall):'';
   if (!zone) return recent;
-  if (recent && recent[0]!==zone) return '';
+  if (recent && spot.hall[0]!==zone) return '';
   return recent; // A coarse district is not proof of a floor or a specific hall.
 }
 const clock=at=>new Date(at+9*3600000).toISOString().slice(11,16);
@@ -244,7 +246,7 @@ export function passageGuide(root,request,esc,persist) {
           s.autoOrigin=true;
           s.mismatch=!!passageOrigin('',s.spot)&&!s.start;
         } else if (previous!==zone) {
-          const expected=halls.includes(s.start)?s.start[0]:null;
+          const expected=halls.includes(s.start)?s.start[0]:[...upper].find(([,id])=>id===s.start)?.[0][0];
           s.mismatch=!!expected&&expected!==zone;
           if (s.mismatch) {s.start='';s.autoOrigin=false;}
         }
@@ -276,7 +278,7 @@ export function passageGuide(root,request,esc,persist) {
     if (state?.day!==day||state.owner!==owner) {
       reset();
       const start=passageOrigin('',spot);
-      state={owner,day,start,end:targets.find(id=>halls.includes(id)&&id!==start)||'exit',
+      state={owner,day,start,end:targets.map(passageHall).find(id=>id&&id!==start)||'exit',
         open:false,autoOrigin:true,feed:feeds.get(day),
         avoid:new Map(Object.entries(owner.passageAvoid?.[day]||{}).filter(([k,at])=>Object.hasOwn(labels,k)&&Number.isFinite(at)&&at>Date.now()&&at<=Date.now()+1200000))};
     }

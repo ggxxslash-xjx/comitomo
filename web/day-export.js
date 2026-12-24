@@ -1,6 +1,6 @@
 import {localArtwork} from './artwork.js';
 import {demoArtwork} from './demo-group.js';
-import {aisleRadius,aisleSymbols,floorView,regionBounds} from './venue.js';
+import {aisleRadius,aisleSymbols,floorView,regionImage,regionBounds} from './venue.js';
 
 function loadImage(src) {
   return new Promise((resolve,reject)=>{
@@ -41,7 +41,7 @@ export function sheetThumbnailer(demo) {
 
 export async function renderHallMap(hall,route,event) {
   const {region,view:[left,top,width,height]}=floorView(hall,event);
-  const floor=await loadImage(new URL('./'+event.toLowerCase()+'-'+region+'.svg',import.meta.url).href);
+  const floor=await loadImage(new URL(regionImage(region,event),import.meta.url).href);
   const canvas=document.createElement('canvas');
   const scale=1080/width;
   canvas.width=1080;

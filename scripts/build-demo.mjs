@@ -10,7 +10,7 @@ const assets = [
   'day-plans.js', 'events.js', 'locale.js', 'outings.js', 'passages.js', 'passage-map.js', 'profile-storage.js',
   'releases.js', 'screen-fit.js', 'style.css', 'support.js',
   'translations.js', 'venue-ids.js', 'venue-view.js', 'venue.js', 'zip.js',
-  'demo-group.js', 'provider-keys.js',
+  'demo-group.js', 'provider-keys.js', 'c109-corporate.js',
   ...['c108', 'c109'].flatMap(event => [
     event + '-data.js', ...['east', 'east7', 'south', 'west'].map(region => event + '-' + region + '.svg'),
   ]),
