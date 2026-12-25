@@ -2486,15 +2486,23 @@ async function manualArtwork(job) {
     if (resumeSince && c.artworkCheckedAt>=resumeSince && !download && c.day && !c.reviewBooth) return false;
     return download || knownArtwork(c) || (!paused && viewer.paid!==false && providerAvailable('x'));
   });
+  // Existing avatars only need their saved CDN URL. Include other days and
+  // filtered rows even when an interrupted or rate-limited search skips them.
+  const repairAvatars=()=>job?undefined:Promise.all(scope.circles.filter(c=>selected(c) && c.avatarCover)
+    .map(c=>queueAvatar(c)));
   if (candidates.length) {
-    const run=()=>runArtworkBatch(candidates,{byName:true,background:true,checkLatest:true,fromImport:job?(job.csv?'csv':'added'):false});
+    const run=()=>runArtworkBatch(candidates,{byName:true,background:true,checkLatest:true,
+      avatarUpdates:repairAvatars(),fromImport:job?(job.csv?'csv':'added'):false});
     if (navigator.locks) await navigator.locks.request('comitomo-media:'+localKey,{ifAvailable:true},lock=>{
       if (!lock && job && artworkBatch && viewer?.id===profile && local===scope) checkImported(job.ids,job.csv);
       if (lock && viewer?.id===profile && local===scope && JSON.stringify(read(localKey)?.local || local)===JSON.stringify(local)) return run();
     });
     else await run();
   }
-  else flash(mediaStatus());
+  else {
+    await repairAvatars();
+    if (viewer?.id===profile && local===scope) flash(mediaStatus());
+  }
 }
 
 function missingArtwork(circle) {
@@ -2570,7 +2578,7 @@ function batchStatus(run) {
     status.nextElementSibling.append(row);
   }
 }
-async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnly=false,background=false,checkLatest=false,retryMenu=false,refreshCircle=false,fromImport=false}) {
+async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnly=false,background=false,checkLatest=false,retryMenu=false,refreshCircle=false,fromImport=false,avatarUpdates}) {
   if (artworkBatch || background && !checkLatest) return;
   if (liveEdition() && !recoverOnly && candidates.some(c=>!trialService.real(c))) return flash(tr('Fictional only'));
   const run={retryMenu,startedAt:(artworkConnectionPause() && local.mediaInterruptedSince) || Date.now(),checkLatest,total:candidates.length,rows:[],current:'',stopped:false,cost:0};
@@ -2830,6 +2838,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
       batchStatus(run);
     }
   } finally {
+    if (avatarUpdates) await avatarUpdates;
     if (artworkBatch===run) {
       artworkBatch=null;
       if (pendingImport) setTimeout(drainImports,0);
@@ -3179,7 +3188,7 @@ async function readPublicPhoto(url) {
 
 // Repair small local copies as they come into view, including in a zoom dialog.
 // The original stays available until a larger file is decoded and committed.
-const avatarQueue=new Map(),checkingAvatars=new WeakSet();
+const avatarQueue=new Map(),checkingAvatars=new WeakMap(),sharpAvatars=new WeakSet();
 let avatarJobs=0;
 function pumpAvatars() {
   while (avatarJobs<2 && avatarQueue.size) {
@@ -3194,14 +3203,27 @@ function upgradeAvatar(img) {
       offlineOnly() || backupRestoring || !viewer) return;
   const id=img.closest('[data-avatar]')?.dataset.avatar;
   if (!id) return;
-  const scope=local,circle=scope.circles.find(c=>c.id===id),url=circle?.personalCover?.url;
-  const old=localArtworkBlob('circle',id),src=img.src,width=img.naturalWidth;
+  if (localArtwork('circle',id)===img.src) queueAvatar(local.circles.find(c=>c.id===id),img.naturalWidth);
+}
+function queueAvatar(circle,width=0) {
+  const url=circle?.personalCover?.url;
+  if (!circle?.avatarCover || !profilePhoto(url)) return;
+  const scope=local,id=circle.id,old=localArtworkBlob('circle',id),src=localArtwork('circle',id);
+  if (!old || sharpAvatars.has(old)) return;
+  if (checkingAvatars.has(old)) return checkingAvatars.get(old);
   const current=()=>scope===local && !backupRestoring && scope.circles.includes(circle) &&
     circle.avatarCover && circle.personalCover?.url===url && localArtworkBlob('circle',id)===old;
-  if (!old || !profilePhoto(url) || !current() || localArtwork('circle',id)!==src || checkingAvatars.has(old)) return;
-  checkingAvatars.add(old);
-  avatarQueue.set(old,async()=>{
-    if (!current()) return;
+  const upgrade=async()=>{
+    if (!current() || !navigator.onLine) return;
+    if (!width) {
+      const cached=await openArtwork(old);
+      width=cached.width;
+      cached.close();
+      if (width>=300) { sharpAvatars.add(old); return; }
+      if (!current()) return;
+      // A manual update can revisit a failed automatic download.
+      avatarRetry.delete(url);
+    }
     const file=await largerAvatar(url);
     if (!file || !current()) return;
     const image=await openArtwork(file);
@@ -3210,11 +3232,16 @@ function upgradeAvatar(img) {
       const blob=await image.crop(null,1000,0.95);
       if (!await saveArtworkBatch(new Map([['circle:'+id,blob]]),current)) return;
       if (scope!==local || localArtworkBlob('circle',id)!==blob) return;
-      checkingAvatars.add(blob);
+      if (image.width>=300) sharpAvatars.add(blob);
       for (const node of document.images) if (node.src===src) node.src=localArtwork('circle',id);
     } finally { image.close(); }
+  };
+  const done=new Promise(resolve=>{
+    avatarQueue.set(old,()=>upgrade().finally(()=>{ checkingAvatars.delete(old); resolve(); }));
   });
+  checkingAvatars.set(old,done);
   pumpAvatars();
+  return done;
 }
 document.addEventListener('load',event=>{
   if (event.target instanceof HTMLImageElement && event.target.closest('[data-avatar]')) upgradeAvatar(event.target);
