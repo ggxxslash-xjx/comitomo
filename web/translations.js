@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Shared covers and item crops sync automatically. New items stay private.": ["共有中のサークルカットと商品画像は自動で同期します。新しい商品は端末のみに保存します。", "已共享的社团封面和商品切图会自动同步。新增商品仅保存在本机。", "已共享的社團封面和商品切圖會自動同步。新增商品僅儲存在本機。", "Shared covers and item crops sync automatically. New items stay private.", "공유 중인 서클 표지와 상품 이미지는 자동으로 동기화됩니다. 새 상품은 이 기기에만 저장됩니다."],
   "Auto-crop manual items": ["手入力した商品を自動切り抜き", "手录商品转自动切图", "手動商品轉自動裁圖", "Auto-crop manual items", "수동 입력 상품 자동 자르기"],
   "Check X for the selected circles. Missing covers and menus are saved first. Review item matches before applying crops.": ["選んだサークルをXで検索し、カットとお品書きを補います。商品の画像は対応を確認してから変更します。", "从 X 查找所选社团，先补齐封面和品书。确认商品对应关系后再换切图。", "從 X 尋找所選社團，先補齊封面和品書。確認商品對應關係後再換圖。", "Check X for the selected circles. Missing covers and menus are saved first. Review item matches before applying crops.", "선택한 서클을 X에서 찾아 표지와 품목표를 보완합니다. 상품 이미지는 연결을 확인한 뒤 변경합니다."],
   "Find covers and menus": ["カットとお品書きを探す", "查找封面和品书", "尋找封面和品書", "Find covers and menus", "표지와 품목표 찾기"],

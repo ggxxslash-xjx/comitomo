@@ -183,9 +183,69 @@ for (const engine of [webkit,chromium]) {
     assert.deepEqual(await hallItem(b).locator('strong').allTextContents(),['× 2']);
     await close(b);await nav(b,'team');
     await task('release');await sheet(false);
+    // The first contributor converts one shared request and one private item.
+    // A cover upload finishing during review must not invalidate the selections.
+    await check(b,4);
+    const peerImage=book(b).locator('[data-team-image]');
+    await peerImage.waitFor();
+    const oldTag=await peerImage.getAttribute('data-team-image');
+    const ids=await a.evaluate(()=>{
+      for (const key of Object.keys(localStorage)) {
+        let data;
+        try { data=JSON.parse(localStorage[key]); } catch { continue; }
+        const c=data?.local?.circles?.find(c=>c.name==='Fixture Studio');
+        if (!c) continue;
+        c.avatarCover=c.recentCover=true;
+        localStorage[key]=JSON.stringify(data);
+        return {cover:'circle:'+c.id,product:'product:'+c.products[3].id};
+      }
+    });
+    const png=await (await a.request.get(server.origin+'/hinata-512.png')).body();
+    await a.route('https://pbs.twimg.com/**',r=>r.fulfill({body:png,contentType:'image/png'}));
+    const url='https://pbs.twimg.com/media/fixture';
+    let lookups=0;
+    await a.route('**/api/personal/artwork',r=>{
+      ++lookups;
+      return r.fulfill({json:{account:'fixture_03',source:'https://x.com/i/web/status/34567',menuDay:3,menuArt:{url},
+        recentCover:true,cover:{url:url+'cover'},coverSource:'https://x.com/i/web/status/34566',
+        items:[3,2].map((n,i)=>({name:names[n],kind:'single',price:500,art:{url,box:[500*i,0,250,500]}}))}});
+    });
+    await a.reload();await nav(a,'circles');
+    const uploaded=slot=>a.waitForResponse(r=>r.url().endsWith('/api/team/previews') && r.ok() &&
+      r.request().postDataJSON().write?.some(row=>row.slot===slot));
+    const before=uploads.length;
+    await act(a,'convert-items').click();
+    const coverUpload=uploaded(ids.cover);
+    await submit(a,'convert-circles');
+    const matches=form(a,'convert-review').locator('select');
+    await matches.first().waitFor();
+    assert.deepEqual(await matches.evaluateAll(rows=>rows.map(s=>s.value)),['3','2']);
+    const coverTag=(await (await coverUpload).json()).tags[ids.cover];
+    await a.waitForFunction(()=>Object.keys(localStorage).some(k=>{
+      try { return JSON.parse(localStorage[k])?.local?.circles?.some(c=>c.recentCover && !c.avatarCover && !c.previewChange); }
+      catch { return false; }
+    }));
+    // Interrupt only the preview transfer, after the membership document was saved.
+    const fail=r=>r.request().postDataJSON().write?r.fulfill({status:503,json:{}}):r.continue();
+    await a.route('**/api/team/previews',fail);
+    const failed=a.waitForResponse(r=>r.url().endsWith('/api/team/previews') && r.status()===503);
+    await submit(a,'convert-review');await dlg(a).waitFor({state:'hidden'});await failed;
+    await a.context().setOffline(true);
+    await a.unroute('**/api/team/previews',fail);
+    const replacement=uploaded(ids.product);
+    await a.context().setOffline(false);
+    const newTag=(await (await replacement).json()).tags[ids.product];
+    assert.notEqual(newTag,oldTag);
+    assert.equal(lookups,1);
+    assert.ok(uploads.slice(before).every(j=>Object.values(ids).includes(j.slot) && j.previous));
+    await b.waitForFunction(tags=>tags.every(tag=>[...document.querySelectorAll('#team-tasks [data-team-image]')]
+      .some(img=>img.dataset.teamImage===tag && img.naturalWidth>0)),[coverTag,newTag],{timeout:18000});
+    assert.equal(await peerImage.getAttribute('data-team-image'),newTag);
+    assert.match(await book(b).innerText(),/Group total · To buy × 2/);
+    assert.equal(await team(b).count(),4);
     const sent=JSON.stringify(server.writes);
     for(const text of ['secret-circle-note',names[2],names[5],names[6]]) assert.ok(!sent.includes(text));
     assert.deepEqual(errors,[]);assert.deepEqual(server.errors,[]);
-    console.log(engine.name()+': C109 day 3, four of eight selected, peer counts, cancel, add, edit, same-item requests, private opt-in and confirmed offline buyers passed');
+    console.log(engine.name()+': C109 day 3, four of eight selected, peer counts, cancel, add, edit, same-item requests, private opt-in confirmed offline buyers and shared crop recovery passed');
   } finally { await browser.close();await server.close(); }
 }

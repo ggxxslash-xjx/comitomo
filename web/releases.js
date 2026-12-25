@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:147, date:'2026-12-25', notes:['Shared covers and item crops sync automatically. New items stay private.']},
   {version:146, date:'2026-12-25', notes:['Match manual items to menu images without losing quantities or purchase records.']},
   {version:145, date:'2026-12-25', notes:['The bulk cover and menu update now appears first in circle management.']},
   {version:144, date:'2026-12-25', notes:['Bulk updates also check saved low-resolution profile photos across all days.']},

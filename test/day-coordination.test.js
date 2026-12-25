@@ -287,13 +287,29 @@ test('team previews backfill only shared slots, preserve the first contribution 
     assert.equal(group.products[0].price,300);
     assert.equal(group.products[0].lines.length,2);
   }
+  // Both contributors replace the same title concurrently. The first contribution
+  // still wins for both viewers, and neither previous image remains accessible.
+  const peerSlot='product:'+second.products[0].id;
+  const [firstUpdate,secondUpdate]=await Promise.all([
+    call(route,owner,{revision:2,write:[{slot,data,previous:tags[slot]}]}),
+    call(route,peer,{revision:1,write:[{slot:peerSlot,data,previous:peerImages[peerSlot]}]})
+  ]);
+  const updated=await call('team',peer);
+  for (const who of [owner,peer]) {
+    const group=buildBoard(updated.members.find(m=>m.id===who.myId),updated.members,who.myId,1).groups[0];
+    assert.equal(group.products[0].preview,firstUpdate.tags[slot]);
+    assert.equal(group.products[0].lines.length,2);
+  }
+  for (const old of [tags[slot],peerImages[peerSlot]]) await call(route,peer,{read:[old]},404);
+  await call(route,owner,{revision:2,write:[{slot,data,previous:tags[slot]}]},409);
+  assert.equal(files.size,3);
   await save(owner,{...circle,products:[]},2);
-  await call(route,peer,{read:[tags[slot]]},404);
+  await call(route,peer,{read:[firstUpdate.tags[slot]]},404);
   assert.equal(files.size,2);
   await save(owner,null,3);
   await call(route,peer,{read:[tags[cover]]},404);
   assert.equal(files.size,1);
   await call('leave',peer,{});
-  await call(route,owner,{read:Object.values(peerImages)},404);
+  await call(route,owner,{read:Object.values(secondUpdate.tags)},404);
   assert.equal(files.size,0);
 });

@@ -545,9 +545,11 @@ async function uploadTeamImages() {
     if (!current() || batch.some(j=>j.blob!==localArtworkBlob(j.type,j.item.id) || j.change!==j.item.previewChange)) return;
     const {tags}=await request('team/previews',{revision:mine.rev,write},{using:active});
     if (!current()) return;
-    for (const {type,item,remote,change} of batch) {
+    for (const {type,item,remote,change,blob} of batch) {
       remote.preview=tags[type+':'+item.id];
-      if (item.previewChange===change) delete item.previewChange;
+      // Another replacement can finish while this upload is in flight.
+      if (item.previewChange===change && blob===localArtworkBlob(type,item.id)) delete item.previewChange;
+      else previewQueued=true;
     }
     persist();
   }
@@ -1159,6 +1161,9 @@ function chooseConversion(target) {
     circles.map((c,i)=>check(esc([c.name,dateLabel(c.day),c.booth].filter(Boolean).join(' · ')),'circle'+i,circles.length===1)).join(''),
     tr('Find covers and menus')),{circles});
 }
+// A group upload can acknowledge a cover or thumbnail while the review is open.
+// Only ignore its queue flag. Edits to the list or sharing still invalidate the review.
+const conversionState=c=>JSON.stringify(c,(key,value)=>key==='previewChange'?undefined:value);
 function conversionReview(run) {
   const priceText=p=>p.price==null?tr('Price to confirm'):yen(p.price);
   const sections=run.reviews.map(({circle,items,manual},i)=>{
@@ -1174,14 +1179,16 @@ function conversionReview(run) {
     });
     return '<section><h3 class="subheading">'+esc([circle.name,dateLabel(circle.day),circle.booth].filter(Boolean).join(' · '))+'</h3>'+rows.join('')+'</section>';
   });
-  return form('convert-review','<p class="form-note">'+esc(tr('Choose the matching manual item for each crop. Selected images will be replaced. Quantities, notes, purchases and sharing stay intact.'))+'</p>'+sections.join(''),tr('Apply selected crops'));
+  const groupNote=token && run.reviews.some(r=>r.circle.shared)?
+    '<p class="form-note">'+esc(tr('Shared covers and item crops sync automatically. New items stay private.'))+'</p>':'';
+  return form('convert-review','<p class="form-note">'+esc(tr('Choose the matching manual item for each crop. Selected images will be replaced. Quantities, notes, purchases and sharing stay intact.'))+'</p>'+groupNote+sections.join(''),tr('Apply selected crops'));
 }
 async function applyConversion(context,field) {
   const {reviews}=context.batch,profile=viewer,scope=local;
   const files=new Map(),sheets=new Map(),plans=[];
   const changed='Your list changed. Please try again.';
   const current=()=>viewer===profile && local===scope && dialog.open && currentModal===context && !backupRestoring &&
-    plans.every(({circle,snapshot})=>local.circles.includes(circle) && JSON.stringify(circle)===snapshot);
+    plans.every(({circle,snapshot})=>local.circles.includes(circle) && conversionState(circle)===snapshot);
   for (const [i,review] of reviews.entries()) {
     const {circle,items,manual,source}=review;
     const products=[...circle.products],used=new Set();
@@ -2987,7 +2994,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
         dialog.querySelector('.batch-results').insertAdjacentHTML('beforeend','<p class="form-note">'+esc(summary)+'</p>'+changes);
       }
       if (run.reviews.length) {
-        for (const review of run.reviews) review.snapshot=JSON.stringify(review.circle);
+        for (const review of run.reviews) review.snapshot=conversionState(review.circle);
         const results=dialog.querySelector('.batch-results');
         results.insertAdjacentHTML('afterend',conversionReview(run));
         const review=dialog.querySelector('[data-form=convert-review]');
@@ -3153,7 +3160,7 @@ function rememberCover(circle,result,cover) {
   else delete circle.avatarCover;
   if (result.recentCover) circle.recentCover=true;
   else delete circle.recentCover;
-  if (circle.shared && !result.recentCover && localArtwork('circle',circle.id)) circle.previewChange='replace';
+  if (circle.shared) circle.previewChange='replace';
   circle.personalCover=cover;
   circle.personalCoverSource=result.avatarCover?'':postUrl(result.coverSource || result.source);
   circle.placementImage=!!result.placementImage;
@@ -3366,6 +3373,11 @@ function queueAvatar(circle,width=0) {
       const blob=await image.crop(null,1000,0.95);
       if (!await saveArtworkBatch(new Map([['circle:'+id,blob]]),current)) return;
       if (scope!==local || localArtworkBlob('circle',id)!==blob) return;
+      if (circle.shared && circle.avatarCover && circle.personalCover?.url===url) {
+        circle.previewChange='replace';
+        persist();
+        queueTeamImages();
+      }
       if (image.width>=300) sharpAvatars.add(blob);
       for (const node of document.images) if (node.src===src) node.src=localArtwork('circle',id);
     } finally { image.close(); }
