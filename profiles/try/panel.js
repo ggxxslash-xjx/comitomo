@@ -58,7 +58,7 @@ const settingsLink=()=>''
 const importXButton=()=>button(tr('Import from X'),'x-discover',{class:'primary',icon:'x'})
 const menuImportButton=()=>EVENT==='C109'?button(tr('Import from menu'),'try-local',{icon:'upload'}):''
 const scanButton=()=>
- (local.circles.some(trialService.real)?button(tr(batchTitle),'batch-open',{icon:'search'})+
+ (local.circles.some(trialService.real)?artworkUpdateButton()+
  (editionEnded(EVENT)?'':button(tr('Manage X sync'),'monitor',{icon:'x'})):'')
 function sampleMenuReview(){
  const image=(idx,name,css)=>zoomButton(localImage(photos[idx],name),name,css)

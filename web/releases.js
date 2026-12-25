@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:145, date:'2026-12-25', notes:['The bulk cover and menu update now appears first in circle management.']},
   {version:144, date:'2026-12-25', notes:['Bulk updates also check saved low-resolution profile photos across all days.']},
   {version:143, date:'2026-12-25', notes:['Improve temporary profile photos and group collapsible menu items under each circle.']},
   {version:142, date:'2026-12-25', notes:['Reduce repeat X reads and fill missing covers with recent images or profile photos.']},

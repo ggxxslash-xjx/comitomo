@@ -81,7 +81,7 @@ function hasPlanningGroup() {
 const settingsLink=()=>keySetupEnabled() || localDemo?button(tr('API settings'),'provider-settings'):'';
 const importXButton=()=>button(tr('Add from X'),'x-discover',{class:'primary',icon:'x'});
 const menuImportButton=()=>button(tr('Import from menu'),'menu-image',{icon:'upload'});
-const scanButton=()=>button(tr(batchTitle),'batch-open',{icon:'search'});
+const scanButton=()=>artworkUpdateButton();
 const exampleLabel=()=>'';
 const editedHandle=(circle,value)=>circleAccount(value);
 function menuImageForm() {
@@ -1139,8 +1139,16 @@ function circleSortHeader() {
 function importButtons() {
   return '<div class="circle-imports">'+importXButton()+menuImportButton()+'</div>';
 }
+function artworkUpdateButton() {
+  if (offlineOnly() || !local.circles.some(c=>!isDemoCircle(c))) {
+    return button(tr(batchTitle),'batch-open',{icon:'refresh'});
+  }
+  return '<button type="button" class="batch-update" data-action="batch-open" aria-busy="'+!!artworkBatch+'" aria-labelledby="batch-title" aria-describedby="batch-hint">'+
+    '<span class="batch-symbol">'+icon('refresh')+'</span><span><strong id="batch-title">'+esc(tr(batchTitle))+'</strong>'+
+    '<span id="batch-hint">'+esc(tr('Find menus on X and auto-crop items.'))+'</span></span>'+icon('chevron')+'</button>';
+}
 function editionCircleTools() {
-  return '<section class="card edition-circle-tools"><h2>'+esc(EVENT)+' · '+tr('Manage circles across all days')+'</h2>'+button(tr('{count} circles this edition',{count:local.circles.length}),'list-edition',{class:'edition-count',id:'management'})+'<div class="actions">'+button(tr('View this event’s images'),'gallery-inventory')+scanButton()+button(tr('Import favorites'),'import',{icon:'upload'})+button(tr('Add manually'),'circle-new',{icon:'plus'})+importButtons()+'</div><p class="artwork-progress" role="status" data-artwork-progress>'+esc(mediaStatus())+'</p>'+'</section>';
+  return '<section class="card edition-circle-tools"><h2>'+esc(EVENT)+' · '+tr('Manage circles across all days')+'</h2>'+button(tr('{count} circles this edition',{count:local.circles.length}),'list-edition',{class:'edition-count',id:'management'})+'<div class="actions">'+scanButton()+button(tr('View this event’s images'),'gallery-inventory')+button(tr('Import favorites'),'import',{icon:'upload'})+button(tr('Add manually'),'circle-new',{icon:'plus'})+importButtons()+'</div><p class="artwork-progress" role="status" data-artwork-progress>'+esc(mediaStatus())+'</p>'+'</section>';
 }
 function circlesView(board) {
   const overview=ui.mode==='prep'?purchaseOverview():'';
@@ -2564,6 +2572,9 @@ function circleUpdateChoices(circle,result) {
   }
   return changes;
 }
+function updateBatchIndicator() {
+  root.querySelector('.batch-update')?.setAttribute('aria-busy',String(!!artworkBatch));
+}
 function batchStatus(run) {
   const inline=root.querySelector('[data-artwork-progress]');
   if (inline) inline.textContent=mediaStatus();
@@ -2583,6 +2594,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
   if (liveEdition() && !recoverOnly && candidates.some(c=>!trialService.real(c))) return flash(tr('Fictional only'));
   const run={retryMenu,startedAt:(artworkConnectionPause() && local.mediaInterruptedSince) || Date.now(),checkLatest,total:candidates.length,rows:[],current:'',stopped:false,cost:0};
   artworkBatch=run;
+  updateBatchIndicator();
   const scope=local, profile=viewer.id;
   if (!background) modal(tr(refreshCircle?'Update circle from X':retryMenu?'Retry item analysis':refresh?'Check again for menus':batchTitle),'<p role="status" data-batch-status></p><div class="batch-results"></div>'+
     button(tr('Stop lookup'),'batch-stop'),{batch:run});
@@ -2841,6 +2853,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
     if (avatarUpdates) await avatarUpdates;
     if (artworkBatch===run) {
       artworkBatch=null;
+      updateBatchIndicator();
       if (pendingImport) setTimeout(drainImports,0);
     }
     if (currentModal.batch===run && dialog.open) {

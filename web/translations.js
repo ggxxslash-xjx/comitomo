@@ -1,5 +1,7 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Find menus on X and auto-crop items.": ["Xから頒布物を自動認識・切り抜き", "从 X 找品书，自动识别并切图", "從 X 找品書，自動辨識並裁圖", "Find menus on X and auto-crop items.", "X에서 상품을 자동 인식하고 잘라내요."],
+  "The bulk cover and menu update now appears first in circle management.": ["サークル管理の先頭にカット・お品書きの一括更新ボタンを配置しました。", "把「一键更新封面和品书」放在社团管理的首位，方便直接使用。", "將「一鍵更新封面和品書」移至社團管理的第一個位置，方便直接使用。", "The bulk cover and menu update now appears first in circle management.", "서클 관리에서 표지·품목표 일괄 업데이트 버튼이 맨 앞에 표시됩니다."],
   "Bulk updates also check saved low-resolution profile photos across all days.": ["一括更新で全日程の保存済みアイコンも確認し、低解像度のものを高画質版に差し替えます。","一键更新时也会检查本届所有日期的低清头像，有高清版就自动替换。","一鍵更新時也會檢查本屆所有日期的低畫質頭像，有高畫質版本就自動替換。","Bulk updates also check saved low-resolution profile photos across all days.","일괄 업데이트 시 모든 참가일에 저장된 저해상도 프로필 사진도 확인하고 고화질 사진이 있으면 교체합니다."],
   "Improve temporary profile photos and group collapsible menu items under each circle.": ["仮のアイコンを高画質化し、サークルごとにお品書きの商品を折りたためるようにしました。","提升临时头像清晰度，品书项按社团分组，可单独收起或展开。","提升暫用頭像清晰度，品書項按社團分組，可單獨收合或展開。","Improve temporary profile photos and group collapsible menu items under each circle.","임시 프로필 사진 화질을 개선하고 서클별로 상품 목록을 접고 펼칠 수 있게 했습니다."],
   "{posts} posts · {users} users · {media} media": ["投稿 {posts} 件 · ユーザー {users} 件 · メディア {media} 件", "帖子 {posts} · 用户 {users} · 媒体 {media}", "貼文 {posts} · 使用者 {users} · 媒體 {media}", "{posts} posts · {users} users · {media} media", "게시물 {posts} · 사용자 {users} · 미디어 {media}"],

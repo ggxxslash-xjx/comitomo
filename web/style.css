@@ -103,6 +103,36 @@ svg.icon{width:19px;height:19px;flex:none}
 .team-management{scroll-margin-block-start:calc(85px + env(safe-area-inset-top,0px))}
 .circles-card .account-match{margin:0 12px 12px}
 .edition-circle-tools h2{font-size:.95rem}
+.edition-circle-tools .actions:has(.batch-update){flex-basis:100%;min-width:0}
+.batch-update{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;
+  flex:1 0 100%;min-width:0;padding:12px 15px;border:0;border-radius:12px;
+  text-align:start;overflow-wrap:anywhere;line-height:1.4;color:white;
+  background:linear-gradient(110deg,#283bbf,#424fdc 60%,#5541bf);
+  box-shadow:0 3px 8px #2539ac29;margin-block:2px 4px
+}
+.batch-update strong{display:block;font-size:1.04rem;font-weight:750}
+#batch-hint{display:block;margin-top:2px;color:#f1f3ff;font-size:.82rem}
+.batch-symbol{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:#ffffff24}
+.batch-symbol .icon{width:26px;height:26px;stroke-width:2}
+.batch-update[aria-busy=true]{cursor:progress}
+@media(hover:hover){.batch-update:hover{filter:brightness(1.07)}}
+.batch-update:active{filter:brightness(.92)}
+@media(prefers-reduced-motion:no-preference){
+  .batch-update[aria-busy=true] .batch-symbol .icon{animation:batch-turn 1.4s linear infinite}
+  .batch-update[aria-busy=false] .batch-symbol .icon{transition:transform .32s ease-out}
+  .batch-update[aria-busy=false]:is(:focus-visible,:hover) .batch-symbol .icon{transform:rotate(45deg)}
+}
+@media(max-width:360px){
+  .batch-update{grid-template-columns:auto minmax(0,1fr)}
+  .batch-update>.icon{display:none}
+}
+@keyframes batch-turn{to{transform:rotate(360deg)}}
+@media(max-width:420px){
+  .batch-update{gap:8px;padding:11px 10px}
+  .batch-symbol{width:35px;height:35px}
+  .batch-update strong{font-size:1rem}
+}
 .edition-circle-tools .artwork-progress{flex-basis:100%;padding:0}
 .edition-circle-tools .artwork-progress:empty{display:none}
 .page > .sync-state{margin:4px 0 10px}

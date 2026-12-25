@@ -61,6 +61,12 @@ for (const engine of [webkit,chromium]) {
       return rows.length===3 && rows.every(c=>c.artworkCheckedAt) && rows[0].recentCover;
     });
     assert.equal(calls.length,3);
+    const update=page.locator('.edition-circle-tools [data-action=batch-open]');
+    assert.equal(await update.count(),1);
+    assert.equal(await update.getAttribute('aria-busy'),'false');
+    assert.ok(await update.evaluate(b=>b===b.parentElement.firstElementChild &&
+      b.offsetHeight>=56 && b.offsetWidth>=b.parentElement.clientWidth-1 && b.scrollWidth<=b.clientWidth));
+    assert.equal(await update.getByText(/auto-crop items/).count(),1);
     assert.equal(calls[0].trigger,'added');
     assert.ok(calls.slice(1).every(q=>q.trigger==='csv'));
     await click('import');
