@@ -1,5 +1,16 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "{posts} posts · {users} users · {media} media": ["投稿 {posts} 件 · ユーザー {users} 件 · メディア {media} 件", "帖子 {posts} · 用户 {users} · 媒体 {media}", "貼文 {posts} · 使用者 {users} · 媒體 {media}", "{posts} posts · {users} users · {media} media", "게시물 {posts} · 사용자 {users} · 미디어 {media}"],
+  "{calls} calls · {hits} cached · {errors} errors": ["{calls} 回 · キャッシュ {hits} 件 · 失敗 {errors} 件", "请求 {calls} 次 · 缓存命中 {hits} 次 · 失败 {errors} 次", "請求 {calls} 次 · 快取命中 {hits} 次 · 失敗 {errors} 次", "{calls} calls · {hits} cached · {errors} errors", "요청 {calls}회 · 캐시 {hits}회 · 실패 {errors}회"],
+  "Passage notices": ["通行情報", "通行公告", "通行公告", "Passage notices", "통행 안내"],
+  "Swipe update": ["スワイプ更新", "左滑更新", "左滑更新", "Swipe update", "스와이프 업데이트"],
+  "Site owner": ["管理者", "站长", "站長", "Site owner", "사이트 관리자"],
+  "Last 7 UTC days. Estimates before deduplication. Accounts use stable aliases.": ["直近7日間（UTC）。重複分を含む概算です。アカウントごとに固定の識別子を表示します。", "最近 7 天（UTC），费用为去重前估算值。每个账号使用固定代号。", "最近 7 天（UTC），費用為去重前估算值。每個帳號使用固定代號。", "Last 7 UTC days. Estimates before deduplication. Accounts use stable aliases.", "최근 7일(UTC) 중복 제거 전 추정치입니다. 각 계정에 고정 별칭을 표시합니다."],
+  "X read report": ["Xの利用状況", "X 用量统计", "X 用量統計", "X read report", "X 사용 내역"],
+  "Temporary recent photo": ["仮画像・最近の投稿", "暂用近期配图", "暫用近期配圖", "Temporary recent photo", "최근 게시물 임시 이미지"],
+  "Temporary profile photo": ["仮画像・プロフィール", "暂用头像", "暫用頭像", "Temporary profile photo", "임시 프로필 사진"],
+  "X checks new entries and missing details in this CSV. This uses your quota.": ["CSV内の新規サークルと不足情報をXで確認します。利用枠を消費します。", "只查询此 CSV 中新增或资料不全的社团，会消耗 X 额度。", "只查詢此 CSV 中新增或資料不全的社團，會消耗 X 額度。", "X checks new entries and missing details in this CSV. This uses your quota.", "이 CSV의 신규 서클과 누락 정보만 X에서 확인하며 이용 한도가 차감됩니다."],
+  "Reduce repeat X reads and fill missing covers with recent images or profile photos.": ["Xの重複取得を減らし、カットがない場合は最近の画像やアイコンを仮表示します。", "减少重复查询，缺封面时暂用近期图片或头像。", "減少重複查詢，缺封面時暫用近期圖片或頭像。", "Reduce repeat X reads and fill missing covers with recent images or profile photos.", "X 중복 조회를 줄이고 컷이 없을 때 최근 이미지나 프로필 사진을 임시로 표시합니다."],
   "Import separate booths for multiple days from compact profile names.": ["名前欄でホールが省略されていても、複数日分のスペースを日付ごとに取り込めます。", "昵称里省略展馆的多日摊位，也能按日期分别导入。", "暱稱裡省略展館的多日攤位，也能按日期分別匯入。", "Import separate booths for multiple days from compact profile names.", "프로필 이름에서 전시관이 생략되어도 여러 날의 부스를 날짜별로 가져올 수 있습니다."],
   "Recognize more menu titles and recover missed sheets with a swipe.": ["お品書きの表記ゆれに対応しました。見つからなかった場合は、サークルを左にスワイプして再検索できます。", "支持更多品书标题写法。向左滑动社团可重新查找漏掉的品书。", "支援更多品書標題寫法。向左滑動社團可重新查找漏掉的品書。", "Recognize more menu titles and recover missed sheets with a swipe.", "더 다양한 메뉴판 제목을 인식합니다. 서클을 왼쪽으로 밀면 놓친 메뉴판을 다시 찾을 수 있습니다."],
   "Keep the circle list on the selected date when switching views.": ["画面を切り替えても、選択した日のサークルだけが一覧に表示されるようにしました。", "切换页面后，社团清单只显示所选日期的社团。", "切換頁面後，社團清單只顯示所選日期的社團。", "Keep the circle list on the selected date when switching views.", "화면을 전환해도 선택한 날짜의 서클만 목록에 표시됩니다."],

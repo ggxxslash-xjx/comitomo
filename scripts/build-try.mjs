@@ -85,7 +85,7 @@ for(const name of ['artwork.js','locale.js','screen-fit.js','profile-storage.js'
   await write(name,text.replaceAll("'comitomo-","'comitomo-try-").replace("'comike-together-v1","'comitomo-try-v1"));
 }
 const labels=JSON.parse(await read(profile,'labels.json'));
-const hidden=/gpt|openai|api settings|provider key|api key|bearer token|x_bearer_token|api prepaid|api credits|api token|billing limit|project quota|usage limit|remaining budget|estimated analysis cost|US\$|^· Input$|^\/ output$/i;
+const hidden=/X read report|deduplication|^Site owner$|\{hits\}|\{posts\} posts|gpt|openai|api settings|provider key|api key|bearer token|x_bearer_token|api prepaid|api credits|api token|billing limit|project quota|usage limit|remaining budget|estimated analysis cost|US\$|^· Input$|^\/ output$/i;
 const shared=Object.fromEntries(Object.entries(translations).filter(([key])=>!hidden.test(key)));
 await write('translations.js','export const translations = '+JSON.stringify({...shared,...labels},null,2)+';\n');
 const log=[...releases.filter(r=>r.version>106),{version:106,date:'2026-12-19',notes:['Sample release']},

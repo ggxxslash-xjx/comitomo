@@ -36,6 +36,9 @@ async function siteViewer(request,env) {
 }
 const username = value => typeof value==='string' && /^[A-Za-z0-9_]{1,15}$/.test(value) ? value.toLowerCase() : '';
 const url = value => /^https:\/\/x\.com\/i\/web\/status\/\d{5,24}$/.test(value) ? value : '';
+function profilePhoto(value) {
+  return typeof value==='string' && /^https:\/\/pbs\.twimg\.com\/profile_images\/\d{1,24}\/[\w-]{1,160}\.(?:jpg|jpeg|png|webp)$/.test(value);
+}
 function xPhotoUrl(value) {
   const match=typeof value==='string' && value.match(/^https:\/\/pbs\.twimg\.com\/media\/([\w-]+)(?:\.(jpe?g|png|webp))?(?:\?([^#]*))?$/i);
   if (!match) return '';
@@ -686,11 +689,85 @@ async function alertOwnerAboutXCredits(env) {
   } catch { console.warn('X quota alert delivery unavailable'); }
   await db.prepare('DELETE FROM ai_quota WHERE key=? AND slot=?').bind('x-credit-alert:mail',slot).run();
 }
+// Seven UTC buckets per account and operation. Never log inputs, author handles,
+// post IDs, authentication material, or group identifiers in the usage report.
+async function recordReads(db,stats) {
+  if (!stats.actor || !(stats.calls || stats.hits)) return;
+  const day=Math.floor(now()/86400000);
+  const actor=stats.owner?'owner':(await hash('usage:'+stats.actor)).slice(0,12);
+  const key='reads2:'+(day%7)+':'+actor+':'+stats.reason;
+  await db.batch(['calls','hits','posts','users','media','errors'].filter(field=>stats[field]).map(field=>
+    db.prepare(`INSERT INTO ai_quota(key,slot,count) VALUES(?,?,?)
+      ON CONFLICT(key) DO UPDATE SET slot=excluded.slot,
+      count=excluded.count+CASE WHEN ai_quota.slot=excluded.slot THEN ai_quota.count ELSE 0 END
+      WHERE ai_quota.slot<=excluded.slot`).bind(key+':'+field,day,stats[field])));
+}
+async function ownerReads(db) {
+  const today=Math.floor(now()/86400000);
+  const {results}=await db.prepare("SELECT key,slot,count FROM ai_quota WHERE key LIKE 'reads2:%' AND slot>=? ORDER BY slot DESC,key").bind(today-6).all();
+  const grouped=new Map();
+  for (const {key,slot,count} of results) {
+    const [,,actor,reason,field]=key.split(':');
+    const id=slot+':'+actor+':'+reason;
+    if (!grouped.has(id)) grouped.set(id,{date:new Date(slot*86400000).toISOString().slice(0,10),actor,reason,calls:0,hits:0,posts:0,users:0,media:0,errors:0});
+    grouped.get(id)[field]=count;
+  }
+  return {rows:[...grouped.values()]};
+}
+function tallyRead(stats,path,data) {
+  if (!stats) return;
+  const n=Array.isArray(data.data)?data.data.length:data.data?.id?1:0;
+  const user=path.startsWith('users/by/');
+  stats.users+=(user?n:0)+(data.includes?.users?.length || 0);
+  stats.posts+=(user?0:n)+(data.includes?.tweets?.length || 0);
+  stats.media+=data.includes?.media?.length || 0;
+}
+// Only reuse public responses for an account the caller has already shared
+// with this group. Membership and sharing are resolved from the server copy.
+async function groupScope(db,viewer,input) {
+  const name=username(input.account);
+  if (!name || input.source || input.retryMenu || input.refreshCircle || !input.groupLookup || viewer.local) return;
+  const member=await accountMembership(db,viewer);
+  if (!member || member.event!==input.event) return;
+  const shared=JSON.parse(member.doc).circles?.some(c=>c.shared && username(c.x)===name);
+  if (shared) return member.team_id+':'+input.event+':'+name;
+}
 async function xResource(env,path,params) {
+  const stats=env.readStats;
+  const load=async()=>{
+    try { return await readX(env,path,params); }
+    catch (e) { if (stats) stats.errors++; throw e; }
+  };
+  let data;
+  if (env.groupScope) {
+    const key='group-x2:'+await hash(JSON.stringify([env.groupScope,path,params]));
+    const entry=await cachedPublicResource(env.DB,key,10*60000,async()=>{
+      const fetched=now(), value=await load();
+      const privateResponse=value.errors?.length || value.data?.protected ||
+        value.includes?.users?.some(u=>u.protected) || (!value.data && value.meta?.result_count!==0);
+      const authors=path.startsWith('users/by/')?[value.data]:value.includes?.users || [];
+      const unrelated=authors.some(u=>!u || username(u.username)!==env.artSource.account || u.protected!==false) ||
+        (!path.startsWith('users/by/') && [value.data || []].flat().some(post=>!authors.some(u=>u.id===post.author_id)));
+      if (privateResponse || unrelated) throw bad('This post or account is unavailable.',502);
+      return {value,fetched};
+    });
+    if (entry.cached && stats) stats.hits++;
+    if (path==='tweets/search/all') env.artSource.fetched=entry.fetched;
+    data=entry.value;
+  } else data=await load();
+  if (env.artSource) {
+    for (const u of path.startsWith('users/by/')?[data.data]:data.includes?.users || []) {
+      if (u && username(u.username)===env.artSource.account && /^\d{1,24}$/.test(u.id)) env.artSource.author=u;
+    }
+  }
+  return data;
+}
+async function readX(env,path,params) {
   if (!env.X_BEARER_TOKEN) throw bad('An X API Bearer Token has not been configured.',503);
   const endpoint = new URL('https://api.x.com/2/' + path);
   for (const [key,value] of Object.entries(params)) endpoint.searchParams.set(key,value);
   await reserveProviderCall(env,'x');
+  if (env.readStats) env.readStats.calls++;
   const res = await (env.providerTransport || providerFetch)(endpoint,{headers:{Authorization:'Bearer ' + env.X_BEARER_TOKEN},signal:AbortSignal.timeout(15000)});
   if ([402,403,429].includes(res.status)) {
     const problem=await res.json().catch(()=>null);
@@ -715,6 +792,7 @@ async function xResource(env,path,params) {
       (Array.isArray(data.data) && data.data.some(post=>!post || typeof post!=='object'))) {
     throw bad('X returned an unreadable response. Try again later.',503);
   }
+  tallyRead(env.readStats,path,data);
   if (Array.isArray(data.data) || data.data?.id || data.meta?.result_count===0 && !data.errors?.length) {
     env.xRead.status='ok';
     env.xRead.at=now();
@@ -722,7 +800,7 @@ async function xResource(env,path,params) {
   return data;
 }
 async function remotePosts(env,path,params) {
-  const data=await xResource(env,path,{...params,'tweet.fields':'author_id,created_at,note_tweet,entities,attachments,referenced_tweets,possibly_sensitive','expansions':'attachments.media_keys,author_id','media.fields':'media_key,type,url,width,height,alt_text','user.fields':'username,name,protected'});
+  const data=await xResource(env,path,{...params,'tweet.fields':'author_id,created_at,note_tweet,entities,attachments,referenced_tweets,possibly_sensitive','expansions':'attachments.media_keys,author_id','media.fields':'media_key,type,url,width,height,alt_text','user.fields':env.artSource?'username,name,protected,profile_image_url':'username,name,protected'});
   return normalizePosts(data);
 }
 function normalizePosts(data) {
@@ -827,8 +905,11 @@ async function cachedPublicResource(db,key,lifetime,load) {
       AND public_catalog_cache.lease_until<=?`)
     .bind(key,lease,stamp+90000,stamp,stamp).run();
   if (!locked.meta.changes) {
-    const ready=await readPublicResource(db,key);
-    if (ready) return {...ready,cached:true};
+    for (const delay of key.startsWith('group-x2:')?[0,100,250,500,1000]:[0]) {
+      if (delay) await new Promise(resolve=>setTimeout(resolve,delay));
+      const ready=await readPublicResource(db,key);
+      if (ready) return {...ready,cached:true};
+    }
     throw bad('This public source is being processed. Try again shortly.',425);
   }
   try {
@@ -860,7 +941,7 @@ async function searchMenuPosts(env,account,event) {
 const boothLookupLifetime=12*3600000;
 const boothLookupScope={team_id:'inherited-booth-lookup'};
 async function accountDisplayName(env,account) {
-  const {data}=await xResource(env,'users/by/username/'+account,{'user.fields':'name,username'});
+  const {data}=await xResource(env,'users/by/username/'+account,{'user.fields':env.artSource?'name,username,protected,profile_image_url':'name,username'});
   return username(data?.username)===account?str(data.name):'';
 }
 function withDisplayPlacement(base,display,event,account) {
@@ -915,7 +996,7 @@ function boothAnnouncement(post,event,start,end) {
 
 async function boothProfile(env,account,start,end) {
   const {data,includes}=await xResource(env,'users/by/username/'+account,{
-    'user.fields':'name,username,pinned_tweet_id,protected',expansions:'pinned_tweet_id',
+    'user.fields':'name,username,pinned_tweet_id,protected,profile_image_url',expansions:'pinned_tweet_id',
     'tweet.fields':'author_id,created_at,note_tweet,entities,referenced_tweets,attachments'
   });
   if (username(data?.username)!==account || data.protected) return {};
@@ -1208,6 +1289,7 @@ function menuFailure(error) {
 export async function editionArtwork(db,env,input) {
   const event=requestedEdition(input.event);
   let account=username(input.account);
+  env={...env,artSource:{account}};
   const byArtist=!account && !input.circleName && !!input.artistName;
   const name=str(byArtist?input.artistName:input.circleName,160).normalize('NFKC');
   if (!account && (!name || /["\\\r\n]/.test(name))) return {unresolved:true};
@@ -1243,20 +1325,27 @@ export async function editionArtwork(db,env,input) {
     ?input.after:0;
   const checkDay=after && input.profile===true && input.checkDay===true && !refreshCircle;
   const recentStart=Math.max(window.start,Math.min(now(),window.end)-30*86400000);
-  const search=async (query,recent=false)=>{
+  const search=async query=>{
     const {start,end}=window;
     if (after && after===end) return [];
     const timestamp=ms=>new Date(ms).toISOString().replace('.000Z','Z');
     if (!unlimitedXLookups(env)) await quota(db,scope,'artwork-search',1000,86400000,'The site has reached its daily artwork search allowance.');
-    const params={query:query+' -is:retweet',max_results:recent?'10':'20',start_time:timestamp(recent?recentStart:after || start),
+    const from=after && env.groupScope?Math.max(start,Math.floor(after/600000)*600000):after || start;
+    const params={query:query+' -is:retweet',max_results:'20',start_time:timestamp(from),
       ...(end<now()-60000?{end_time:timestamp(end)}:{})};
-    if (!incremental && !recent) return remotePosts(env,'tweets/search/all',params);
+    if (!incremental) return remotePosts(env,'tweets/search/all',params);
     const page=await xResource(env,'tweets/search/all',{...params,sort_order:'recency',
-      'tweet.fields':'author_id,created_at,note_tweet,entities,attachments,referenced_tweets,possibly_sensitive',expansions:'author_id','user.fields':'username,name,protected'});
+      'tweet.fields':'author_id,created_at,note_tweet,entities,attachments,referenced_tweets,possibly_sensitive',expansions:'author_id','user.fields':'username,name,protected,profile_image_url'});
     if (page.errors?.length || !Array.isArray(page.data) && page.meta?.result_count!==0) {
       throw bad('X returned an unreadable response. Try again later.',503);
     }
-    if (!recent && !page.meta?.next_token && through>start) result.through=through;
+    // A full page is a valid latest snapshot, even for prolific accounts.
+    // Never advance past a cached read, incomplete result or failed expansion.
+    const complete=!page.meta?.next_token || (page.data?.length===20 &&
+      page.data.every(p=>/^\d{5,24}$/.test(p.id) && Date.parse(p.created_at)>=from &&
+        page.includes?.users?.some(u=>u.id===p.author_id && username(u.username)===account && !u.protected)));
+    const readThrough=env.artSource.fetched?Math.min(through,Math.floor(env.artSource.fetched/1000)*1000-120000):through;
+    if (complete && readThrough>start) result.through=Math.max(after,readThrough);
     return normalizePosts(page);
   };
   let identityPosts=[],matchedCircleNames;
@@ -1290,6 +1379,7 @@ export async function editionArtwork(db,env,input) {
     if (byArtist) matchedCircleNames=[...candidates.get(account)];
     liveDisplay=posts.find(p=>p.author===account)?.authorName || '';
   }
+  env.artSource.account=account;
   const result={account,...(byArtist?{matchedCircleNames}:{})};
   if (wantCover) {
     const cached=await readPublicResource(db,coverAccountKey(event,account));
@@ -1480,7 +1570,19 @@ export async function editionArtwork(db,env,input) {
     };
     const latest=list=>list.filter(usable).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))[0];
     try {
-      const candidate=latest(posts) || latest(await search('from:'+account+' has:images -is:reply -is:quote',true));
+      let candidate=latest(posts);
+      if (!candidate) {
+        if (!env.artSource.author) await xResource(env,'users/by/username/'+account,{'user.fields':'username,name,protected,profile_image_url'});
+        const author=env.artSource.author;
+        if (author && !author.protected) {
+          const batch=await xResource(env,'users/'+author.id+'/tweets',{
+            max_results:'5',exclude:'retweets,replies',start_time:new Date(Math.floor(recentStart/60000)*60000).toISOString(),
+            'tweet.fields':'author_id,created_at,note_tweet,entities,attachments,referenced_tweets,possibly_sensitive',
+            expansions:'author_id','user.fields':'name,username,protected,profile_image_url'});
+          if (batch.errors?.length || !Array.isArray(batch.data) && batch.meta?.result_count!==0) throw bad('Incomplete timeline.',502);
+          candidate=latest(normalizePosts(batch));
+        }
+      }
       if (candidate) {
         const photo=candidate.images.length?candidate:(await remotePosts(env,'tweets/'+candidate.id,{}))[0];
         if (photo && photo.id===candidate.id && photo.text===candidate.text && usable(photo) && photo.directPhoto &&
@@ -1491,6 +1593,13 @@ export async function editionArtwork(db,env,input) {
           delete result.noUpdates;
         }
       }
+      const author=env.artSource.author;
+      if (!result.cover && author?.protected===false && profilePhoto(author.profile_image_url)) {
+        result.cover={url:author.profile_image_url};
+        result.avatarCover=result.recentCover=true;
+        delete result.noUpdates;
+      }
+      result.recentChecked=true;
     } catch (error) {
       result.searchError=error.message;
       result.providerIssue=error.providerIssue;
@@ -1551,9 +1660,9 @@ export async function editionArtwork(db,env,input) {
 }
 
 async function servePublicPhoto(remote,cacheControl) {
-  for (const size of ['orig','large']) {
+  for (const size of profilePhoto(remote)?['avatar']:['orig','large']) {
     try {
-      const photo=await providerFetch(xPhotoSize(remote,size),{signal:AbortSignal.timeout(10000)});
+      const photo=await providerFetch(size==='avatar'?remote:xPhotoSize(remote,size),{signal:AbortSignal.timeout(10000)});
       const type=photo.headers.get('Content-Type')?.split(';')[0];
       if (photo.ok && ['image/jpeg','image/png','image/webp'].includes(type) && Number(photo.headers.get('Content-Length'))<=20000000) {
         return new Response(photo.body,{headers:{'Content-Type':type,'Cache-Control':cacheControl,'X-Content-Type-Options':'nosniff'}});
@@ -1627,8 +1736,12 @@ export async function passageFeed(db,env,input,stamp=now()) {
 
 export async function api(request, env, pathname, context) {
   if (!paidRoutes.has(pathname)) return handleApi(request,env,pathname,context);
-  const xRead={};
-  const response=await handleApi(request,{...env,xRead},pathname,context);
+  const xRead={},readStats={calls:0,hits:0,posts:0,users:0,media:0,errors:0,reason:pathname.split('/').at(-1)};
+  const response=await handleApi(request,{...env,xRead,readStats},pathname,context);
+  if (readStats.actor && (readStats.calls || readStats.hits)) {
+    const save=recordReads(env.DB,readStats).catch(()=>console.warn('X usage summary unavailable'));
+    if (context?.waitUntil) context.waitUntil(save); else await save;
+  }
   if (xRead.status) {
     response.headers.set('X-Comitomo-X-Read',xRead.status);
     response.headers.set('X-Comitomo-X-Read-At',String(xRead.at));
@@ -1673,13 +1786,19 @@ async function handleApi(request, env, pathname, context) {
     if (!viewer) throw bad('Sign in to コミとも.',401);
     if (request.method==='GET' && Object.hasOwn(c108Artwork,pathname)) return servePublicPhoto(c108Artwork[pathname],'private, max-age=86400');
     if (request.method==='POST' && pathname==='/api/personal/photo') {
-      const remote=xPhotoUrl((await body(request)).url);
+      const {url}=await body(request);
+      const remote=profilePhoto(url)?url:xPhotoUrl(url);
       if (!remote) throw bad('Invalid image URL.');
       if (!viewer.local) await quota(db,{team_id:'artwork-download:'+await hash(viewer.id)},'photo',300,3600000);
       return servePublicPhoto(remote,'private, no-store');
     }
+    if (pathname==='/api/owner/x-reads' && request.method==='GET') {
+      if (!viewer.managesBeta || viewer.local) throw bad('Owner only.',403);
+      return json(await ownerReads(db));
+    }
     if (paidRoutes.has(pathname) && !viewer.local) {
       if (!viewer.paid) throw bad('Live X and AI access is not enabled for this beta account.',403);
+      Object.assign(env.readStats,{actor:viewer.id,owner:!!viewer.managesBeta});
       env={...env,paidViewer:viewer.id,defer:context?.waitUntil?.bind(context),liveWatch:pathname==='/api/watch'};
     }
     // Old clients polled this endpoint for private circles. Do not process their requests.
@@ -1697,7 +1816,10 @@ async function handleApi(request, env, pathname, context) {
       // Reject pre-v127 browser polling before any provider access. This is a
       // compatibility check, not a replacement for authentication or quotas.
       if (input.manual!==true && (request.headers.has('Origin') || request.headers.has('Sec-Fetch-Site'))) return json({error:'Reload the page.'},410);
-      return json(await editionArtwork(db,env,input));
+      const group=await groupScope(db,viewer,input);
+      if (group) await db.prepare("DELETE FROM public_catalog_cache WHERE cache_key LIKE 'group-x2:%' AND expires_at<=? AND lease_until<=?").bind(now(),now()).run();
+      env.readStats.reason=input.retryMenu?'retry':input.refreshCircle?'swipe':['csv','added','batch'].includes(input.trigger)?input.trigger:'artwork';
+      return json(await editionArtwork(db,{...env,groupScope:group},input));
     }
     if (pathname==='/api/personal/placement' && request.method==='POST') return json(await discoverBooth(db,env,await body(request),viewer.id));
     if (pathname==='/api/public-catalog/find-cover' && request.method==='POST') return json(await findCircleCover(db,env,await body(request)));

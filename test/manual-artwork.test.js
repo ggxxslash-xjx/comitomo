@@ -178,21 +178,22 @@ test('missing cover uses one recent original photo, without widening the menu cu
     {...picture,text:'コミティア 新作'},{...picture,referenced_tweets:[{type:'quoted'}]},
     {...picture,created_at:'2026-10-02T04:00:00Z'},{...picture,possibly_sensitive:true},picture];
   const {run,calls}=fixture(t,url=>url.pathname.endsWith('/all')?
-    (url.searchParams.get('query').includes('has:images')?{data:rows,includes:{users:[user]}}:{meta:{result_count:0}}):
+    {meta:{result_count:0}}:url.pathname.includes('/by/username/')?{data:user}:
+    url.pathname.endsWith('/tweets')?{data:rows.slice(-5),includes:{users:[user]}}:
     {data:picture,includes:{users:[user],media:cuts}});
   const r=await run({after:stamp-800000,cover:true,recentCover:true});
   assert.equal(r.cover.url,'https://pbs.twimg.com/media/a.png');
   assert.equal(r.recentCover,true);
   assert.equal(r.menuArt,undefined);
   assert.equal(r.noUpdates,undefined);
-  assert.equal(calls.length,3);
+  assert.equal(calls.length,4);
   assert.equal(Date.parse(calls[0].searchParams.get('start_time')),stamp-800000);
-  assert.equal(calls[1].searchParams.get('max_results'),'10');
-  assert.equal(calls[1].searchParams.get('expansions'),'author_id');
-  assert.equal(calls[2].pathname,'/2/tweets/95123');
+  assert.equal(calls[2].searchParams.get('max_results'),'5');
+  assert.equal(calls[2].searchParams.get('expansions'),'author_id');
+  assert.equal(calls[3].pathname,'/2/tweets/95123');
   rows.pop();
   assert.equal((await run({cover:true,recentCover:true})).cover,undefined);
-  assert.equal(calls.length,5);
+  assert.equal(calls.length,7);
 });
 
 test('recent photo fallback never takes a menu, repost, protected account or changed attachment',async t=>{
@@ -211,4 +212,29 @@ test('a confirmed cut takes priority and needs no recent-photo query',async t=>{
   assert.equal(result.placementImage,true);
   assert.equal(result.recentCover,undefined);
   assert.equal(calls.length,1);
+});
+
+test('a complete recent page checkpoints active accounts even with earlier pages',async t=>{
+  const page={meta:{next_token:'next'},includes:{users:[user]},data:Array.from({length:20},(_,i)=>({
+    id:String(90000-i),author_id:user.id,created_at:new Date(stamp-600000-i*1000).toISOString(),text:'C109'}))};
+  const {run,calls}=fixture(t,()=>page);
+  const result=await run({});
+  assert.equal(result.through,stamp-120000);
+  page.data.pop();
+  assert.equal((await run({after:result.through})).through,undefined);
+  assert.equal(Date.parse(calls[1].searchParams.get('start_time')),result.through);
+});
+
+test('only verified public profile images qualify when no photos are available',async t=>{
+  const profile={...user,protected:false,profile_image_url:'https://pbs.twimg.com/profile_images/12345/avatar_normal.jpg'};
+  const {run}=fixture(t,url=>url.pathname.includes('/by/username/')?{data:profile}:{meta:{result_count:0}});
+  const check=()=>run({cover:true,recentCover:true});
+  const found=await check();
+  assert.equal(found.avatarCover,true);
+  assert.equal(found.cover.url,profile.profile_image_url);
+  profile.protected=true;
+  assert.equal((await check()).cover,undefined);
+  profile.protected=false;
+  profile.profile_image_url='https://example.test/profile_images/12345/avatar.jpg';
+  assert.equal((await check()).cover,undefined);
 });

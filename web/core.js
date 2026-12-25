@@ -596,8 +596,8 @@ export function parseCatalog(input, fallback = 2, event = defaultEdition) {
   }
   return { circles:result, skipped };
 }
-export function mergeCatalogCircles(current,imported,mapping,overwrite=false) {
-  const days=new Set(), processed=new Set();
+export function mergeCatalogCircles(current,imported,mapping,overwrite=false,touched=new Set()) {
+  const days=new Set(), processed=touched;
   const inputCounts=new Map();
   for (const circle of imported) {
     const key=circleKey(circle);

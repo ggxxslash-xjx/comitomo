@@ -21,6 +21,9 @@ for (const engine of [webkit,chromium]) {
       calls.push(q);
       if (!q.account) return r.fulfill({json:{unresolved:true}});
       const initial=calls.length===1;
+      if (q.account==='qa_legacy') return r.fulfill({json:{account:q.account,through:1797777700000,
+        ...(q.recentCover?{recentChecked:true,recentCover:true,avatarCover:true,
+          cover:{url:'https://pbs.twimg.com/profile_images/12345/sample_normal.png'}}:{noUpdates:true})}});
       return r.fulfill({json:{account:q.account,through:1797777700000,recentCover:initial,
         coverSource:'https://x.com/i/web/status/'+(initial?'91111':'92222'),
         cover:{url:'https://pbs.twimg.com/media/'+(initial?'temp':'cut')+'.png'}}});
@@ -42,20 +45,52 @@ for (const engine of [webkit,chromium]) {
     await page.locator('dialog [name=file]').setInputFiles({name:'favorites.csv',mimeType:'text/csv',
       buffer:Buffer.from('2日目 東2 ア-49a 風の庭\n3日目 西2 さ-31a 虹の庭')});
     await submit('catalog');
-    assert.match(await page.locator('[data-form=catalog-confirm]').innerText(),/all circles/);
+    assert.match(await page.locator('[data-form=catalog-confirm]').innerText(),/new entries/);
     assert.equal(calls.length,1);
     await submit('catalog-confirm');
     await page.waitForFunction(()=>{
       const rows=JSON.parse(localStorage.getItem('comike-together-v1')).local.circles;
-      return rows.length===3 && rows.every(c=>c.artworkCheckedAt) && !rows[0].recentCover && rows[0].personalCover?.url.includes('cut');
+      return rows.length===3 && rows.every(c=>c.artworkCheckedAt) && rows[0].recentCover;
     });
-    assert.equal(calls.length,4);
+    assert.equal(calls.length,3);
+    assert.equal(calls[0].trigger,'added');
+    assert.ok(calls.slice(1).every(q=>q.trigger==='csv'));
+    await click('import');
+    await page.locator('dialog [name=file]').setInputFiles({name:'favorites.csv',mimeType:'text/csv',
+      buffer:Buffer.from('2日目 東2 ア-49a 風の庭\n3日目 西2 さ-31a 虹の庭')});
+    await submit('catalog');
+    await submit('catalog-confirm');
+    await page.waitForTimeout(400);
+    assert.equal(calls.length,3);
+    await click('batch-open');
+    await page.waitForFunction(()=>!JSON.parse(localStorage.getItem('comike-together-v1')).local.circles[0].recentCover);
     assert.equal(calls.filter(q=>q.account==='qa_winter').at(-1).after,1797777700000);
     assert.ok(calls.every(q=>q.manual && q.menu && !q.memo && !q.day && !q.booth));
+    await page.waitForTimeout(500);
+    const total=calls.length;
     await page.reload();
     await page.evaluate(()=>window.dispatchEvent(new Event('online')));
     await page.waitForTimeout(650);
-    assert.equal(calls.length,4);
+    assert.equal(calls.length,total);
+    await page.evaluate(()=>{
+      const key='comike-together-v1',state=JSON.parse(localStorage.getItem(key));
+      state.day=1;
+      const c=state.local.circles[0];
+      state.local.circles=[{...c,id:crypto.randomUUID(),x:'qa_legacy',personalCover:null,recentCover:false,
+        artworkMatch:'noPost',artworkSync:{...c.artworkSync,account:'qa_legacy',recentCover:true}}];
+      localStorage.setItem(key,JSON.stringify(state));
+    });
+    await page.reload();
+    await click('batch-open');
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('comike-together-v1')).local.circles[0].avatarCover);
+    await page.locator('#rows .cover-tile img').first().waitFor();
+    assert.equal(calls.at(-1).recentCover,true);
+    await page.waitForTimeout(500);
+    await page.reload();
+    await click('batch-open');
+    await page.waitForTimeout(500);
+    assert.equal(calls.filter(q=>q.account==='qa_legacy').length,2);
+    assert.equal(calls.at(-1).recentCover,undefined);
     assert.deepEqual(errors,[]);
     console.log(engine.name(),'single X import, all-day CSV, temporary cover upgrade and reload PASS');
   } finally { await browser.close(); }

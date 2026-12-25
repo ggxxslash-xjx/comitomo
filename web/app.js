@@ -2170,6 +2170,9 @@ async function emailInviteForm() {
     mini(tr('Revoke invitation'),'email-revoke',invite.id)+'</div><p class="form-note" role="status" hidden></p>'+
     '<p class="form-error" role="alert" hidden></p></form></article>').join('');
   modal(tr('Beta invitations'),
+// @standard
+    (!viewer.local?button(tr('X read report'),'owner-reads'):'')+
+// @endstandard
     (sending?'':'<p class="form-note">'+tr('Verification email delivery is not configured.')+'</p>')+
     '<p class="form-note">'+tr('Adding an email grants beta access. Guests can request a code on the sign-in page, or you can send a test code here.')+'</p>'+
     '<p class="form-note">'+tr('Live X and merchandise analysis can be enabled separately and use the site\'s quota.')+'</p>'+
@@ -2343,6 +2346,7 @@ function resetArtworkLookup(circle) {
   delete circle.artworkMatch;
   delete circle.artworkCheckedAt;
   delete circle.artworkSync;
+  delete circle.recentCheckedAt;
   delete circle.mediaNextAt;
 }
 function repairArtworkMatches(planner) {
@@ -2378,14 +2382,14 @@ function clearArtworkConnectionPause() {
 const manualMediaNote='Check all circles occasionally with “Update covers & menus”, or swipe left on a circle to update just that one.';
 const canCheckImports=()=>!offlineOnly() && viewer?.paid!==false && providerAvailable('x');
 let pendingImport;
-function checkImported(ids) {
+function checkImported(ids,csv=false) {
   if (!canCheckImports() || backupRestoring) return;
   if (!navigator.onLine) return flash(tr('Offline')+' · '+tr(manualMediaNote));
   if (pendingImport?.scope!==local || pendingImport.profile!==viewer.id) {
     pendingImport={scope:local,profile:viewer.id,ids:new Set()};
   }
-  if (!ids) pendingImport.all=true;
-  else for (const id of ids) pendingImport.ids.add(id);
+  pendingImport.csv ||= csv;
+  for (const id of ids) pendingImport.ids.add(id);
   if (!artworkBatch) drainImports();
 }
 function drainImports() {
@@ -2431,7 +2435,7 @@ function tidyCircleNames(circle) {
 async function manualArtwork(job) {
   if (offlineOnly()) return;
   const scope=local, profile=viewer?.id;
-  const selected=c=>!isDemoCircle(c) && (!job || job.all || job.ids.has(c.id)) && (!liveEdition() || trialService.real(c));
+  const selected=c=>!isDemoCircle(c) && (!job || job.ids.has(c.id)) && (!liveEdition() || trialService.real(c));
   if (!job && profile && !backupRestoring) {
     let changed=false,shared=false;
     for (const c of local.circles) {
@@ -2443,7 +2447,7 @@ async function manualArtwork(job) {
   if (!profile || !artworkReady || !navigator.onLine || backupRestoring || artworkBatch) return;
   await artworkReady;
   if (viewer?.id!==profile || local!==scope) return;
-  if (artworkBatch) { if (job) checkImported(job.all?undefined:job.ids); return; }
+  if (artworkBatch) { if (job) checkImported(job.ids,job.csv); return; }
   const paused=local.mediaRetryAt>Date.now() && !hasCreditPause(local) && !artworkConnectionPause();
   const resumeSince=!job && artworkConnectionPause()?local.mediaInterruptedSince:0;
   const candidates=local.circles.filter(c=>{
@@ -2453,9 +2457,9 @@ async function manualArtwork(job) {
     return download || knownArtwork(c) || (!paused && viewer.paid!==false && providerAvailable('x'));
   });
   if (candidates.length) {
-    const run=()=>runArtworkBatch(candidates,{byName:true,background:true,checkLatest:true,fromImport:!!job});
+    const run=()=>runArtworkBatch(candidates,{byName:true,background:true,checkLatest:true,fromImport:job?(job.csv?'csv':'added'):false});
     if (navigator.locks) await navigator.locks.request('comitomo-media:'+localKey,{ifAvailable:true},lock=>{
-      if (!lock && job && artworkBatch && viewer?.id===profile && local===scope) checkImported(job.all?undefined:job.ids);
+      if (!lock && job && artworkBatch && viewer?.id===profile && local===scope) checkImported(job.ids,job.csv);
       if (lock && viewer?.id===profile && local===scope && JSON.stringify(read(localKey)?.local || local)===JSON.stringify(local)) return run();
     });
     else await run();
@@ -2595,7 +2599,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
         const missing=missingArtwork(circle);
         let checkpoint;
         const updateMenu=refresh || !!(checkLatest && circle.menuSource && !knownArtwork(circle));
-        const need={cover:(!refresh || refreshCircle) && !circle.cover && (circle.recentCover===true || (missing.cover && !circle.personalCover)),
+        const need={cover:(!refresh || refreshCircle) && !circle.cover && (circle.recentCover===true || circle.bookCover || missing.cover),
           menu:!!circle.pendingArtworkPost || updateMenu || needsCrops(circle) || (missing.menu && !menuReference(circle))};
         const checkDay=checkLatest && !!handle(circle.x) && (!circle.day || !!circle.reviewBooth || !!circle.inheritedFrom && !circle.booth);
         const profileNeeded=refreshCircle || checkDay || (fromImport && !!handle(circle.x) && need.menu) || handle(circle.x) && (checkLatest || need.cover || need.menu) && !(circle.day && circle.hall?.length>1 && circle.booth);
@@ -2611,7 +2615,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
             const identity=account?{account}:{circleName:circle.name};
             const pendingSource=retryMenu?postUrl(circle.menuSource):postUrl(circle.pendingArtworkPost || (needsCrops(circle) && !need.cover && !updateMenu?circle.menuSource:''));
             const query=retryMenu?{event:EVENT,account,menu:true,refresh:true,retryMenu:true,source:pendingSource}:
-              {event:EVENT,...identity,...need,...(need.cover && !circle.recentCover?{recentCover:true}:{}),...(refreshCircle?{refreshCircle:true}:{}),...(profileNeeded?{profile:true}:{}),...(pendingSource?{source:pendingSource}:{}),...(needsCrops(circle)?{retryCrops:true}:{}),...(updateMenu?{refresh:true}:{}),
+              {event:EVENT,...identity,...need,...(need.cover && (!circle.recentCover || circle.avatarCover || missing.cover)?{recentCover:true}:{}),...(refreshCircle?{refreshCircle:true}:{}),...(profileNeeded?{profile:true}:{}),...(pendingSource?{source:pendingSource}:{}),...(needsCrops(circle)?{retryCrops:true}:{}),...(updateMenu?{refresh:true}:{}),
               ...(updateMenu && !needsCrops(circle) && postUrl(circle.menuAnalyzedPost)?{knownSource:postUrl(circle.menuAnalyzedPost)}:{})};
             // The checkpoint is device-only, scoped to this edition, account and search coverage.
             // A wider search or an explicit repair must be able to see older posts.
@@ -2625,13 +2629,15 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
               if (refreshCircle && need.cover && !prior?.allocations) delete query.after;
               // Older checkpoints still cover event posts. Only the recent-photo pass is new.
               checkpoint.recentCover=!!query.recentCover;
-              if (query.after && prior.recentCover && !refreshCircle) delete query.recentCover;
               // A swipe can recover a previously missed sheet. Do not reset a whole batch's cursors.
               if (refreshCircle && need.menu && !circle.menuSource && !menuReference(circle) && !prior?.menuTitles) delete query.after;
               checkpoint.menuTitles=need.menu && (!query.after || !!prior?.menuTitles);
               if (checkDay && query.after) query.checkDay=true;
               checkpoint.allocations=need.cover && (!query.after || !!prior?.allocations);
             }
+            if (!refreshCircle && Date.now()-circle.recentCheckedAt<86400000) delete query.recentCover;
+            if (checkLatest) query.trigger=fromImport || 'batch';
+            if (checkLatest && circle.shared && account && !liveEdition()) query.groupLookup=true;
             const fallback=!account && !retryMenu && lookupArtist;
             const onlyArtist=fallback && !refresh && pendingPenLookup(circle) && circle.mediaNextAt>Date.now();
             result=onlyArtist?{unresolved:true}:artworkForDay(await queryOnce('personal/artwork',query,current),circle.day);
@@ -2667,6 +2673,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
           }
           if (!current()) break;
           if (result) {
+            if (result.recentChecked && !result.searchError && !result.partial) circle.recentCheckedAt=Date.now();
             if (retryMenu && !result.menuArt && result.analysisIssue) {
               note=recordMenuAnalysis(circle,result);
             }
@@ -2675,16 +2682,16 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
             else {
               const conflict=differentPlacement(circle,result);
               const allowMenu=!conflict && need.menu && (!circle.day || !result.menuDay || result.menuDay===circle.day);
-              if (!conflict && need.cover && result.cover && canUseCover(circle,result)) {
-                if (circle.recentCover && !result.recentCover) {
+              if (!conflict && need.cover && validCover(circle,result,result.cover) && canUseCover(circle,result)) {
+                if (circle.bookCover || circle.recentCover && (!result.recentCover || circle.avatarCover && !result.avatarCover)) {
                   try {
                     const image=await prepareArtwork(await readPublicPhoto(result.cover.url),result.cover.box);
-                    if (image && await saveArtworkBatch(new Map([['circle:'+circle.id,image]]),()=>current() && circle.recentCover) && current() && circle.recentCover) {
+                    if (image && await saveArtworkBatch(new Map([['circle:'+circle.id,image]]),()=>current() && (circle.recentCover || circle.bookCover)) && current() && (circle.recentCover || circle.bookCover)) {
                       rememberCover(circle,result,result.cover);
                     }
                   } catch { downloadFailed=true; }
                   if (!current()) break;
-                } else if (!circle.personalCover && !localArtwork('circle',circle.id) && !circle.cover) {
+                } else if (!localArtwork('circle',circle.id) && !circle.cover) {
                   rememberCover(circle,result,result.cover);
                 }
               }
@@ -2744,6 +2751,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
             if (!persist()) throw Error(tr('Could not save the image on this device.'));
             downloadFailed=await cacheDiscoveryArtwork(circle,circle.products,true) || downloadFailed;
             if (!current()) break;
+            if (downloadFailed && result.recentCover) delete circle.recentCheckedAt;
             if (checkpoint && result.account===checkpoint.account && Number.isSafeInteger(result.through) &&
                 !downloadFailed && !result.searchError && !result.partial && !result.unresolved && !result.analysisPending &&
                 !result.analysisIssue && !differentPlacement(circle,result) && !run.changes?.length && !needsCrops(circle)) {
@@ -2834,7 +2842,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
   }
 }
 
-const csvMediaNote='After import, X will be checked once for covers and menus for all circles in this edition. This uses your quota.';
+const csvMediaNote='X checks new entries and missing details in this CSV. This uses your quota.';
 const mediaLabel='Cover & menu';
 const fullMenuLabel='Menu image for this event';
 function knownArtwork(circle) {
@@ -2882,7 +2890,7 @@ function recordMenuAnalysis(circle,result) {
 const priorBoothNote='Same booth as last time. Verify the date and booth, then save to include it in your route.';
 function inlineMediaNote(circle) {
   if (circle.reviewBooth) return '<small class="media-outcome">'+esc(tr(priorBoothNote))+'</small>';
-  const note=analysisStatus(circle) || (matchMessages[circle.artworkMatch]?tr(matchMessages[circle.artworkMatch]):'');
+  const note=analysisStatus(circle) || (circle.recentCover && localArtwork('circle',circle.id)?tr(circle.avatarCover?'Temporary profile photo':'Temporary recent photo'):'') || (matchMessages[circle.artworkMatch]?tr(matchMessages[circle.artworkMatch]):'');
   return note?'<small class="media-outcome">'+esc(note)+'</small>':'';
 }
 function recropProducts(circle) {
@@ -2955,19 +2963,26 @@ function canUseCover(circle,result) {
   const place=result.coverPlacement;
   return !result.placementConflict && !result.bookCover && (!result.placementImage || (place?.day && place.hall && place.booth && compatiblePlacement(circle,place)));
 }
-function rememberCover(circle,result,cover) {
-  if (!cover) return;
+function validCover(circle,result,cover) {
+  if (!cover) return false;
   if (result.recentCover) {
     const source=postUrl(result.coverSource);
     const sameImage=page=>page.url && xPhotoSize(page.url)===xPhotoSize(cover.url);
-    if (!source || source===postUrl(circle.menuSource) || source===postUrl(result.source) ||
-        menuPages(circle).some(sameImage) || menuPages(result).some(sameImage)) return;
+    if ((!result.avatarCover && (!source || source===postUrl(circle.menuSource) || source===postUrl(result.source))) ||
+        (result.avatarCover && !profilePhoto(cover.url)) ||
+        menuPages(circle).some(sameImage) || menuPages(result).some(sameImage)) return false;
   }
+  return true;
+}
+function rememberCover(circle,result,cover) {
+  if (!validCover(circle,result,cover)) return;
+  if (result.avatarCover) circle.avatarCover=true;
+  else delete circle.avatarCover;
   if (result.recentCover) circle.recentCover=true;
   else delete circle.recentCover;
   if (circle.shared && !result.recentCover && localArtwork('circle',circle.id)) circle.previewChange='replace';
   circle.personalCover=cover;
-  circle.personalCoverSource=postUrl(result.coverSource || result.source);
+  circle.personalCoverSource=result.avatarCover?'':postUrl(result.coverSource || result.source);
   circle.placementImage=!!result.placementImage;
   delete circle.bookCover;
   if (result.coverChoices?.length>1) circle.personalCoverChoices=result.coverChoices.slice(0,4);
@@ -3104,6 +3119,7 @@ function mergeDiscoveredCircle(planner,draft,{cid,account,result}) {
   }
   return {circle,existing};
 }
+const profilePhoto=url=>typeof url==='string' && /^https:\/\/pbs\.twimg\.com\/profile_images\/\d{1,24}\/[\w-]{1,160}\.(?:jpg|jpeg|png|webp)$/.test(url);
 async function readPublicPhoto(url) {
   if (offlineOnly()) throw Error(tr(demoApiHelp));
   const options={credentials:'same-origin',referrerPolicy:'no-referrer'};
@@ -3114,8 +3130,9 @@ async function readPublicPhoto(url) {
       if (file.size && file.size<=20_000_000 && /^image\/(?:png|jpe?g|webp)$/.test(file.type)) return file;
     } else await direct.body?.cancel();
   } catch { /* Some browsers cannot read cross-origin image pixels. */ }
-  if (/^https:\/\/pbs\.twimg\.com\/media\/[\w-]+(?:\.(?:jpg|jpeg|png|webp))?$/.test(url)) {
+  if (profilePhoto(url) || /^https:\/\/pbs\.twimg\.com\/media\/[\w-]+(?:\.(?:jpg|jpeg|png|webp))?$/.test(url)) {
     try {
+      if (liveEdition() && profilePhoto(url)) throw Error();
       if (liveEdition()) return await trialService.largePhoto(url,options);
       const fallback=await fetch('/api/personal/photo',{...options,method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({url}),cache:'no-store',signal:AbortSignal.timeout(24000)});
@@ -3169,7 +3186,7 @@ async function cacheDiscoveryArtwork(circle,items,quiet=false) {
 async function downloadMissingArtwork(circle,items,localOnly=false) {
   const assets=new Map(),pages=menuPages(circle);
   const queue=(type,key,art)=>{
-    if (!xPhotoSize(art?.url) || localArtwork(type,key)) return;
+    if ((!xPhotoSize(art?.url) && !(type==='circle' && profilePhoto(art?.url))) || localArtwork(type,key)) return;
     const page=type==='product' && pages.find(page=>page.url===art.url);
     const sheet=page && localArtworkBlob(page.type,circle.id);
     if (localOnly && !sheet) return;
@@ -3870,6 +3887,22 @@ function jumpRouteStop(key,toMap,returning=false) {
 }
 async function act(action,target,day=ui.day) {
   if (action==='route-search'||action==='route-clear') return focusRouteSearch(action==='route-clear');
+// @standard
+  if (action==='owner-reads' && viewer?.managesBeta && !viewer.local) {
+    const identity=viewer.id;
+    const {rows}=await request('owner/x-reads',undefined,{using:''});
+    if (viewer?.id!==identity || !viewer.managesBeta) return;
+    const reasons={csv:'CSV',added:'Add from X',batch:batchTitle,swipe:'Swipe update',retry:'Retry item analysis',
+      artwork:'Cover & menu',watch:'Stock updates',placement:'Booth',passages:'Passage notices',discover:'Add from X','find-cover':'Circle cover',cover:'Circle cover','import-x':'Add from X'};
+    const price=r=>(r.posts+2*r.users+r.media)*0.005;
+    modal(tr('X read report'),'<p class="form-note">'+tr('Last 7 UTC days. Estimates before deduplication. Accounts use stable aliases.')+'</p>'+
+      '<h3>US$ '+rows.reduce((sum,r)=>sum+price(r),0).toFixed(3)+'</h3>'+
+      rows.map(r=>'<article class="outing-item"><strong>'+esc(r.date+' · '+(r.actor==='owner'?tr('Site owner'):r.actor))+'</strong>'+
+        '<p>'+esc(tr(reasons[r.reason] || 'Cover & menu'))+' · US$ '+price(r).toFixed(3)+'</p>'+
+        '<small>'+esc(tr('{calls} calls · {hits} cached · {errors} errors',r))+'<br>'+esc(tr('{posts} posts · {users} users · {media} media',r))+'</small></article>').join(''));
+    return;
+  }
+// @endstandard
   if (action==='changelog') return showChangelog();
   if (action==='close') return requestDialogClose();
   if (!viewer) return;
@@ -4661,7 +4694,7 @@ dialog.addEventListener('submit',async event=>{
       const image=await prepareArtwork(fields.get('cover'));
       await saveArtwork('circle',c.id,image ?? (fields.has('remove-cover')?null:undefined));
       if (image || fields.has('remove-cover')) c.previewChange=image?'replace':'remove';
-      if (image) { delete c.personalCover; delete c.recentCover; delete c.bookCover; delete c.placementImage; delete c.personalCoverChoices; delete c.personalCoverSource; }
+      if (image) { delete c.personalCover; delete c.recentCover; delete c.avatarCover; delete c.bookCover; delete c.placementImage; delete c.personalCoverChoices; delete c.personalCoverSource; }
       if (previous?.shared && (!shared || c.day!==day || c.hall!==hall || c.booth!==booth)) {
         for (const entry of local.completed || []) if (entry.circleId===c.id) delete entry.teamId;
       }
@@ -4744,9 +4777,10 @@ dialog.addEventListener('submit',async event=>{
     } else if (type==='catalog-confirm') {
       const mapping=new Map(context.colors.map((color,i)=>[color,field('color'+i)]));
       for (const c of context.circles) tidyCircleNames(c);
+      const touched=new Set();
       const apply=planner=>{
         planner.catalogColors={...planner.catalogColors,...Object.fromEntries(mapping)};
-        return mergeCatalogCircles(planner.circles,context.circles,mapping,fields.has('overwrite-labels'));
+        return mergeCatalogCircles(planner.circles,context.circles,mapping,fields.has('overwrite-labels'),touched);
       };
       let changes,removed=false;
       const nextDay=days=>days.length && !days.includes(ui.day)?days[0]:ui.day;
@@ -4765,7 +4799,14 @@ dialog.addEventListener('submit',async event=>{
       const message=tr('Added {added}, updated {updated}, already registered {unchanged}.',changes);
       if (clearSamples) { dialog.close(); render(); flash(removed?message+' '+tr(importCleanupDone):message); }
       else { dialog.close(); if (!modify(false)) return; flash(message); }
-      checkImported();
+      const ids=local.circles.filter(c=>{
+        if (!touched.has(c.id)) return false;
+        if (!c.artworkCheckedAt || pendingPhoto(c)) return true;
+        const missing=missingArtwork(c);
+        return (missing.cover || missing.menu || needsCrops(c) || !c.day || c.reviewBooth) &&
+          (c.mediaNextAt || 0)<=Date.now();
+      }).map(c=>c.id);
+      if (ids.length) checkImported(ids,true);
     } else if (type==='personal-booth') {
       const circle=local.circles.find(c=>c.id===context.cid && !c.shared);
       if (!circle || !needsPersonalPlacement(circle)) return;
@@ -4793,7 +4834,7 @@ dialog.addEventListener('submit',async event=>{
       }
       await saveArtworkBatch(files);
       if (coverFile) { circle.previewChange='replace'; queueTeamImages(); }
-      if (coverFile) { delete circle.personalCover; delete circle.recentCover; delete circle.bookCover; delete circle.placementImage; delete circle.personalCoverChoices; delete circle.personalCoverSource; }
+      if (coverFile) { delete circle.personalCover; delete circle.recentCover; delete circle.avatarCover; delete circle.bookCover; delete circle.placementImage; delete circle.personalCoverChoices; delete circle.personalCoverSource; }
       if (menuFile) {
         delete circle.menuSource; delete circle.menuArt; delete circle.localMenuCount;
         delete circle.analysisPending; delete circle.analysisIssue; delete circle.analysisRetryAt;
