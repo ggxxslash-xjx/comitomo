@@ -104,6 +104,12 @@ svg.icon{width:19px;height:19px;flex:none}
 .circles-card .account-match{margin:0 12px 12px}
 .edition-circle-tools h2{font-size:.95rem}
 .edition-circle-tools .actions:has(.batch-update){flex-basis:100%;min-width:0}
+.btn.convert-items{
+  color:var(--blue-dark);background:var(--pale);border-color:#d0d6ff;white-space:normal;
+  padding:7px 10px;max-width:100%;overflow-wrap:anywhere
+}
+[data-form=convert-review] .grow{min-width:0;overflow-wrap:anywhere}
+[data-form=convert-review] section{min-width:0}
 .batch-update{
   display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;
   flex:1 0 100%;min-width:0;padding:12px 15px;border:0;border-radius:12px;

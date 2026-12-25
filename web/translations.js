@@ -1,5 +1,16 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Auto-crop manual items": ["手入力した商品を自動切り抜き", "手录商品转自动切图", "手動商品轉自動裁圖", "Auto-crop manual items", "수동 입력 상품 자동 자르기"],
+  "Check X for the selected circles. Missing covers and menus are saved first. Review item matches before applying crops.": ["選んだサークルをXで検索し、カットとお品書きを補います。商品の画像は対応を確認してから変更します。", "从 X 查找所选社团，先补齐封面和品书。确认商品对应关系后再换切图。", "從 X 尋找所選社團，先補齊封面和品書。確認商品對應關係後再換圖。", "Check X for the selected circles. Missing covers and menus are saved first. Review item matches before applying crops.", "선택한 서클을 X에서 찾아 표지와 품목표를 보완합니다. 상품 이미지는 연결을 확인한 뒤 변경합니다."],
+  "Find covers and menus": ["カットとお品書きを探す", "查找封面和品书", "尋找封面和品書", "Find covers and menus", "표지와 품목표 찾기"],
+  "Add as a new private item": ["自分用の新規商品として追加", "新增商品（仅本机）", "新增商品（僅本機）", "Add as a new private item", "내 기기에 새 상품 추가"],
+  "Skip": ["スキップ", "跳过", "略過", "Skip", "건너뛰기"],
+  "Choose the matching manual item for each crop. Selected images will be replaced. Quantities, notes, purchases and sharing stay intact.": ["各画像に対応する手入力商品を選んでください。選択した画像を差し替え、数量・メモ・購入記録・共有設定は残します。", "为每张切图选择对应的手录商品。选中的商品会换图，保留数量、备注、购买记录和共享设置。", "為每張裁圖選擇對應的手動商品。所選商品將換圖，保留數量、備註、購買紀錄和共享設定。", "Choose the matching manual item for each crop. Selected images will be replaced. Quantities, notes, purchases and sharing stay intact.", "각 이미지에 맞는 수동 입력 상품을 선택하세요. 선택한 이미지를 교체하고 수량, 메모, 구매 기록, 공유 설정은 유지합니다."],
+  "Apply selected crops": ["選択した画像を適用", "应用所选切图", "套用所選裁圖", "Apply selected crops", "선택한 이미지 적용"],
+  "Each item can only be matched once.": ["同じ商品を重複して選択できません。", "同一件商品只能匹配一次。", "同一件商品只能配對一次。", "Each item can only be matched once.", "같은 상품을 두 번 선택할 수 없습니다."],
+  "No matching crops found. Your items were kept.": ["該当する切り抜きがありません。元の商品はそのままです。", "未找到可用切图，已保留原有商品。", "未找到可用裁圖，已保留原有商品。", "No matching crops found. Your items were kept.", "사용할 수 있는 이미지가 없어 기존 상품을 유지했습니다."],
+  "Select at least one circle.": ["サークルを1つ以上選んでください。", "请至少选择一个社团。", "請至少選擇一個社團。", "Select at least one circle.", "서클을 하나 이상 선택하세요."],
+  "Match manual items to menu images without losing quantities or purchase records.": ["手入力した商品にお品書きの画像を割り当てても、数量や購入記録は残ります。", "手录商品可匹配品书自动切图，保留数量和购买记录。", "手動輸入的商品可配對品書自動裁圖，保留數量和購買紀錄。", "Match manual items to menu images without losing quantities or purchase records.", "수량과 구매 기록을 유지하면서 수동 입력 상품에 품목표 이미지를 연결할 수 있습니다."],
   "Find menus on X and auto-crop items.": ["Xから頒布物を自動認識・切り抜き", "从 X 找品书，自动识别并切图", "從 X 找品書，自動辨識並裁圖", "Find menus on X and auto-crop items.", "X에서 상품을 자동 인식하고 잘라내요."],
   "The bulk cover and menu update now appears first in circle management.": ["サークル管理の先頭にカット・お品書きの一括更新ボタンを配置しました。", "把「一键更新封面和品书」放在社团管理的首位，方便直接使用。", "將「一鍵更新封面和品書」移至社團管理的第一個位置，方便直接使用。", "The bulk cover and menu update now appears first in circle management.", "서클 관리에서 표지·품목표 일괄 업데이트 버튼이 맨 앞에 표시됩니다."],
   "Bulk updates also check saved low-resolution profile photos across all days.": ["一括更新で全日程の保存済みアイコンも確認し、低解像度のものを高画質版に差し替えます。","一键更新时也会检查本届所有日期的低清头像，有高清版就自动替换。","一鍵更新時也會檢查本屆所有日期的低畫質頭像，有高畫質版本就自動替換。","Bulk updates also check saved low-resolution profile photos across all days.","일괄 업데이트 시 모든 참가일에 저장된 저해상도 프로필 사진도 확인하고 고화질 사진이 있으면 교체합니다."],

@@ -211,7 +211,7 @@ export async function backupArtwork(viewer,keys) {
     transaction.onerror=transaction.onabort=()=>reject(Error(t('Could not read the images on this device.')));
   });
 }
-export async function restoreBackupArtwork(viewer,files,commit,deletions=new Set()) {
+export async function restoreBackupArtwork(viewer,files,commit,deletions=new Set(),{replace=false}={}) {
   if (!files.size && !deletions.size) { commit(); return; }
   const entries=[];
   for (const [key,blob] of files) {
@@ -234,8 +234,8 @@ export async function restoreBackupArtwork(viewer,files,commit,deletions=new Set
     for (const {key,blob,value} of entries) {
       const request=store.get(prefix+key);
       request.onsuccess=()=>{
-        if (request.result!==undefined) { settled(); return; }
-        const write=store.add(value,prefix+key);
+        if (request.result!==undefined && !replace) { settled(); return; }
+        const write=replace?store.put(value,prefix+key):store.add(value,prefix+key);
         write.onsuccess=()=>{ added.set(key,blob); settled(); };
       };
     }
