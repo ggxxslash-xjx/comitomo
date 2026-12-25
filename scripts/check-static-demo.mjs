@@ -366,11 +366,13 @@ try {
       const restore=fresh.locator('#dialog[open]');
       async function previewZIP(bytes) {
         await fresh.locator('#app [data-action=backup-open]').click();
+        await restore.locator('[data-action=backup-import]').click();
         await restore.locator('[type=file]').setInputFiles({name:'demo.zip',mimeType:'application/zip',buffer:bytes});
         await restore.locator('[data-form=backup-file] [type=submit]').click();
         await restore.locator('[data-form=backup-restore]').waitFor();
       }
       async function confirmZIP() {
+        await restore.locator('[name=acceptOverwrite]').check();
         await restore.locator('[data-form=backup-restore] [type=submit]').click();
         await restore.waitFor({state:'hidden'});
       }

@@ -83,16 +83,33 @@ for (const engine of [webkit,chromium]) {
     await dialog.locator('[data-action=backup-download]').click();
     const zip=await exported;
     assert.match(zip.suggestedFilename(),/\.zip$/);
-    const fresh=await browser.newPage({serviceWorkers:'block'});
+    const fresh=await browser.newPage({serviceWorkers:'block',viewport:{width:360,height:780}});
     fresh.on('pageerror',e=>errors.push(e.message));
     await fresh.goto(site);
     assert.equal(await fresh.locator('#rows .circle-entry').count(),0);
     await fresh.locator('#app [data-action=backup-open]').click();
     const modal=fresh.locator('#dialog[open]');
-    await modal.locator('[type=file]').setInputFiles({name:'qa.zip',mimeType:'application/zip',buffer:await readFile(await zip.path())});
-    await modal.locator('[data-form=backup-file] [type=submit]').click();
-    assert.equal(await modal.locator('[name=plan-C109]').isChecked(),true);
-    assert.match(await modal.locator('.backup-day').last().innerText(),/不参加/);
+    const archive={name:'qa.zip',mimeType:'application/zip',buffer:await readFile(await zip.path())};
+    const original=await fresh.evaluate(()=>localStorage.getItem('comike-together-v1'));
+    assert.equal(await modal.locator('[type=file]').count(),0);
+    await modal.locator('[data-action=backup-import]').click();
+    assert.equal(await modal.locator('[data-action=backup-download]').count(),0);
+    for (const cancel of [true,false]) {
+      assert.match(await modal.locator('#backup-warning').innerText(),/上書き/);
+      await modal.locator('[type=file]').setInputFiles(archive);
+      await modal.locator('[data-form=backup-file] [type=submit]').click();
+      assert.equal(await modal.locator('[name=plan-C109]').isChecked(),true);
+      assert.match(await modal.locator('.backup-day').last().innerText(),/不参加/);
+      assert.match(await modal.locator('#backup-warning').innerText(),/上書き/);
+      assert.equal(await modal.locator('[name=acceptOverwrite]').isChecked(),false);
+      if (cancel) {
+        await modal.locator('[data-form=backup-restore] [type=submit]').click();
+        assert.equal(await modal.locator('[name=acceptOverwrite]:invalid').count(),1);
+        await modal.locator('[data-action=backup-import]').click();
+        assert.equal(await fresh.evaluate(()=>localStorage.getItem('comike-together-v1')),original);
+      }
+    }
+    await modal.locator('[name=acceptOverwrite]').check();
     await modal.locator('[data-form=backup-restore] [type=submit]').click();
     await fresh.locator('#rows .circle-entry').first().waitFor();
     const restored=await saved(fresh);
@@ -126,12 +143,14 @@ for (const engine of [webkit,chromium]) {
     }));
     for (const replace of [false,true]) {
       await fresh.locator('#app [data-action=backup-open]').click();
+      await modal.locator('[data-action=backup-import]').click();
       await modal.locator('[type=file]').setInputFiles({name:'group.zip',mimeType:'application/zip',buffer});
       await modal.locator('[data-form=backup-file] [type=submit]').click();
       const plan=modal.locator('[name=plan-C109]');
       assert.equal(await plan.isChecked(),false);
       assert.match(await modal.locator('.backup-group').innerText(),/Sample <b>team/);
       if (replace) await plan.check();
+      await modal.locator('[name=acceptOverwrite]').check();
       await modal.locator('[data-form=backup-restore] [type=submit]').click();
       await modal.waitFor({state:'hidden'});
       const profile=await saved(fresh);

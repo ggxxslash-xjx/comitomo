@@ -1887,18 +1887,32 @@ function planPreview(event,entry,record) {
     {circles:entry.circles.length,products:entry.circles.reduce((n,c)=>n+c.products.length,0)}))+rows+
     (record?'<p class="backup-group">'+esc(tr('Group backup · Read only'))+'<br>'+esc(groupSummary(record))+'</p>':'')+'</section>';
 }
+function backupTabs(importing) {
+  const tab=(label,action,active)=>'<button type="button" class="btn" data-action="'+action+'" aria-pressed="'+active+'">'+esc(tr(label))+'</button>';
+  return '<div class="backup-tabs" role="group" aria-label="'+esc(tr('ZIP backup'))+'">'+
+    tab('Export ZIP','backup-open',!importing)+tab('Import ZIP','backup-import',importing)+'</div>';
+}
+function backupWarning() {
+  return '<div class="backup-warning" id="backup-warning"><strong>'+esc(tr('Importing can overwrite existing data on this device.'))+'</strong>'+
+    '<span>'+esc(tr('Selected plans replace attendance, tickets and starting halls. Export a backup first.'))+'</span></div>';
+}
+function backupImportForm() {
+  if (dialog.open && dialog.querySelector('[data-form=backup-file]')) return;
+  modal(tr('ZIP backup'),backupTabs(true)+form('backup-file',backupWarning()+
+    '<label>'+esc(tr('Choose a コミとも ZIP'))+
+    '<input type="file" name="archive" accept=".zip,application/zip" aria-describedby="backup-warning" required></label>',tr('Preview import')));
+}
 function backupForm() {
+  if (dialog.open && dialog.querySelector('[data-action=backup-download]')) return;
   let hasGroup=false;
   const details=Object.entries(personalEditions(viewer)).map(([event,state])=>{
     const record=backupGroup(event,state);
     if (record) hasGroup=true;
     return planPreview(event,state.local,record);
   }).join('');
-  modal(tr('ZIP backup'),'<p class="form-note">'+esc(tr('The ZIP includes attendance, tickets, starts, lists, purchases, reminders and images. It is not encrypted. Keep it private.'))+'</p>'+
+  modal(tr('ZIP backup'),backupTabs(false)+'<p class="form-note">'+esc(tr('The ZIP includes attendance, tickets, starts, lists, purchases, reminders and images. It is not encrypted. Keep it private.'))+'</p>'+
     details+(hasGroup?check(tr('Include my group record (read only, no sign-in or invite codes)'),'includeGroup',true):'')+
-    '<div class="actions">'+button(tr('Export ZIP'),'backup-download',{icon:'clip'})+'</div>'+
-    '<div class="rule"></div>'+form('backup-file','<label>'+tr('Choose a コミとも ZIP')+
-      '<input type="file" name="archive" accept=".zip,application/zip" required></label>',tr('Preview import')));
+    '<div class="actions">'+button(tr('Export ZIP'),'backup-download',{class:'primary',icon:'clip'})+'</div>');
 }
 function personalEditions(profile) {
   return Object.fromEntries(Object.keys(editions).flatMap(event=>{
@@ -1935,13 +1949,14 @@ function previewBackup(backup) {
     return planPreview(event,entry,entry.groupArchive)+choose;
   }).join('');
   const group=Object.values(backup.editions).some(e=>e.local.groupArchive);
-  modal(tr('Preview import'),form('backup-restore',details+(importsPersonalCircles(backup)?cleanupPreview(backup.editions):'')+'<p class="form-note">'+esc(tr('{count} local images',{count:backup.artwork.size}))+'</p>'+
+  modal(tr('Preview import'),form('backup-restore',backupWarning()+details+(importsPersonalCircles(backup)?cleanupPreview(backup.editions):'')+'<p class="form-note">'+esc(tr('{count} local images',{count:backup.artwork.size}))+'</p>'+
     '<p class="form-note">'+tr('Existing circles and items take priority. If unchecked, only missing tickets and starts are filled. New entries stay private.')+'</p>'+
-    (group?'<p class="form-note">'+esc(tr('View the latest saved record in Group. Import does not join a group, share items or change settlements.'))+'</p>':''),tr('Confirm import'))+
-    '<div class="dialog-actions">'+button(tr('Back'),'backup-open')+'</div>',{backup});
+    (group?'<p class="form-note">'+esc(tr('View the latest saved record in Group. Import does not join a group, share items or change settlements.'))+'</p>':'')+
+    '<label class="check backup-ack"><input type="checkbox" name="acceptOverwrite" required>'+esc(tr('I understand that importing may overwrite my data.'))+'</label>',tr('Confirm import'))+
+    '<div class="dialog-actions">'+button(tr('Back'),'backup-import')+'</div>',{backup});
 }
 async function restorePersonalBackup(backup,fields) {
-  if (backupRestoring) return;
+  if (backupRestoring || !fields.has('acceptOverwrite')) return;
   backupRestoring=true;
   try {
     const plans=Object.keys(backup.editions).filter(event=>fields.has('plan-'+event));
@@ -3709,6 +3724,7 @@ async function act(action,target,day=ui.day) {
   else if (action==='demo-clear' && localDemo) await clearDemo();
   else if (action==='gallery-sign-out') await signOutGallery();
   else if (action==='backup-open') backupForm();
+  else if (action==='backup-import') backupImportForm();
   else if (action==='backup-download') {
     try { await downloadPersonalBackup(); }
     catch (error) { flash(tr(error.message)); }
@@ -4417,7 +4433,7 @@ dialog.addEventListener('submit',async event=>{
 // @endstandard
     else if (type==='backup-file') {
       const backup=await importBackup(fields.get('archive'));
-      if (currentModal===context && viewer) previewBackup(backup);
+      if (dialog.open && currentModal===context && viewer) previewBackup(backup);
     } else if (type==='backup-restore') await restorePersonalBackup(context.backup,fields);
     else if (type==='email-invite') {
       await request('email/invites',{action:'invite',email:field('email'),paid:fields.has('paid')},{using:''});
