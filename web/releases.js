@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:143, date:'2026-12-25', notes:['Improve temporary profile photos and group collapsible menu items under each circle.']},
   {version:142, date:'2026-12-25', notes:['Reduce repeat X reads and fill missing covers with recent images or profile photos.']},
   {version:141, date:'2026-12-25', notes:['Check covers and menus on X or CSV import and use a recent image when a cover is missing.','Favor members who still need the item when suggesting a buyer.','Sync group covers and item previews, keeping the first shared version when they differ.']},
   {version:140, date:'2026-12-25', notes:['Separate ZIP export and import and warn before overwriting data.']},

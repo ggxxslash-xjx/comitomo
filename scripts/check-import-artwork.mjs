@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 const {chromium,webkit}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const image=await readFile(new URL('../web/hinata-64.png',import.meta.url));
+const large=await readFile(new URL('../web/hinata-512.png',import.meta.url));
 const origin='http://127.0.0.1:'+process.env.COMIKE_PORT;
 for (const engine of [webkit,chromium]) {
   const browser=await engine.launch();
@@ -11,7 +12,14 @@ for (const engine of [webkit,chromium]) {
     page.setDefaultTimeout(6500);
     const calls=[],errors=[];
     page.on('pageerror',e=>errors.push(e.message));
-    await page.route('https://pbs.twimg.com/**',r=>r.fulfill({body:image,contentType:'image/png'}));
+    const photos=[];
+    let upgraded=false;
+    await page.route('https://pbs.twimg.com/**',r=>{
+      const name=new URL(r.request().url()).pathname.split('/').pop();
+      photos.push(name);
+      const hd=upgraded && (name==='sample.png' || name==='new_400x400.png');
+      return r.fulfill({body:hd?large:image,contentType:'image/png'});
+    });
     await page.route('**/api/**',async r=>{
       const path=new URL(r.request().url()).pathname;
       if (path==='/api/capabilities') return r.fulfill({json:{viewer:{id:'local',local:true,paid:true},x:true}});
@@ -21,9 +29,9 @@ for (const engine of [webkit,chromium]) {
       calls.push(q);
       if (!q.account) return r.fulfill({json:{unresolved:true}});
       const initial=calls.length===1;
-      if (q.account==='qa_legacy') return r.fulfill({json:{account:q.account,through:1797777700000,
+      if (q.account==='qa_legacy' || q.account==='qa_new') return r.fulfill({json:{account:q.account,through:1797777700000,
         ...(q.recentCover?{recentChecked:true,recentCover:true,avatarCover:true,
-          cover:{url:'https://pbs.twimg.com/profile_images/12345/sample_normal.png'}}:{noUpdates:true})}});
+          cover:{url:'https://pbs.twimg.com/profile_images/12345/'+(q.account==='qa_new'?'new':'sample')+'_normal.png'}}:{noUpdates:true})}});
       return r.fulfill({json:{account:q.account,through:1797777700000,recentCover:initial,
         coverSource:'https://x.com/i/web/status/'+(initial?'91111':'92222'),
         cover:{url:'https://pbs.twimg.com/media/'+(initial?'temp':'cut')+'.png'}}});
@@ -85,12 +93,42 @@ for (const engine of [webkit,chromium]) {
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem('comike-together-v1')).local.circles[0].avatarCover);
     await page.locator('#rows .cover-tile img').first().waitFor();
     assert.equal(calls.at(-1).recentCover,true);
+    assert.deepEqual(photos.slice(-3),['sample_400x400.png','sample.png','sample_normal.png']);
+    await page.locator('#rows .cover-tile').first().click();
+    await page.waitForFunction(()=>document.querySelector('#cover-preview img')?.naturalWidth===64);
+    assert.ok((await page.locator('#cover-preview img').boundingBox()).width<=65);
+    await page.keyboard.press('Escape');
+    upgraded=true;
+    const before=calls.length;
+    photos.length=0;
+    await page.reload();
+    await page.locator('#rows .cover-tile img').first().scrollIntoViewIfNeeded();
+    await page.waitForFunction(()=>document.querySelector('#rows .cover-tile img')?.naturalWidth===512);
+    assert.deepEqual(photos,['sample_400x400.png','sample.png']);
+    await page.locator('#rows .cover-tile').first().click();
+    await page.waitForFunction(()=>document.querySelector('#cover-preview img')?.naturalWidth===512);
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await page.locator('#rows .cover-tile img').first().scrollIntoViewIfNeeded();
+    await page.waitForFunction(()=>document.querySelector('#rows .cover-tile img')?.naturalWidth===512);
+    assert.equal(photos.length,2);
+    assert.equal(calls.length,before);
     await page.waitForTimeout(500);
     await page.reload();
     await click('batch-open');
     await page.waitForTimeout(500);
     assert.equal(calls.filter(q=>q.account==='qa_legacy').length,2);
     assert.equal(calls.at(-1).recentCover,undefined);
+    await page.evaluate(()=>{
+      const key='comike-together-v1',state=JSON.parse(localStorage.getItem(key));
+      state.local.circles=[{id:crypto.randomUUID(),day:1,booth:'ア-14b',hall:'东1',x:'qa_new',name:'Sample',products:[]}];
+      localStorage.setItem(key,JSON.stringify(state));
+    });
+    await page.reload();
+    await click('batch-open');
+    await page.locator('#rows .cover-tile img').first().scrollIntoViewIfNeeded();
+    await page.waitForFunction(()=>document.querySelector('#rows .cover-tile img')?.naturalWidth===512);
+    assert.deepEqual(photos.slice(2),['new_400x400.png']);
     assert.deepEqual(errors,[]);
     console.log(engine.name(),'single X import, all-day CSV, temporary cover upgrade and reload PASS');
   } finally { await browser.close(); }

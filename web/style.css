@@ -132,7 +132,8 @@ input::placeholder,textarea::placeholder{color:var(--faint)}
 select{appearance:none;padding-right:28px;background-image:linear-gradient(45deg,transparent 50%,#626b8a 50%),linear-gradient(135deg,#626b8a 50%,transparent 50%);background-position:calc(100% - 14px) 50%,calc(100% - 10px) 50%;background-size:4px 5px,4px 5px;background-repeat:no-repeat}
 .list-head,.circle-row{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(84px,.72fr) minmax(85px,.68fr) minmax(76px,.62fr) 27px;gap:9px;align-items:center;padding:0 16px}
 .list-head{height:35px;background:#f7f8fc;color:#626982;font-size:.76rem;border-block:1px solid #eceef5}
-.circle-entry+.circle-entry{border-top:1px solid #eef0f5}
+.circle-entry+.circle-entry{border-top:1px solid #d9deed}
+.circle-entry:has(.circle-items)+.circle-entry{box-shadow:0 -5px #f1f3fa}
 .circle-row{position:relative;width:100%;border:0;text-align:left;background:#fff;min-height:65px;padding-block:7px}
 .circle-open{padding:0;border:0;background:none;text-align:inherit}
 .circle-swipe{position:relative;overflow:hidden;isolation:isolate;touch-action:pan-y pinch-zoom}
@@ -151,7 +152,15 @@ select{appearance:none;padding-right:28px;background-image:linear-gradient(45deg
 }
 .circle-row .cover-button{position:relative;z-index:1}
 .circle-row:hover{background:#f8f9ff}
-.plan-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 16px 8px;color:var(--muted);font-size:.8rem}
+.circle-items{margin:0 16px 15px 20px;padding-left:12px;border-left:2px solid #d9dff9}
+.plan-bar{display:flex;align-items:center;gap:4px 10px;flex-wrap:wrap;color:var(--muted);font-size:.8rem}
+.plan-bar [data-share-pending]:empty{display:none}
+.items-toggle{display:inline-flex;align-items:center;gap:3px;margin-left:auto;min-height:36px;padding:0 4px;border:0;background:transparent;border-radius:7px;font-size:.77rem;font-weight:650;color:var(--blue-dark)}
+.items-toggle:hover{background:var(--pale)}
+.items-toggle svg.icon{width:16px;height:16px;transform:rotate(90deg)}
+.items-toggle[aria-expanded=true] svg.icon{transform:rotate(-90deg)}
+.circle-items .own-gallery{padding:2px 0 0}
+.circle-items .own-gallery[hidden]{display:none}
 #purchase-overview{scroll-margin-top:76px}
 .purchase-overview-day{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:7px 10px}
 .purchase-overview-circle{grid-column:1/-1;min-width:0;padding:8px 10px;background:#f8f9fc;border-radius:8px;overflow-wrap:anywhere}
@@ -249,7 +258,6 @@ dialog::backdrop{background:#171a3459;backdrop-filter:blur(2px)}
 .request-choices .check{min-height:38px;font-size:.86rem;line-height:1.35}
 .request-choices .check span{flex:1;overflow-wrap:anywhere}
 .request-choices .check strong{color:var(--blue);white-space:nowrap}
-.plan-bar{flex-wrap:wrap}
 .team-circle-row + [data-action="share-requests"]{margin:0 0 10px}
 .form .check{display:flex;align-items:center;gap:8px}
 input[type=checkbox]{appearance:none;min-height:0;width:20px!important;height:20px;flex:none;margin:0;padding:0;border-color:#a8b0d1;display:inline-grid;place-items:center;cursor:pointer}
@@ -284,7 +292,7 @@ input[type=checkbox]:checked:after{content:'✓';color:white;font-size:14px;font
   .footer{margin-top:12px}.list-head,.circle-row{grid-template-columns:minmax(0,1.45fr) minmax(58px,.63fr) minmax(51px,.51fr) minmax(45px,.5fr) 14px;gap:5px}
   .circle-title b{font-size:.88rem}.circle-title small,.cell small{font-size:.7rem}.circle-row{min-height:58px}.cell{font-size:.76rem}.pill{font-size:.69rem;gap:3px;padding-inline:5px}.list-head{font-size:.69rem}
   .search-row{flex-wrap:wrap}.search input{max-width:none}.card-head{gap:5px}.card-head .btn,.search-row .btn{min-height:44px;padding-inline:8px;font-size:.77rem}.card-head .btn .icon{width:15px;height:15px}
-  .plan-bar{padding-inline:11px}.plan-qty button{width:39px;height:44px}.plan-qty input{height:44px;font-size:16px}#dialog .plan-item{flex-wrap:wrap}#dialog .plan-item .grow{flex-basis:104px}
+  .circle-items{margin-inline:14px 11px;padding-left:8px}.plan-qty button{width:39px;height:44px}.plan-qty input{height:44px;font-size:16px}#dialog .plan-item{flex-wrap:wrap}#dialog .plan-item .grow{flex-basis:104px}
   .mini-btn{min-height:42px}.btn{min-height:44px}.purchase{margin-left:0}.stop-content{align-items:flex-start}.panel{padding-inline:11px}
   input,select,textarea{font-size:16px}
 }

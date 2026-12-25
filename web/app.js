@@ -294,17 +294,28 @@ function cover(circle,large=false,useLocal=true) {
   const art=src?localImage(src,title):
     productArtwork({id:circle.id,name:title,preview:circle.preview,art:circle.cover},'',circle.shared===true,false);
   if (!art && large) return coverPlaceholder(circle.name);
-  return zoomButton(art,title,large?'detail-cover':'tile cover-tile');
+  return zoomButton(art,title,large?'detail-cover':'tile cover-tile',src && circle.avatarCover?circle.id:'');
 }
-function zoomButton(art,title,classes) {
+function zoomButton(art,title,classes,avatarId='') {
   if (!art) return '';
   const label=tr('Zoom in')+' · '+title;
-  return '<button class="cover-button '+classes+'" type="button" data-action="cover-preview" aria-haspopup="dialog" aria-controls="cover-preview" aria-label="'+esc(label)+'" title="'+esc(label)+'" data-title="'+esc(title)+'">'+art+'</button>';
+  return '<button class="cover-button '+classes+'" type="button" data-action="cover-preview" '+(avatarId?'data-avatar="'+esc(avatarId)+'" ':'')+'aria-haspopup="dialog" aria-controls="cover-preview" aria-label="'+esc(label)+'" title="'+esc(label)+'" data-title="'+esc(title)+'">'+art+'</button>';
 }
 function showCoverPreview(trigger) {
   const artwork=trigger.querySelector('img,svg')?.cloneNode(true);
   if (!viewer || !artwork) return;
-  if (artwork instanceof HTMLImageElement) artwork.loading='eager';
+  if (artwork instanceof HTMLImageElement) {
+    artwork.loading='eager';
+    if (trigger.dataset.avatar) {
+      artwork.dataset.avatar=trigger.dataset.avatar;
+      const fit=()=>{
+        artwork.style.maxWidth=artwork.naturalWidth+'px';
+        artwork.style.marginInline='auto';
+      };
+      artwork.addEventListener('load',fit);
+      if (artwork.naturalWidth) fit();
+    }
+  }
   coverPreview.innerHTML='<form method="dialog" class="dialog-head"><h2 id="cover-preview-title">'+esc(trigger.dataset.title)+'</h2>'+
     '<button class="icon-btn" type="submit" autofocus aria-label="'+esc(tr('Close'))+'">'+icon('close')+'</button></form><div class="cover-canvas"></div>';
   coverPreview.querySelector('.cover-canvas').append(artwork);
@@ -1153,6 +1164,29 @@ function dayVisible(circle,picks) {
   return priorityRank(circle.priority)<2 || picks.has(circle.id) ||
     circle.products.some(p=>p.qty>0 && !p.privateHistory);
 }
+// Folding is local view state, independent of purchases and group sync.
+const foldedItems=new Set();
+function circleItems(circle,products,group) {
+  const visible=products.filter(p=>!p.privateHistory);
+  if (!visible.length) return '';
+  const id=esc(circle.id), folded=foldedItems.has(circle.id);
+  return '<div class="circle-items"><div class="plan-bar">'+
+    '<span data-plan-count="'+id+'">'+tr('Selected')+' × '+planCount(products)+'</span>'+
+    (ui.mode==='prep'?'<span data-share-pending>'+requestButton(circle)+'</span>':'')+
+    '<button type="button" class="items-toggle" data-action="toggle-items" data-id="'+id+'" aria-expanded="'+!folded+'" aria-controls="items-'+id+'">'+
+    '<span>'+tr(folded?'Show items':'Hide items')+'</span>'+icon('chevron')+'</button></div>'+
+    '<div class="sample-products own-gallery" id="items-'+id+'"'+(folded?' hidden':'')+'>'+
+    visible.map(product=>galleryProduct(circle,product,group)).join('')+'</div></div>';
+}
+function toggleItems(button) {
+  const id=button.dataset.id, gallery=document.getElementById(button.getAttribute('aria-controls'));
+  if (!gallery) return;
+  gallery.hidden=!gallery.hidden;
+  if (gallery.hidden) foldedItems.add(id);
+  else foldedItems.delete(id);
+  button.setAttribute('aria-expanded',String(!gallery.hidden));
+  button.querySelector('span').textContent=tr(gallery.hidden?'Show items':'Hide items');
+}
 function circleList(board) {
   const circles=local.circles.filter(circle=>ui.allCircles || circle.day===ui.day);
   const sharedDays=new Set(circles.filter(circle=>circle.shared && eventDays.includes(circle.day)).map(circle=>circle.day));
@@ -1204,11 +1238,7 @@ function circleList(board) {
     const rowDate=eventDays.includes(circle.day)?'<small class="circle-date">'+edition.month+'/'+edition.dates[circle.day-1]+'</small>':'';
     const status=(ui.allCircles?pill(circle.day?'Day '+circle.day:tr('Date unconfirmed'),circle.day?'blue':'orange'):'')+(urgent?stockBadge({stock:urgent}):'')+priorityBadge(circle.priority)+
       (origin?pill(tr('Carried over from {event}',{event:origin}),'gray'):'');
-    const visible=products.filter(product=>!product.privateHistory);
-    const plan=visible.length ?
-      (ui.mode==='prep'?
-      '<div class="plan-bar"><span data-plan-count="'+esc(circle.id)+'">'+tr('Selected')+' × '+planCount(products)+'</span><span data-share-pending>'+requestButton(circle)+'</span></div>':'')+
-      (visible.length?'<div class="sample-products own-gallery">'+visible.map(product=>galleryProduct(circle,product,group)).join('')+'</div>':''):'';
+    const plan=circleItems(circle,products,group);
     const refresh='<button type="button" class="circle-refresh" data-action="circle-refresh" data-id="'+esc(circle.id)+'" aria-label="'+esc(tr('Update circle from X')+' · '+circle.name)+'">'+
       icon('refresh')+'<span>'+tr('Update')+'</span><span>'+tr('Let go to update')+'</span></button>';
     return '<div class="circle-entry">'+exampleLabel(circle)+'<div class="circle-swipe">'+refresh+'<div class="circle-row"><span class="circle-title">'+(cover(circle) || coverPlaceholder(circle.name))+'<button type="button" class="grow circle-open" data-action="circle-open" data-id="'+esc(circle.id)+'"'+dayAttribute(circle.day)+'><b>'+esc(circle.name)+'</b><small>'+esc([artist,circle.x && titleKey(circle.name)!==titleKey('@'+circle.x)?'@'+circle.x:'',itemCount].filter(Boolean).join(' · '))+'</small>'+inlineMediaNote(circle)+'</button></span><span class="cell place">'+esc(circle.booth || tr('Not set'))+'<small>'+esc(circle.hall?zoneLabel(circle.hall):tr('Hall not set'))+'</small>'+rowDate+'</span><span class="cell">'+(shared?pill(tr('Group'),'blue','team'):pill(tr('Local'),'gray','lock'))+'</span><span class="cell circle-status">'+status+'</span><span class="cell row-chevron">'+icon('chevron')+'</span></div></div>'+plan+'</div>';
@@ -3120,11 +3150,83 @@ function mergeDiscoveredCircle(planner,draft,{cid,account,result}) {
   return {circle,existing};
 }
 const profilePhoto=url=>typeof url==='string' && /^https:\/\/pbs\.twimg\.com\/profile_images\/\d{1,24}\/[\w-]{1,160}\.(?:jpg|jpeg|png|webp)$/.test(url);
+// Upgrade only a known avatar URL. No author search or timeline reads.
+const avatarRequests=new Map(),avatarRetry=new Map();
+function largerAvatar(url) {
+  if (!profilePhoto(url) || !/_(?:mini|normal|bigger|200x200)\./.test(url) ||
+      offlineOnly() || !navigator.onLine || avatarRetry.get(url)>Date.now()) return;
+  if (avatarRequests.has(url)) return avatarRequests.get(url);
+  const job=(async()=>{
+    for (const suffix of ['_400x400','']) {
+      const candidate=url.replace(/_(?:mini|normal|bigger|200x200)\./,suffix+'.');
+      if (!profilePhoto(candidate)) continue;
+      let decoded;
+      try {
+        const file=await readPhotoFile(candidate);
+        decoded=await openArtwork(file);
+        if (Math.min(decoded.width,decoded.height)>(url.includes('_200x200.')?200:96)) return file;
+      } catch { /* A CDN rendition may not exist. */ }
+      finally { decoded?.close(); }
+    }
+    avatarRetry.set(url,Date.now()+3600000);
+  })().finally(()=>avatarRequests.delete(url));
+  avatarRequests.set(url,job);
+  return job;
+}
 async function readPublicPhoto(url) {
+  return await largerAvatar(url) || readPhotoFile(url);
+}
+
+// Repair small local copies as they come into view, including in a zoom dialog.
+// The original stays available until a larger file is decoded and committed.
+const avatarQueue=new Map(),checkingAvatars=new WeakSet();
+let avatarJobs=0;
+function pumpAvatars() {
+  while (avatarJobs<2 && avatarQueue.size) {
+    const [old,run]=avatarQueue.entries().next().value;
+    avatarQueue.delete(old);
+    avatarJobs++;
+    run().catch(()=>{}).finally(()=>{ avatarJobs--;pumpAvatars(); });
+  }
+}
+function upgradeAvatar(img) {
+  if (!img.isConnected || !img.naturalWidth || img.naturalWidth>=300 || !navigator.onLine ||
+      offlineOnly() || backupRestoring || !viewer) return;
+  const id=img.closest('[data-avatar]')?.dataset.avatar;
+  if (!id) return;
+  const scope=local,circle=scope.circles.find(c=>c.id===id),url=circle?.personalCover?.url;
+  const old=localArtworkBlob('circle',id),src=img.src,width=img.naturalWidth;
+  const current=()=>scope===local && !backupRestoring && scope.circles.includes(circle) &&
+    circle.avatarCover && circle.personalCover?.url===url && localArtworkBlob('circle',id)===old;
+  if (!old || !profilePhoto(url) || !current() || localArtwork('circle',id)!==src || checkingAvatars.has(old)) return;
+  checkingAvatars.add(old);
+  avatarQueue.set(old,async()=>{
+    if (!current()) return;
+    const file=await largerAvatar(url);
+    if (!file || !current()) return;
+    const image=await openArtwork(file);
+    try {
+      if (image.width<=width) return;
+      const blob=await image.crop(null,1000,0.95);
+      if (!await saveArtworkBatch(new Map([['circle:'+id,blob]]),current)) return;
+      if (scope!==local || localArtworkBlob('circle',id)!==blob) return;
+      checkingAvatars.add(blob);
+      for (const node of document.images) if (node.src===src) node.src=localArtwork('circle',id);
+    } finally { image.close(); }
+  });
+  pumpAvatars();
+}
+document.addEventListener('load',event=>{
+  if (event.target instanceof HTMLImageElement && event.target.closest('[data-avatar]')) upgradeAvatar(event.target);
+},true);
+window.addEventListener('online',()=>{
+  for (const img of document.querySelectorAll('[data-avatar] img,img[data-avatar]')) upgradeAvatar(img);
+});
+async function readPhotoFile(url) {
   if (offlineOnly()) throw Error(tr(demoApiHelp));
   const options={credentials:'same-origin',referrerPolicy:'no-referrer'};
   try {
-    const direct=await fetch(xPhotoSize(url) || url,{...options,signal:AbortSignal.timeout(24000)});
+    const direct=await fetch(xPhotoSize(url) || url,{...options,...(profilePhoto(url)?{redirect:'error',signal:AbortSignal.timeout(6000)}:{signal:AbortSignal.timeout(24000)})});
     if (direct.ok && Number(direct.headers.get('Content-Length'))<=20_000_000) {
       const file=await direct.blob();
       if (file.size && file.size<=20_000_000 && /^image\/(?:png|jpe?g|webp)$/.test(file.type)) return file;
@@ -3204,7 +3306,7 @@ async function downloadMissingArtwork(circle,items,localOnly=false) {
     try {
       for (const {type,key,art} of jobs) {
         if (!local.circles.includes(circle)) return;
-        const image=await (type.startsWith('menu')?source.menu():type==='product'?source.product(art.box):source.crop(art.box));
+        const image=await (type.startsWith('menu')?source.menu():type==='product'?source.product(art.box):source.crop(art.box,1000,profilePhoto(art.url)?0.95:0.86));
         if (type.startsWith('menu_') && !menuPages(circle).some(p=>p.type===type)) continue;
         if (!localArtwork(type,key) && local.circles.includes(circle) && (type!=='product' || circle.products.some(p=>p.id===key && p.art===art))) await saveArtwork(type,key,image);
       }
@@ -4398,6 +4500,7 @@ document.addEventListener('click',event=>{
     event.target.closest('.circle-row')?.querySelector('button.circle-open');
   if (!btn) return;
   if (btn.dataset.action==='cover-preview') { showCoverPreview(btn); return; }
+  if (btn.dataset.action==='toggle-items') { toggleItems(btn); return; }
   if (btn.dataset.action==='plan-step') { planChange(btn,qty=>qty+Number(btn.dataset.delta)); return; }
   const run=()=>{
     pendingActions++;

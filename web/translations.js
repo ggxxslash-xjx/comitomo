@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Improve temporary profile photos and group collapsible menu items under each circle.": ["仮のアイコンを高画質化し、サークルごとにお品書きの商品を折りたためるようにしました。","提升临时头像清晰度，品书项按社团分组，可单独收起或展开。","提升暫用頭像清晰度，品書項按社團分組，可單獨收合或展開。","Improve temporary profile photos and group collapsible menu items under each circle.","임시 프로필 사진 화질을 개선하고 서클별로 상품 목록을 접고 펼칠 수 있게 했습니다."],
   "{posts} posts · {users} users · {media} media": ["投稿 {posts} 件 · ユーザー {users} 件 · メディア {media} 件", "帖子 {posts} · 用户 {users} · 媒体 {media}", "貼文 {posts} · 使用者 {users} · 媒體 {media}", "{posts} posts · {users} users · {media} media", "게시물 {posts} · 사용자 {users} · 미디어 {media}"],
   "{calls} calls · {hits} cached · {errors} errors": ["{calls} 回 · キャッシュ {hits} 件 · 失敗 {errors} 件", "请求 {calls} 次 · 缓存命中 {hits} 次 · 失败 {errors} 次", "請求 {calls} 次 · 快取命中 {hits} 次 · 失敗 {errors} 次", "{calls} calls · {hits} cached · {errors} errors", "요청 {calls}회 · 캐시 {hits}회 · 실패 {errors}회"],
   "Passage notices": ["通行情報", "通行公告", "通行公告", "Passage notices", "통행 안내"],
@@ -691,6 +692,7 @@ export const translations = {
   "Save on this device": ["端末に保存","保存到本机","儲存到本機","Save on this device","이 기기에 저장"],
   "Back to search": ["検索に戻る","返回搜索","返回搜尋","Back to search","검색으로 돌아가기"],
   "Pick items": ["頒布物を選ぶ","选商品","選商品","Pick items","상품 선택"],
+  "Show items": ["頒布物を表示","展开商品","展開商品","Show items","상품 펼치기"],
   "Hide items": ["頒布物を閉じる","收起商品","收起商品","Hide items","상품 접기"],
   "Select": ["購入する","选购","選購","Select","구매 선택"],
   "Selected": ["選択済み","已选","已選","Selected","선택함"],
