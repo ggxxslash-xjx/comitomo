@@ -36,6 +36,18 @@ for (const engine of [webkit,chromium]) {
     await submit(a,'x-confirm');await form(a,'circle').waitFor();await close(a);
     const cards=row.locator('.gallery-product'), item=n=>cards.nth(n).locator('[data-plan-change=select]');
     for (const n of [1,2,5,6]) await item(n).uncheck();
+    // Simulate a previous version with local artwork but no server previews.
+    await a.evaluate(async()=>{
+      const {saveArtwork}=await import('./artwork.js');
+      const art=await (await fetch('./hinata-64.png')).blob();
+      const data=Object.keys(localStorage).map(k=>{try{return JSON.parse(localStorage[k]);}catch{return null;}})
+        .find(v=>v?.local?.circles?.some(c=>c.name==='Fixture Studio'));
+      const c=data.local.circles.find(c=>c.name==='Fixture Studio');
+      await saveArtwork('circle',c.id,art);
+      await saveArtwork('menu',c.id,art);
+      for(const p of c.products) await saveArtwork('product',p.id,art);
+    });
+    await a.route('**/api/team/previews',r=>r.abort());
     await edit();await field(a,'shared').check();
     await field(a,'shared').uncheck();await close(a);await dlg(a).waitFor({state:'hidden'});
     await edit();await field(a,'shared').check();
@@ -54,6 +66,24 @@ for (const engine of [webkit,chromium]) {
       assert.equal(await team(p).count(),n);
     };
     await check(a,4);await check(b,4);
+    const uploads=[];
+    const reloadAt=a.url();await a.goto('about:blank');
+    await a.unroute('**/api/team/previews');
+    a.on('request',r=>{
+      if (r.url().endsWith('/api/team/previews')) uploads.push(...(r.postDataJSON().write || []));
+    });
+    const backfill=a.waitForResponse(r=>r.url().endsWith('/api/team/previews') && r.ok());
+    await a.goto(reloadAt);await backfill;
+    assert.equal(uploads.length,5);
+    assert.equal(uploads.filter(row=>row.slot.startsWith('circle:')).length,1);
+    assert.equal(uploads.filter(row=>row.slot.startsWith('product:')).length,4);
+    await check(a,4);await check(b,4);
+    await b.waitForFunction(()=>document.querySelectorAll('#team-tasks [data-team-image]').length>=5 &&
+      [...document.querySelectorAll('#team-tasks [data-team-image]')].every(img=>img.naturalWidth>0));
+    await act(team(b).first(),'cover-preview').click();
+    await b.locator('#cover-preview[open] img').waitFor();
+    await b.keyboard.press('Escape');
+    assert.equal(uploads.length,5);
     assert.match(await a.locator('.team-circle-row').innerText(),/Group total 4 · My requests 4/);
     assert.match(await b.locator('.team-circle-row').innerText(),/Group total 4 · My requests 0/);
     for (const n of [0,3,4,7]) assert.match(await team(b).filter({hasText:names[n]}).innerText(),/× 1/);
@@ -77,7 +107,7 @@ for (const engine of [webkit,chromium]) {
     // Following a circle copies its menu privately. The assigned buyer and
     // the members requesting copies are different roles.
     const book=(p,index=3)=>team(p).filter({hasText:names[index]});
-    assert.match(await book(b).innerText(),/Suggested buyer (Owner|Peer)/);
+    assert.match(await book(b).innerText(),/Suggested buyer Owner/);
     assert.deepEqual(await book(b).locator('.team-demand').allInnerTexts(),['Owner · To buy × 1']);
     await act(b.locator('.team-circle-row'),'circle-open').click();await act(dlg(b),'follow').click();
     for (const n of [3,4]) await dlg(b).locator('.plan-item').filter({hasText:names[n]}).locator('[data-plan-change=select]').check();

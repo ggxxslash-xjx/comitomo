@@ -171,3 +171,30 @@ test('transfers the remaining quantity per product and preserves each buyer’s 
   assert.deepEqual(overbooked.groups[0].products[0].lines[0].receipts.map(r=>[r.buyer,r.qty,r.rawQty]),[['b',1,1],['c',2,3]]);
   assert.equal(ledger(overbooked).totals.c.paid,3000);
 });
+
+test('suggests active outstanding buyers per product, allowing an earlier nearby confirmed task', ()=>{
+  const owner=member('o',[stop('o1','Garden','东1','コ-01a',[item('p','Book',500,1),item('b','Badge',200,1)],true,{priority:'must'})]);
+  const helper=member('h',[stop('h1','Garden','东1','コ-01a',[item('q','Book',500,1)],true,{priority:'must'})]);
+  owner.tickets={2:'pm'};helper.tickets={2:'early'};
+  const plan=(me=owner,tasks=[])=>buildBoard(me,[owner,helper],me.id,2,{},tasks);
+  const product=(name,board=plan())=>board.groups.find(g=>g.name==='Garden').products.find(p=>p.name===name);
+  assert.equal(product('Book').buyer,'h');
+  helper.claims['h:q']={qty:1,at:123,paid:500};
+  assert.equal(product('Book').buyer,'o');
+  const next=stop('n','Garden Annex','东1','コ-03a',[item('d','Disc',300,1)],true,{assignee:'h'});
+  helper.circles.push(next);
+  assert.equal(product('Book').buyer,'h');
+  assert.equal(product('Book',plan(helper)).buyer,'h');
+  const circle=plan().groups.find(g=>g.name==='Garden');
+  const key=purchaseTaskKey(circle,product('Book'));
+  assert.equal(product('Book',plan(owner,[{key,day:2,buyer:'o'}])).buyer,'o');
+  for(const attrs of [{booth:'コ-10a'},{hall:'西1'},{reviewBooth:true},{shared:false},{assignee:''}]) {
+    helper.circles[1]={...next,...attrs};
+    assert.equal(product('Book',plan(helper)).buyer,'o');
+  }
+  helper.circles[1]=next;
+  next.products[0].stock='sold';
+  assert.equal(product('Book').buyer,'o');
+  owner.activeDays=[1];
+  assert.equal(product('Book').buyer,'h');
+});

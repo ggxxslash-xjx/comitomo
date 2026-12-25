@@ -729,6 +729,30 @@ export function buildBoard(local, members, myId, day, overrides = {}, tasks = []
       }
     }
   }
+  // Use server order for shared fields. Legacy documents have only join order.
+  // Do not modify contributors' local products or combine their private images.
+  const memberIndex=new Map(members.map(m=>[m.id,m]));
+  const sharedRows=new Map((memberIndex.get(myId)?.circles || []).filter(c=>c.shared).map(c=>[c.id,c]));
+  for (const c of groups) if (c.shared) {
+    const compare=(a,b)=>(a.record?.sharedAt || (a.record?1:Infinity))-(b.record?.sharedAt || (b.record?1:Infinity)) ||
+      (memberIndex.get(a.owner)?.joined || 0)-(memberIndex.get(b.owner)?.joined || 0) || a.owner.localeCompare(b.owner);
+    const sources=c.variants.map(v=>({...v,record:v.owner===myId?sharedRows.get(v.circle.id):v.circle})).sort(compare);
+    c.variants=sources.map(({circle,owner})=>({circle,owner}));
+    c.name=sources[0].circle.name;
+    const cover=sources.find(s=>s.record?.preview || s.circle.cover);
+    c.preview=cover?.record?.preview;
+    c.cover=cover?.circle.cover;
+    c.coverOwner=cover?.owner;
+    for (const p of c.products) {
+      const items=sources.flatMap(s=>s.circle.products.filter(q=>productKey(q)===p.key && sharedProduct(s.circle,q))
+        .map(q=>({owner:s.owner,item:q,record:s.record?.products.find(r=>r.id===q.id)}))).sort(compare);
+      const art=items.find(s=>s.record?.preview || s.item.art);
+      p.preview=art?.record?.preview;
+      p.art=art?.item.art;
+      p.artOwner=art?.owner;
+      p.price=items.find(s=>s.item.price!=null)?.item.price ?? p.price;
+    }
+  }
   const counts = Object.fromEntries(people.map(p => [p.id, 0]));
   const pool=people.filter(p=>p.activeDays.includes(day));
   const taskByKey=new Map(tasks.filter(task=>task.day===day).map(task=>[task.key,task]));
@@ -740,24 +764,23 @@ export function buildBoard(local, members, myId, day, overrides = {}, tasks = []
     }
   }
   const stops = [...groups].sort((a,b)=>priorityRank(a.priority)-priorityRank(b.priority) || a.key.localeCompare(b.key,'ja'));
+  const available=id=>pool.some(person=>person.id===id);
+  const pending=line=>line.bought<line.qty;
+  const needed=p=>p.stock!=='sold' && p.lines.some(pending);
+  const anchors=new Map();
+  // Only confirmed shared tasks can establish proximity. A suggestion must never
+  // become a reason for another suggestion, or depend on someone's private route.
+  const position=c=>{
+    if (c.reviewBooth || !c.hall || !c.booth) return;
+    const m=norm(c.booth).match(/^([ァ-ンぁ-んA-Za-z])-(\d{1,2})(?:ab|a|b)$/);
+    return m && {block:c.hall+':'+m[1],number:Number(m[2])};
+  };
   for (const c of stops) {
-    const demand = c.products.flatMap(p => p.lines.map(l => l.owner));
-    const assigned=c.shared?c.variants.map(v=>v.circle.assignee).find(assignee=>pool.some(p=>p.id===assignee)):'';
-    if (!c.shared) c.buyer = myId;
-    else if (pool.some(p => p.id === overrides[c.key])) c.buyer = overrides[c.key];
-    else {
-      const entryWeight={must:20,want:8,optional:2,hold:0}[c.priority];
-      const ranked = [...pool].sort((a,b) => {
-        const cost = p => counts[p.id]*4 + hallDistance(p.starts[day],c.hall)/4 +
-          ticketRank(p.tickets[day])*entryWeight - (demand.includes(p.id)?3:0);
-        return cost(a) - cost(b) || a.id.localeCompare(b.id);
-      });
-      c.buyer = assigned || ranked[0]?.id || '';
-    }
-    const assignedBuyers=new Set();
+    const assigned=c.shared && c.variants.map(v=>v.circle.assignee).find(available);
+    c.buyer=!c.shared?myId:available(overrides[c.key])?overrides[c.key]:assigned || '';
     for (const p of c.products) {
       const task=c.shared?taskByKey.get(purchaseTaskKey(c,p)):null;
-      const claimed=task?.buyer && pool.some(member=>member.id===task.buyer);
+      const claimed=task?.buyer && available(task.buyer);
       p.buyer=claimed?task.buyer:c.buyer;
       p.explicit=!!(claimed || assigned);
       p.task=task;
@@ -773,16 +796,57 @@ export function buildBoard(local, members, myId, day, overrides = {}, tasks = []
         }
         if (report && p.lines.some(line=>line.bought<line.qty)) {
           p.shortfall=report;
-          if (p.stock!=='sold' && report.taskRevision===(task?.revision || 0) && p.buyer===report.author) {
-            p.buyer=''; p.explicit=false;
-            if (task) p.task={...task,buyer:'',requester:'',target:''};
-          }
+        }
+        if (p.explicit && needed(p) && !p.shortfall && position(c)) {
+          if (!anchors.has(p.buyer)) anchors.set(p.buyer,new Set());
+          anchors.get(p.buyer).add(c);
         }
       }
+    }
+  }
+  for (const c of stops) {
+    const assignedBuyers=new Set();
+    const fixed=c.buyer;
+    const owners=new Set(c.products.filter(needed).flatMap(p=>p.lines.filter(pending).map(l=>l.owner)));
+    const near=new Set();
+    if (c.shared && anchors.size && position(c)) {
+      const {block,number}=position(c);
+      for (const [id,places] of anchors) for (const other of places) {
+        const at=position(other);
+        // Both clients and the server can verify neighboring numbers in one block.
+        if (at.block===block && Math.abs(number-at.number)<=2) {
+          near.add(id); break;
+        }
+      }
+    }
+    const entryWeight={must:20,want:8,optional:2,hold:0}[c.priority];
+    const cost=m=>counts[m.id]*4+hallDistance(m.starts[day],c.hall)/4+ticketRank(m.tickets[day])*entryWeight;
+    for (const p of c.products) {
+      const task=p.task;
+      if (c.shared && !fixed && !p.explicit && needed(p)) {
+        const wants=new Set(p.lines.filter(pending).map(l=>l.owner));
+        let candidates=pool.filter(m=>wants.has(m.id));
+        if (!candidates.length) candidates=pool.filter(m=>owners.has(m.id));
+        if (candidates.length && !candidates.some(m=>near.has(m.id))) {
+          const earliest=Math.min(...candidates.map(m=>ticketRank(m.tickets[day])));
+          candidates.push(...pool.filter(m=>near.has(m.id) && ticketRank(m.tickets[day])<earliest));
+        } else if (!candidates.length) {
+          candidates=pool.filter(m=>near.has(m.id));
+          if (!candidates.length) candidates=[...pool];
+        }
+        candidates.sort((a,b)=>cost(a)-cost(b) || Number(wants.has(b.id))-Number(wants.has(a.id)) || a.id.localeCompare(b.id));
+        p.buyer=candidates[0]?.id || '';
+      }
+      const report=p.shortfall;
+      if (report && p.stock!=='sold' && report.taskRevision===(task?.revision || 0) && p.buyer===report.author) {
+        p.buyer=''; p.explicit=false;
+        if (task) p.task={...task,buyer:'',requester:'',target:''};
+      }
+      if (needed(p)) c.buyer ||= p.buyer;
       p.suggested=!p.explicit && c.shared && priorityRank(c.priority)<2?p.buyer:'';
       for (const l of p.lines) {
         l.buyer=p.buyer;
-        if (c.shared && p.buyer) assignedBuyers.add(p.buyer);
+        if (c.shared && p.buyer && p.stock!=='sold' && pending(l)) assignedBuyers.add(p.buyer);
       }
     }
     for (const buyer of assignedBuyers) counts[buyer]++;

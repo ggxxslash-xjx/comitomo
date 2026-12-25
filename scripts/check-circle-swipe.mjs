@@ -74,7 +74,7 @@ for (const engine of [webkit,chromium]) {
       await begin();await mouse.move(a-120,b,{steps:10});await mouse.up();
     }
     await dialog.locator('.batch-results p').first().waitFor();
-    assert.deepEqual(queries,[{event:'C109',account:'mock_swipe',cover:true,menu:true,refreshCircle:true,profile:true,refresh:true,incremental:true,manual:true}]);
+    assert.deepEqual(queries,[{event:'C109',account:'mock_swipe',cover:true,menu:true,recentCover:true,refreshCircle:true,profile:true,refresh:true,incremental:true,manual:true}]);
     const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('comike-together-v1')).local.circles);
     const [c,other]=await saved();
     assert.deepEqual([c.name,c.artist,c.hall,c.booth,c.memo],['架空文庫','青いペン','东1','ア-01a','local only']);

@@ -172,14 +172,96 @@ function restrictSharedActivity(doc,scope,stamp=now(),memberId=doc.id) {
   doc.completed=(doc.completed || []).filter(entry=>entry.shared===true && scope.stops.has(entry.circleId) && entry.at>stamp-3600000);
   doc.shortfalls=(doc.shortfalls || []).filter(report=>scope.lineDays.get(report.lineId)===report.day);
 }
+// Preview IDs are server-issued. A read must still match a current member's
+// shared document, even if someone retained an older ID.
+function previewSlots(doc) {
+  const slots=new Map();
+  for (const c of doc.circles) if (c.shared===true) {
+    slots.set('circle:'+c.id,c);
+    for (const p of c.products) if (p.shared!==false && !p.privateHistory) slots.set('product:'+p.id,p);
+  }
+  return slots;
+}
+const previewKey=tag=>'team-previews/'+tag;
+async function discardPreviews(bucket,tags) {
+  if (!bucket) return;
+  const keys=tags.filter(uuid).map(previewKey);
+  for (let i=0;i<keys.length;i+=500) await bucket.delete(keys.slice(i,i+500)).catch(()=>{});
+}
+async function teamPreviews(db,bucket,member,input) {
+  if (!bucket) throw bad('Image storage unavailable.',503);
+  if (input?.read) {
+    if (!Array.isArray(input.read) || input.read.length>6 || !input.read.every(uuid)) throw bad('Invalid image request.');
+    const {results}=await db.prepare('SELECT doc FROM members WHERE team_id=?').bind(member.team_id).all();
+    const allowed=new Set(results.flatMap(row=>[...previewSlots(JSON.parse(row.doc)).values()].map(item=>item.preview)));
+    if (input.read.some(tag=>!allowed.has(tag))) throw bad('Image unavailable.',404);
+    const images={};
+    for (const tag of new Set(input.read)) {
+      const file=await bucket.get(previewKey(tag));
+      if (file) images[tag]=await file.text();
+    }
+    return {images};
+  }
+  const rows=input?.write;
+  if (!Array.isArray(rows) || !rows.length || rows.length>6) throw bad('Invalid image request.');
+  if (input.revision!==member.revision) throw bad('Refresh the group.',409);
+  const doc=JSON.parse(member.doc), slots=previewSlots(doc), changes=[];
+  for (const row of rows) {
+    const target=slots.get(row?.slot);
+    if (!target || changes.some(change=>change.slot===row.slot)) throw bad('Unknown shared item.',403);
+    if ((target.preview || '')!==row.previous) throw bad('Refresh the group.',409);
+    const data=row.data;
+    if (data!==null) {
+      if (typeof data!=='string' || data.length>96000 || !/^\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(data) || data.length%4 ||
+          !atob(data).endsWith('\xff\xd9')) throw bad('Invalid preview.');
+      target.preview=uid();
+    } else delete target.preview;
+    changes.push({slot:row.slot,old:row.previous,tag:target.preview || '',data});
+  }
+  try {
+    for (const {tag,data} of changes) if (tag) await bucket.put(previewKey(tag),data);
+    // Image-only updates do not conflict with a quantity change on another device.
+    const result=await db.prepare('UPDATE members SET doc=? WHERE id=? AND revision=? AND doc=?')
+      .bind(JSON.stringify(doc),member.id,member.revision,member.doc).run();
+    if (!result.meta.changes) throw bad('Refresh the group.',409);
+  } catch(error) {
+    await discardPreviews(bucket,changes.map(c=>c.tag));
+    throw error;
+  }
+  await discardPreviews(bucket,changes.map(c=>c.old));
+  return {tags:Object.fromEntries(changes.map(c=>[c.slot,c.tag]))};
+}
+async function saveSharedDoc(db,bucket,member,revision,doc) {
+  let prior=member.doc;
+  const next=previewSlots(doc),stamp=now();
+  for (let attempt=0;attempt<2;attempt++) {
+    const previous=previewSlots(JSON.parse(prior));
+    for (const [key,item] of next) {
+      const old=previous.get(key);
+      item.sharedAt=old?old.sharedAt || 1:stamp;
+      if (old?.preview) item.preview=old.preview;
+      else delete item.preview;
+    }
+    const out=await db.prepare('UPDATE members SET doc=?,revision=revision+1 WHERE id=? AND revision=? AND doc=?')
+      .bind(JSON.stringify(doc),member.id,revision,prior).run();
+    if (out.meta.changes) {
+      await discardPreviews(bucket,[...previous].filter(([key])=>!next.has(key)).map(([,item])=>item.preview));
+      return out;
+    }
+    const latest=await db.prepare('SELECT doc FROM members WHERE id=? AND revision=?').bind(member.id,revision).first();
+    if (!latest || attempt) return out;
+    prior=latest.doc;
+  }
+}
+
 async function snapshot(db, member) {
   const team = await db.prepare('SELECT id,name,event FROM teams WHERE id = ?').bind(member.team_id).first();
-  const {results:members} = await db.prepare('SELECT id,role,doc,revision FROM members WHERE team_id = ? ORDER BY id').bind(team.id).all();
+  const {results:members} = await db.prepare('SELECT id,role,doc,revision,row_number() OVER (ORDER BY rowid) AS joined FROM members WHERE team_id = ? ORDER BY id').bind(team.id).all();
   let writeId = '';
   const docs = members.map(item => {
     const {_writeId,...doc}=JSON.parse(item.doc);
     if (item.id===member.id) writeId=_writeId || '';
-    return {...doc,tickets:activeEntryTickets(doc.tickets),id:item.id,role:item.role,rev:item.revision};
+    return {...doc,joined:item.joined,tickets:activeEntryTickets(doc.tickets),id:item.id,role:item.role,rev:item.revision};
   });
   const scope=sharedActivityScope(docs);
   const stamp = now();
@@ -640,7 +722,7 @@ async function xResource(env,path,params) {
   return data;
 }
 async function remotePosts(env,path,params) {
-  const data=await xResource(env,path,{...params,'tweet.fields':'author_id,created_at,note_tweet,entities,attachments','expansions':'attachments.media_keys,author_id','media.fields':'media_key,type,url,width,height,alt_text','user.fields':'username,name'});
+  const data=await xResource(env,path,{...params,'tweet.fields':'author_id,created_at,note_tweet,entities,attachments,referenced_tweets,possibly_sensitive','expansions':'attachments.media_keys,author_id','media.fields':'media_key,type,url,width,height,alt_text','user.fields':'username,name,protected'});
   return normalizePosts(data);
 }
 function normalizePosts(data) {
@@ -655,6 +737,10 @@ function normalizePosts(data) {
       if (url && !images.some(m=>m.url===url)) images.push({url});
     }
     return {
+      // A temporary cover must be a directly attached, original public photo.
+      ...(post.referenced_tweets?.length || post.possibly_sensitive || author?.protected ? {excludeRecent:true}:{}),
+      ...(images.length && data.includes?.media?.some(m=>keys.has(m.media_key) && m.type==='photo' && xPhotoUrl(m.url)===images[0].url &&
+        !menuLike(m.alt_text || ''))?{directPhoto:true}:{}),
       id:post.id,at:post.created_at || '',text:post.note_tweet?.text || post.text || '',
       author:username(author?.username),authorName:str(author?.name),
       comitiaMedia:links.some(mentionsComitia) || data.includes?.media?.some(m=>keys.has(m.media_key) && mentionsComitia(m.alt_text)) || false,
@@ -1096,6 +1182,11 @@ function artworkEdition(post,event) {
   if (!placement.booth || !placement.day) return false;
   return placementWords.test(text) || ((menuWords.test(text) || cutWords.test(text)) && /\d{1,2}[月/]\d{1,2}/.test(text));
 }
+function menuLike(value) {
+  const text=value.normalize('NFKC');
+  return menuWords.test(text) || exhibitorMenu(text) ||
+    /しながき|品書|頒布|配布物|販売|ラインナップ|グッズ一覧|物販|通販|会場価格|セット内容|[¥￥]\s*\d|\d\s*円|price[ -]?list|menu|catalog/i.test(text);
+}
 function artworkMenu(post) {
   const text=post.text.normalize('NFKC');
   if (/通販限定|通販のみ|事後通販|通販専用/.test(text) && !/会場(?:販売|物販|限定|頒布)/.test(text)) return false;
@@ -1151,20 +1242,21 @@ export async function editionArtwork(db,env,input) {
   const after=incremental && Number.isSafeInteger(input.after) && input.after>window.start && input.after<=through
     ?input.after:0;
   const checkDay=after && input.profile===true && input.checkDay===true && !refreshCircle;
-  const search=async query=>{
+  const recentStart=Math.max(window.start,Math.min(now(),window.end)-30*86400000);
+  const search=async (query,recent=false)=>{
     const {start,end}=window;
     if (after && after===end) return [];
     const timestamp=ms=>new Date(ms).toISOString().replace('.000Z','Z');
     if (!unlimitedXLookups(env)) await quota(db,scope,'artwork-search',1000,86400000,'The site has reached its daily artwork search allowance.');
-    const params={query:query+' -is:retweet',max_results:'20',start_time:timestamp(after || start),
+    const params={query:query+' -is:retweet',max_results:recent?'10':'20',start_time:timestamp(recent?recentStart:after || start),
       ...(end<now()-60000?{end_time:timestamp(end)}:{})};
-    if (!incremental) return remotePosts(env,'tweets/search/all',params);
+    if (!incremental && !recent) return remotePosts(env,'tweets/search/all',params);
     const page=await xResource(env,'tweets/search/all',{...params,sort_order:'recency',
-      'tweet.fields':'author_id,created_at,note_tweet,entities,attachments',expansions:'author_id','user.fields':'username,name'});
+      'tweet.fields':'author_id,created_at,note_tweet,entities,attachments,referenced_tweets,possibly_sensitive',expansions:'author_id','user.fields':'username,name,protected'});
     if (page.errors?.length || !Array.isArray(page.data) && page.meta?.result_count!==0) {
       throw bad('X returned an unreadable response. Try again later.',503);
     }
-    if (!page.meta?.next_token && through>start) result.through=through;
+    if (!recent && !page.meta?.next_token && through>start) result.through=through;
     return normalizePosts(page);
   };
   let identityPosts=[],matchedCircleNames;
@@ -1269,7 +1361,7 @@ export async function editionArtwork(db,env,input) {
       liveDisplay ||= fetched.find(p=>p.author===account)?.authorName;
       posts=[...fetched.filter(eligible),...prior];
       if (after && !posts.length && !result.cover) {
-        if (!checkDay) return {...result,noUpdates:true};
+        if (!checkDay && !(needCover && input.recentCover)) return {...result,noUpdates:true};
         result.noUpdates=true;
       }
     } catch (error) {
@@ -1283,7 +1375,7 @@ export async function editionArtwork(db,env,input) {
   // A pinned menu can predate the search window's most recent page. Only fetch
   // its media after checking ownership, event, date, type and attachment metadata.
   const shownDay=xDisplayName(liveDisplay,event).placement?.day;
-  const needPin=refreshCircle && (!hasMenu(posts) || !posts.some(p=>dayOf(p)) && !xDisplayName(liveDisplay,event).placement?.booth ||
+  const needPin=(refreshCircle || input.recentCover && wantMenu && !after) && (!hasMenu(posts) || !posts.some(p=>dayOf(p)) && !xDisplayName(liveDisplay,event).placement?.booth ||
     shownDay && !posts.some(p=>dayOf(p)===shownDay && artworkMenu(p)));
   if ((!after || checkDay) && !exact && input.profile && (!liveDisplay || needPin) && (!result.searchError || profileAfterSearchError)) {
     try {
@@ -1363,13 +1455,46 @@ export async function editionArtwork(db,env,input) {
     return datedBooths(event+' '+p.text,event).some(e=>e.place.day===day);
   });
   if (needCover) {
-    const post=posts.find(p=>p.images?.length && isCut(p)) || posts.find(isPlacement) || posts.find(isBookCover);
+    const post=posts.find(p=>p.images?.length && isCut(p)) || posts.find(isPlacement) ||
+      (!input.recentCover && posts.find(isBookCover));
     if (post) {
       Object.assign(result,coverPhotos(post));
       result.coverSource=sourceKey(post.id);
       result.placementImage=isPlacement(post) && !isCut(post);
       if (result.placementImage) result.coverPlacement=allocation(post);
       if (isBookCover(post)) result.bookCover=true;
+    }
+  }
+  if (needCover && input.recentCover===true && !result.cover && !result.placementConflict &&
+      !cancelled && !result.searchError) {
+    // Never use a fallback to infer a placement or a menu. Prefer the photos
+    // already found, then inspect at most one short page and expand one post.
+    const usable=p=>{
+      const at=Date.parse(p.at), text=p.text.normalize('NFKC');
+      return p.author===account && /^\d{5,24}$/.test(p.id) && p.attachmentCount && !p.excludeRecent &&
+        at>=recentStart && at<window.end && at<=now() && !conflictsWithComitia(p,event) &&
+        !menuEditions(text).some(id=>id!==event) && !menuLike(text) && !p.menuLinks?.length &&
+        !placementWords.test(text) && !cutWords.test(text) && !withdrawn.test(text) && !otherParticipation.test(text) &&
+        !/再掲|昨年|去年|過去絵|お手伝い|ゲスト|委託|オンリーイベント/.test(text) &&
+        !text.includes(editions[event].season==='冬コミ'?'夏コミ':'冬コミ');
+    };
+    const latest=list=>list.filter(usable).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))[0];
+    try {
+      const candidate=latest(posts) || latest(await search('from:'+account+' has:images -is:reply -is:quote',true));
+      if (candidate) {
+        const photo=candidate.images.length?candidate:(await remotePosts(env,'tweets/'+candidate.id,{}))[0];
+        if (photo && photo.id===candidate.id && photo.text===candidate.text && usable(photo) && photo.directPhoto &&
+            !sheets.some(s=>s.images.some(m=>m.url===photo.images[0].url))) {
+          result.cover=photoArt(photo.images[0]);
+          result.coverSource=sourceKey(photo.id);
+          result.recentCover=true;
+          delete result.noUpdates;
+        }
+      }
+    } catch (error) {
+      result.searchError=error.message;
+      result.providerIssue=error.providerIssue;
+      result.retryAt=error.retryAt;
     }
   }
   result.catalogLink=posts.find(p=>p.catalogLink)?.catalogLink;
@@ -1627,6 +1752,9 @@ async function handleApi(request, env, pathname, context) {
       return json({token,myId:memberId},201);
     }
     const member = await auth(request,db,viewer);
+    if (pathname==='/api/team/previews' && request.method==='POST') {
+      return json(await teamPreviews(db,env.BUCKET,member,await body(request)));
+    }
     if (pathname==='/api/team/placement' && request.method==='POST') {
       if (request.headers.has('Origin') || request.headers.has('Sec-Fetch-Site')) return json({error:'Reload the page.'},410);
       const {circleId}=await body(request);
@@ -1698,6 +1826,7 @@ async function handleApi(request, env, pathname, context) {
         ? await db.prepare("SELECT id FROM cash_requests WHERE team_id=? AND status IN ('accepted','handed') LIMIT 1").bind(member.team_id).first()
         : await db.prepare("SELECT id FROM cash_requests WHERE team_id=? AND (requester=? OR supporter=?) AND status IN ('accepted','handed') LIMIT 1").bind(member.team_id,member.id,member.id).first();
       if (outstanding) throw bad('Complete any active cash handoffs or withdraw any that have not been handed over.',409);
+      const departing=member.role==='owner'?(await db.prepare('SELECT doc FROM members WHERE team_id=?').bind(member.team_id).all()).results:[member];
       if (member.role === 'owner') {
         await db.batch([
           db.prepare('DELETE FROM invites WHERE team_id=?').bind(member.team_id),
@@ -1716,6 +1845,7 @@ async function handleApi(request, env, pathname, context) {
           .bind(member.id,member.id,member.id,member.id,member.id,member.team_id,member.id,member.id,member.id),
         db.prepare('DELETE FROM members WHERE id=?').bind(member.id)
       ]);
+      await discardPreviews(env.BUCKET,departing.flatMap(row=>[...previewSlots(JSON.parse(row.doc)).values()].map(item=>item.preview)));
       return json({ok:true});
     }
     if (pathname === '/api/member' && request.method === 'PUT') {
@@ -1727,8 +1857,7 @@ async function handleApi(request, env, pathname, context) {
       const priorReports=new Map((JSON.parse(member.doc).shortfalls || []).map(report=>[report.id,report.publishedAt || report.at]));
       for (const report of doc.shortfalls) report.publishedAt=priorReports.get(report.id) || now();
       if (uuid(input.writeId)) doc._writeId=input.writeId;
-      const out = await db.prepare('UPDATE members SET doc=?,revision=revision+1 WHERE id=? AND revision=?')
-        .bind(JSON.stringify(doc),member.id,int(input.revision,Number.MAX_SAFE_INTEGER) ?? -1).run();
+      const out=await saveSharedDoc(db,env.BUCKET,member,int(input.revision,Number.MAX_SAFE_INTEGER) ?? -1,doc);
       if (!out.meta.changes) {
         const current=await snapshot(db,member);
         if (uuid(input.writeId) && current.writeId===input.writeId) return json(current);

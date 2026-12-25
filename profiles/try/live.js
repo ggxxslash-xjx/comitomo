@@ -45,7 +45,7 @@ function trackTrialQuota(data){
  if(data.error==='full'||data.error==='limit'||Number.isInteger(data.remaining)){
    trialQuota={day:japanDay(),left:data.error?0:data.remaining,full:data.error==='full'}
    const status=root.querySelector('[data-artwork-progress]')
-   if(status&&!artworkBatch)status.textContent=liveStatus()
+   if(status&&!artworkBatch)status.textContent=mediaStatus()
  }
 }
 function liveStatus(){
@@ -95,6 +95,7 @@ async function liveRequest(path,data){
 async function livePreview(account,source,context){
  const result=await liveRequest('import',{account,...(source?{source}:{})})
  if(!dialog.open||currentModal!==context)return
+ if(source)result.postOnly=true
  const note=result.searchError||trialConflict(result.circle)||(result.placementConflict?tr('X has conflicting booth announcements. Check the posts.'):tr('Live review'))
  discoveryPreview(account,result,null,note)
 }

@@ -27,6 +27,7 @@ for (const engine of [webkit,chromium]) {
       const query=r.request().postDataJSON();
       queries.push(query);
       if (query.account==='qa_garden') {
+        if (!query.refreshCircle && !query.retryMenu) return r.fulfill({json:{account:query.account,matchStatus:'noPost'}});
         const last=!!query.retryMenu;
         const {placement,source}=placements[last?1:0];
         return r.fulfill({json:{account:query.account,artist:'空色',placement,placementSource:source,source,menuDay:placement.day,
@@ -56,7 +57,11 @@ for (const engine of [webkit,chromium]) {
       await page.locator('#dialog').waitFor({state:'hidden'});
       assert.deepEqual((await saved()).map(c=>[c.day,c.hall,c.booth]),[[2,'东7','A-31ab'],[3,'东7','W-46ab']]);
     }
-    await page.evaluate(key=>localStorage.removeItem(key),key);
+    await page.addInitScript(key=>{
+      if (sessionStorage.getItem('resetOnce')) return;
+      sessionStorage.setItem('resetOnce','yes');
+      localStorage.removeItem(key);
+    },key);
     await go();
     for(let i=0;i<2;i++){
       await page.locator('.edition-circle-tools [data-action=x-discover]').click();

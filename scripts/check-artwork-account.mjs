@@ -55,7 +55,7 @@ for (const engine of [webkit,chromium]) {
     await bulk.click();
     await page.waitForFunction(key=>{
       const circles=JSON.parse(localStorage.getItem(key)).local.circles;
-      return ['edit','old'].every(id=>circles.find(c=>c.id===id).artworkMatch==='noPost');
+      return circles.find(c=>c.id==='unknown').artworkCheckedAt>100 && circles.find(c=>c.id==='unknown').artworkMatch==='unresolved' && ['edit','old'].every(id=>circles.find(c=>c.id===id).artworkMatch==='noPost');
     },key);
     assert.deepEqual([...new Set(calls.map(q=>q.account || q.circleName))].sort(),['Fixture Edit','Fixture Unknown','qa_edited','qa_saved']);
     await page.reload();

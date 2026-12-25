@@ -263,6 +263,7 @@ function productArtwork(p,localId='',allowRemote=false,linked=true,large=false) 
   const art=allowRemote?p.art:null;
   const remote = typeof art?.url==='string' && /^https:\/\/pbs\.twimg\.com\/media\/[\w-]+(?:\.(?:jpg|jpeg|png|webp))?$/.test(art.url);
   const cls='artwork-frame'+(large?' large':'');
+  if (p.preview && allowRemote && !localSrc) return '<span class="'+cls+'">'+previewImage(p.preview,p.name)+'</span>';
   if (localSrc) return '<span class="'+cls+'">'+localImage(localSrc,p.name)+'</span>';
   const demo=localDemo && demoArtwork(p.id);
   if (!remote && demo) {
@@ -291,7 +292,7 @@ function cover(circle,large=false,useLocal=true) {
   const src=useLocal && !circle.bookCover && localArtwork('circle',circle.id);
   const title=circle.name+' · '+tr('Circle cover');
   const art=src?localImage(src,title):
-    productArtwork({id:circle.id,name:title,art:circle.cover},'',circle.shared===true,false);
+    productArtwork({id:circle.id,name:title,preview:circle.preview,art:circle.cover},'',circle.shared===true,false);
   if (!art && large) return coverPlaceholder(circle.name);
   return zoomButton(art,title,large?'detail-cover':'tile cover-tile');
 }
@@ -420,6 +421,131 @@ function stopSharingCircles(planner=local) {
   for (const circle of shared) stopSharingCircle(circle,planner);
   return shared.length>0;
 }
+// Use the signed-in member endpoint for small, re-encoded previews. Never put
+// group bytes, credentials or signed URLs in the shared document or app cache.
+const previewUrls=new Map(),previewReads=new Set();
+let previewTeam='',previewTimer,previewBusy=false,previewQueued=false,previewReader=false;
+function resetPreviews() {
+  const team=token && snapshot?.team?.id || '';
+  if (team!==previewTeam) { previewTeam=team; previewReads.clear(); }
+  const allowed=new Set();
+  if (team) for (const member of snapshot.members) for (const c of member.circles) {
+    if (c.preview) allowed.add(c.preview);
+    for (const p of c.products) if (p.preview) allowed.add(p.preview);
+  }
+  for (const [tag,url] of previewUrls) if (!allowed.has(tag)) {
+    URL.revokeObjectURL(url); previewUrls.delete(tag);
+  }
+  for (const tag of previewReads) if (!allowed.has(tag)) previewReads.delete(tag);
+}
+function previewUrl(tag) {
+  if (!tag || !token || localDemo || liveEdition()) return '';
+  if (previewUrls.has(tag)) return previewUrls.get(tag);
+  if (navigator.onLine && !previewReads.has(tag)) {
+    previewReads.add(tag);
+    if (!previewReader) queueMicrotask(readTeamImages);
+  }
+  return '';
+}
+async function readTeamImages() {
+  if (previewReader || !previewReads.size) return;
+  previewReader=true;
+  const active=token;
+  try {
+    while (active && active===token && previewReads.size) {
+      const read=[...previewReads].slice(0,6);
+      const {images}=await request('team/previews',{read},{using:active});
+      if (active!==token) return;
+      for (const tag of read) {
+        if (!previewReads.delete(tag) || !images[tag]) continue;
+        const bytes=Uint8Array.from(atob(images[tag]),ch=>ch.charCodeAt(0));
+        const url=URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'}));
+        previewUrls.set(tag,url);
+        for (const img of document.querySelectorAll('[data-team-image]')) if (img.dataset.teamImage===tag) img.src=url;
+      }
+    }
+  } catch { previewReads.clear(); }
+  finally { previewReader=false; }
+}
+function previewImage(tag,name) {
+  const src=previewUrl(tag);
+  return '<img data-team-image="'+esc(tag)+'"'+(src?' src="'+esc(src)+'"':'')+' alt="'+esc(name)+'" decoding="async">';
+}
+function queueTeamImages() {
+  if (!token || localDemo || liveEdition() || !navigator.onLine) return;
+  clearTimeout(previewTimer);
+  previewTimer=setTimeout(()=>{
+    if (previewBusy) { previewQueued=true; return; }
+    previewBusy=true;
+    uploadTeamImages().catch(()=>{ status=tr('Waiting to sync'); }).finally(()=>{
+      previewBusy=false;
+      if (previewQueued) { previewQueued=false; queueTeamImages(); }
+    });
+  },120);
+}
+async function encodePreview(blob) {
+  const image=await openArtwork(blob);
+  try {
+    for (const size of [480,320,192]) {
+      const small=await image.crop(null,size,0.82);
+      if (small.size<=72000) {
+        const bytes=new Uint8Array(await small.arrayBuffer());
+        let data='';
+        for (let i=0;i<bytes.length;i+=4096) data+=String.fromCharCode(...bytes.subarray(i,i+4096));
+        return btoa(data);
+      }
+    }
+    throw Error('Preview too large');
+  } finally { image.close(); }
+}
+async function uploadTeamImages() {
+  const state=snapshot,active=token,scope=local,profile=viewer?.id;
+  const mine=state?.members.find(m=>m.id===state.myId);
+  const current=()=>scope===local && state===snapshot && active===token && profile===viewer?.id &&
+    !needsSync() && !conflict && !backupRestoring && navigator.onLine;
+  if (!active || !mine || !current() || !artworkReady) return;
+  await artworkReady;
+  if (!current()) return;
+  const jobs=[];
+  function offer(type,item,remote) {
+    const blob=localArtworkBlob(type,item.id);
+    const change=item.previewChange;
+    if (!remote || (!blob && change!=='remove') || (remote.preview && !change)) return;
+    if (change==='remove' && !remote.preview) { delete item.previewChange; return; }
+    jobs.push({type,item,remote,blob,change});
+  }
+  // Backfill only the intersection of the server's shared slots and the
+  // currently shared local records, including on upgrades and reconnects.
+  for (const c of scope.circles) {
+    if (!c.shared || placementPending(c) || isDemoCircle(c)) continue;
+    const remote=mine.circles.find(row=>row.id===c.id && row.day===c.day && row.shared);
+    if (!remote) continue;
+    if (!c.bookCover) offer('circle',c,remote);
+    for (const p of c.products) if (sharedProduct(c,p) && !p.keepPrivate) {
+      offer('product',p,remote.products.find(item=>item.id===p.id && productKey(item)===productKey(p)));
+    }
+  }
+  for (let i=0;i<jobs.length;i+=6) {
+    const batch=jobs.slice(i,i+6), write=[];
+    for (const {type,item,remote,blob,change} of batch) {
+      if (!current()) return;
+      write.push({slot:type+':'+item.id,previous:remote.preview || '',data:change==='remove'?null:await encodePreview(blob)});
+    }
+    if (!current() || batch.some(j=>j.blob!==localArtworkBlob(j.type,j.item.id) || j.change!==j.item.previewChange)) return;
+    const {tags}=await request('team/previews',{revision:mine.rev,write},{using:active});
+    if (!current()) return;
+    for (const {type,item,remote,change} of batch) {
+      remote.preview=tags[type+':'+item.id];
+      if (item.previewChange===change) delete item.previewChange;
+    }
+    persist();
+  }
+  if (jobs.length && current()) {
+    resetPreviews();
+    if (!dialog.open && !typing() && ui.tab==='team') render();
+  }
+}
+
 function sanitizeForTeam() {
   const circles = local.circles.filter(c=>c.shared && eventDays.includes(c.day) && !placementPending(c)).map(c=>({
     id:c.id,shared:true,name:c.name,day:c.day,hall:c.hall,booth:c.booth,x:c.x,priority:circlePriority(c.priority),assignee:c.assignee || '',
@@ -478,6 +604,7 @@ function applySnapshot(next) {
   const priorTasks=new Map(teamTasks().map(task=>[task.day+':'+task.key,task.revision]));
   const previousReports=new Set((snapshot?.members || []).flatMap(member=>(member.shortfalls || []).map(report=>report.id)));
   snapshot = next;
+  resetPreviews(); queueTeamImages();
   networkDown=false;
   memberId=next.myId;
   const all = next.members.flatMap(m=>m.circles);
@@ -976,7 +1103,7 @@ function catalogPreview(parsed) {
   const skipped=parsed.skipped.length?'<details class="book-details"><summary>'+esc(tr('{count} unrecognized rows',{count:parsed.skipped.length}))+'</summary><p>'+esc(parsed.skipped.join('、'))+'</p></details>':'';
   const row=c=>'<div class="payment"><strong>'+esc(c.name)+'</strong><span>'+esc([dateLabel(c.day) || tr('Date unconfirmed'),c.hall?zoneLabel(c.hall):'',c.booth].filter(Boolean).join(' · '))+'</span></div>';
   const rest=parsed.circles.slice(12);
-  modal(tr('Confirm favorites import'),form('catalog-confirm','<p class="form-note">'+tr('Found')+' '+parsed.circles.length+' '+tr('Circle count suffix with period')+'</p><p class="form-note">'+tr(csvMediaNote)+'</p>'+cleanupPreview()+skipped+
+  modal(tr('Confirm favorites import'),form('catalog-confirm','<p class="form-note">'+tr('Found')+' '+parsed.circles.length+' '+tr('Circle count suffix with period')+'</p>'+(canCheckImports()?'<p class="form-note">'+esc(tr(csvMediaNote))+'</p>':'')+cleanupPreview()+skipped+
     (choose?'<fieldset class="catalog-colors"><legend>'+tr('Map favorite colors to priorities')+'</legend><p class="form-note">'+
       tr('Choose a priority for each favorite color.')+'</p>'+choose+
       check(tr('Override local priorities'),'overwrite-labels')+'<p class="form-note">'+tr('By default, priorities you set manually for this event are kept. Select this to update them using the colors you assigned above.')+'</p></fieldset>':'')+
@@ -1429,26 +1556,14 @@ function teamManagementView() {
     (token?button(tr('My attendance'),'profile')+button(own?.role==='owner'?tr('Disband group'):tr('Leave group'),'leave',{class:'danger'}):'')+
     '</div></div></section>';
 }
-function teamCover(group) {
+function teamCover(group,large=false) {
+  if (group.preview || group.cover) return cover(group,large,false);
   const own=group.variants.find(v=>v.owner===me());
-  if (own) {
-    const art=cover(local.circles.find(c=>c.id===own.circle.id));
-    if (art) return art;
-  }
-  for (const variant of group.variants) {
-    const art=cover(variant.circle,false,false);
-    if (art) return art;
-  }
-  return coverPlaceholder(group.name);
+  return (own && cover(local.circles.find(c=>c.id===own.circle.id),large)) || coverPlaceholder(group.name);
 }
 function teamProductThumb(group,product) {
-  let localId='';
-  for (const {circle,owner} of group.variants) {
-    for (const item of circle.products) {
-      if (productKey(item)!==product.key) continue;
-      if (owner===me() && localArtwork('product',item.id)) localId=item.id;
-    }
-  }
+  const mine=group.variants.find(v=>v.owner===me())?.circle.products.find(item=>productKey(item)===product.key);
+  const localId=(!product.artOwner || product.artOwner===me()) && !product.preview ? mine?.id : '';
   return zoomButton(productArtwork(product,localId,true,false),product.name,'team-product-thumb');
 }
 function sharedCircleRow(circle) {
@@ -1730,6 +1845,7 @@ function renderLocked() {
 // @endstandard
 let artworkRedrawPending=false;
 function render() {
+  if (!token || previewTeam!==snapshot?.team?.id) resetPreviews();
   artworkRedrawPending=false;
   if (!viewer || ui.tab!=='route') { mapReturn=null; guide.reset(); routeQuery=''; routeScope=''; }
   if (!viewer) { renderLocked(); return; }
@@ -2182,7 +2298,7 @@ function planChange(control,operation) {
   }
   if (circle && dialog.open && currentModal.cid===circle.id) refreshShareOptions(circle);
 }
-const batchTitle='Fill missing covers & menus';
+const batchTitle='Update covers & menus';
 const matchMessages={noPost:'No matching announcement for this event',noPhoto:'Announcement found without a retrievable picture',noMatch:'Images found, but none identified as a cover or menu',unresolvedArtist:'Neither the circle name nor the pen name confirmed an X account. Enter it in circle details.',unresolved:'Could not identify an X account from the circle name. Enter the account in the circle details.'};
 function lookupPenName(circle) {
   const name=norm(circleArtist(circle));
@@ -2259,7 +2375,26 @@ function clearArtworkConnectionPause() {
   delete local.mediaInterruptedLatest;
   persist();
 }
-const manualMediaNote='Use bulk lookup or swipe left to check X for new artwork. Images stay on this device.';
+const manualMediaNote='Check all circles occasionally with “Update covers & menus”, or swipe left on a circle to update just that one.';
+const canCheckImports=()=>!offlineOnly() && viewer?.paid!==false && providerAvailable('x');
+let pendingImport;
+function checkImported(ids) {
+  if (!canCheckImports() || backupRestoring) return;
+  if (!navigator.onLine) return flash(tr('Offline')+' · '+tr(manualMediaNote));
+  if (pendingImport?.scope!==local || pendingImport.profile!==viewer.id) {
+    pendingImport={scope:local,profile:viewer.id,ids:new Set()};
+  }
+  if (!ids) pendingImport.all=true;
+  else for (const id of ids) pendingImport.ids.add(id);
+  if (!artworkBatch) drainImports();
+}
+function drainImports() {
+  const job=pendingImport;
+  pendingImport=null;
+  if (job && job.scope===local && viewer?.id===job.profile && canCheckImports() && !backupRestoring) {
+    void manualArtwork(job).catch(()=>flash(tr(manualMediaNote)));
+  }
+}
 function needsCrops(circle) {
   const sheet=menuReference(circle) || localArtwork('menu',circle.id);
   return !!sheet && (circle.analysisPending || !circle.products.some(p=>!p.privateHistory && artworkCrop(p.art)));
@@ -2293,31 +2428,34 @@ function tidyCircleNames(circle) {
   }
   return changed;
 }
-async function manualArtwork() {
+async function manualArtwork(job) {
   if (offlineOnly()) return;
   const scope=local, profile=viewer?.id;
-  if (profile && !backupRestoring) {
+  const selected=c=>!isDemoCircle(c) && (!job || job.all || job.ids.has(c.id)) && (!liveEdition() || trialService.real(c));
+  if (!job && profile && !backupRestoring) {
     let changed=false,shared=false;
     for (const c of local.circles) {
-      if (tidyCircleNames(c)) { changed=true; shared ||= c.shared; }
+      if (selected(c) && tidyCircleNames(c)) { changed=true; shared ||= c.shared; }
     }
     if (changed) modify(shared);
   }
   if (!navigator.onLine) flash(tr('Offline'));
   if (!profile || !artworkReady || !navigator.onLine || backupRestoring || artworkBatch) return;
   await artworkReady;
-  if (viewer?.id!==profile || local!==scope || artworkBatch) return;
+  if (viewer?.id!==profile || local!==scope) return;
+  if (artworkBatch) { if (job) checkImported(job.all?undefined:job.ids); return; }
   const paused=local.mediaRetryAt>Date.now() && !hasCreditPause(local) && !artworkConnectionPause();
-  const resumeSince=artworkConnectionPause()?local.mediaInterruptedSince:0;
+  const resumeSince=!job && artworkConnectionPause()?local.mediaInterruptedSince:0;
   const candidates=local.circles.filter(c=>{
-    if (liveEdition() && !trialService.real(c)) return false;
+    if (!selected(c)) return false;
     const download=pendingPhoto(c) || pendingCrops(c);
     if (resumeSince && c.artworkCheckedAt>=resumeSince && !download && c.day && !c.reviewBooth) return false;
     return download || knownArtwork(c) || (!paused && viewer.paid!==false && providerAvailable('x'));
   });
   if (candidates.length) {
-    const run=()=>runArtworkBatch(candidates,{byName:true,background:true,checkLatest:true});
+    const run=()=>runArtworkBatch(candidates,{byName:true,background:true,checkLatest:true,fromImport:!!job});
     if (navigator.locks) await navigator.locks.request('comitomo-media:'+localKey,{ifAvailable:true},lock=>{
+      if (!lock && job && artworkBatch && viewer?.id===profile && local===scope) checkImported(job.all?undefined:job.ids);
       if (lock && viewer?.id===profile && local===scope && JSON.stringify(read(localKey)?.local || local)===JSON.stringify(local)) return run();
     });
     else await run();
@@ -2398,7 +2536,7 @@ function batchStatus(run) {
     status.nextElementSibling.append(row);
   }
 }
-async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnly=false,background=false,checkLatest=false,retryMenu=false,refreshCircle=false}) {
+async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnly=false,background=false,checkLatest=false,retryMenu=false,refreshCircle=false,fromImport=false}) {
   if (artworkBatch || background && !checkLatest) return;
   if (liveEdition() && !recoverOnly && candidates.some(c=>!trialService.real(c))) return flash(tr('Fictional only'));
   const run={retryMenu,startedAt:(artworkConnectionPause() && local.mediaInterruptedSince) || Date.now(),checkLatest,total:candidates.length,rows:[],current:'',stopped:false,cost:0};
@@ -2457,10 +2595,10 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
         const missing=missingArtwork(circle);
         let checkpoint;
         const updateMenu=refresh || !!(checkLatest && circle.menuSource && !knownArtwork(circle));
-        const need={cover:(!refresh || refreshCircle) && missing.cover && !circle.personalCover && !circle.cover,
+        const need={cover:(!refresh || refreshCircle) && !circle.cover && (circle.recentCover===true || (missing.cover && !circle.personalCover)),
           menu:!!circle.pendingArtworkPost || updateMenu || needsCrops(circle) || (missing.menu && !menuReference(circle))};
         const checkDay=checkLatest && !!handle(circle.x) && (!circle.day || !!circle.reviewBooth || !!circle.inheritedFrom && !circle.booth);
-        const profileNeeded=refreshCircle || checkDay || handle(circle.x) && (checkLatest || need.cover || need.menu) && !(circle.day && circle.hall?.length>1 && circle.booth);
+        const profileNeeded=refreshCircle || checkDay || (fromImport && !!handle(circle.x) && need.menu) || handle(circle.x) && (checkLatest || need.cover || need.menu) && !(circle.day && circle.hall?.length>1 && circle.booth);
         if (!recoverOnly && (need.cover || need.menu || profileNeeded)) {
           const sample=knownArtwork(circle);
           let result;
@@ -2473,7 +2611,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
             const identity=account?{account}:{circleName:circle.name};
             const pendingSource=retryMenu?postUrl(circle.menuSource):postUrl(circle.pendingArtworkPost || (needsCrops(circle) && !need.cover && !updateMenu?circle.menuSource:''));
             const query=retryMenu?{event:EVENT,account,menu:true,refresh:true,retryMenu:true,source:pendingSource}:
-              {event:EVENT,...identity,...need,...(refreshCircle?{refreshCircle:true}:{}),...(profileNeeded?{profile:true}:{}),...(pendingSource?{source:pendingSource}:{}),...(needsCrops(circle)?{retryCrops:true}:{}),...(updateMenu?{refresh:true}:{}),
+              {event:EVENT,...identity,...need,...(need.cover && !circle.recentCover?{recentCover:true}:{}),...(refreshCircle?{refreshCircle:true}:{}),...(profileNeeded?{profile:true}:{}),...(pendingSource?{source:pendingSource}:{}),...(needsCrops(circle)?{retryCrops:true}:{}),...(updateMenu?{refresh:true}:{}),
               ...(updateMenu && !needsCrops(circle) && postUrl(circle.menuAnalyzedPost)?{knownSource:postUrl(circle.menuAnalyzedPost)}:{})};
             // The checkpoint is device-only, scoped to this edition, account and search coverage.
             // A wider search or an explicit repair must be able to see older posts.
@@ -2485,6 +2623,9 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
                   (!need.menu || prior.menu) && (!profileNeeded || prior.profile) && (!refreshCircle || prior.swipe)) query.after=prior.through;
               // Only a deliberate swipe may reopen the older window for an unfilled v127 cover.
               if (refreshCircle && need.cover && !prior?.allocations) delete query.after;
+              // Older checkpoints still cover event posts. Only the recent-photo pass is new.
+              checkpoint.recentCover=!!query.recentCover;
+              if (query.after && prior.recentCover && !refreshCircle) delete query.recentCover;
               // A swipe can recover a previously missed sheet. Do not reset a whole batch's cursors.
               if (refreshCircle && need.menu && !circle.menuSource && !menuReference(circle) && !prior?.menuTitles) delete query.after;
               checkpoint.menuTitles=need.menu && (!query.after || !!prior?.menuTitles);
@@ -2534,8 +2675,18 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
             else {
               const conflict=differentPlacement(circle,result);
               const allowMenu=!conflict && need.menu && (!circle.day || !result.menuDay || result.menuDay===circle.day);
-              if (!conflict && need.cover && result.cover && !circle.personalCover && canUseCover(circle,result)) {
-                rememberCover(circle,result,result.cover);
+              if (!conflict && need.cover && result.cover && canUseCover(circle,result)) {
+                if (circle.recentCover && !result.recentCover) {
+                  try {
+                    const image=await prepareArtwork(await readPublicPhoto(result.cover.url),result.cover.box);
+                    if (image && await saveArtworkBatch(new Map([['circle:'+circle.id,image]]),()=>current() && circle.recentCover) && current() && circle.recentCover) {
+                      rememberCover(circle,result,result.cover);
+                    }
+                  } catch { downloadFailed=true; }
+                  if (!current()) break;
+                } else if (!circle.personalCover && !localArtwork('circle',circle.id) && !circle.cover) {
+                  rememberCover(circle,result,result.cover);
+                }
               }
               if (!conflict && result.linkedMenuPost) { circle.linkedMenuPost=postUrl(result.linkedMenuPost); note=tr('External menu linked in the original post'); }
               if (!conflict && result.catalogLink && !circle.catalog) circle.catalog=catalogPage(result.catalogLink);
@@ -2591,7 +2742,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
             circle.artworkCheckedAt=Date.now();
             artworkRedrawPending=true;
             if (!persist()) throw Error(tr('Could not save the image on this device.'));
-            downloadFailed=await cacheDiscoveryArtwork(circle,circle.products,true);
+            downloadFailed=await cacheDiscoveryArtwork(circle,circle.products,true) || downloadFailed;
             if (!current()) break;
             if (checkpoint && result.account===checkpoint.account && Number.isSafeInteger(result.through) &&
                 !downloadFailed && !result.searchError && !result.partial && !result.unresolved && !result.analysisPending &&
@@ -2641,7 +2792,10 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
       batchStatus(run);
     }
   } finally {
-    if (artworkBatch===run) artworkBatch=null;
+    if (artworkBatch===run) {
+      artworkBatch=null;
+      if (pendingImport) setTimeout(drainImports,0);
+    }
     if (currentModal.batch===run && dialog.open) {
       run.current=run.rows.length<run.total?tr('Stopped. Images already saved remain available.'):tr('Finished checking');
       batchStatus(run);
@@ -2665,6 +2819,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
         dialog.querySelector('.batch-results').insertAdjacentHTML('afterend',items+artworkInventory(candidates));
       } else dialog.querySelector('[data-batch-status]').insertAdjacentHTML('afterend',artworkInventory(candidates));
     }
+    queueTeamImages();
     if (viewer && !typing() && !dialog.open) render();
     if (background && dialog.open && currentModal.inventory && viewer?.id===profile && local===scope) {
       const inventory=dialog.querySelector('.inventory');
@@ -2679,7 +2834,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
   }
 }
 
-const csvMediaNote=manualMediaNote;
+const csvMediaNote='After import, X will be checked once for covers and menus for all circles in this edition. This uses your quota.';
 const mediaLabel='Cover & menu';
 const fullMenuLabel='Menu image for this event';
 function knownArtwork(circle) {
@@ -2778,6 +2933,8 @@ async function refreshSheet(circle,fields,context) {
     } finally { image.close(); }
   }
   if (!current() || !await saveArtworkBatch(files,current)) return;
+  for (const {p} of products) if (sharedProduct(circle,p)) p.previewChange='replace';
+  persist(); queueTeamImages();
   artworkRedrawPending=true;
   if (currentModal===context && dialog.open) { circleMediaForm(circle); flash(tr('Saved on this device.')); }
 }
@@ -2800,6 +2957,15 @@ function canUseCover(circle,result) {
 }
 function rememberCover(circle,result,cover) {
   if (!cover) return;
+  if (result.recentCover) {
+    const source=postUrl(result.coverSource);
+    const sameImage=page=>page.url && xPhotoSize(page.url)===xPhotoSize(cover.url);
+    if (!source || source===postUrl(circle.menuSource) || source===postUrl(result.source) ||
+        menuPages(circle).some(sameImage) || menuPages(result).some(sameImage)) return;
+  }
+  if (result.recentCover) circle.recentCover=true;
+  else delete circle.recentCover;
+  if (circle.shared && !result.recentCover && localArtwork('circle',circle.id)) circle.previewChange='replace';
   circle.personalCover=cover;
   circle.personalCoverSource=postUrl(result.coverSource || result.source);
   circle.placementImage=!!result.placementImage;
@@ -2841,7 +3007,7 @@ function circleMediaForm(circle,onlinePreview=false) {
     (circle.personalCoverChoices?.length>1 && postUrl(circle.personalCoverSource)?button(tr('Choose cover image'),'choose-cover',{id:circle.id}):'')+
     (pending?button(tr('Retry image downloads'),'media-retry',{id:circle.id}):'')+
     (pendingPhoto(circle) && !onlinePreview?button(tr('View identified images online'),'media-online',{id:circle.id}):'')+onlineImages+sources+
-    recropOptions(circle)+form('circle-media','<div class="artwork-editor">'+cover(circle,true)+'<div class="grow">'+imageFile(tr('Circle cover · On this device'),'cover')+officialCatalogLink(circle)+'</div></div>'+
+    recropOptions(circle)+form('circle-media','<div class="artwork-editor">'+cover(circle,true)+'<div class="grow">'+imageFile(tr(circle.shared?'Circle cover':'Circle cover · On this device'),'cover')+officialCatalogLink(circle)+'</div></div>'+
       preview+(postUrl(circle.latestMenuSource || circle.menuSource)?'<a class="artwork-source" href="'+esc(postUrl(circle.latestMenuSource || circle.menuSource))+'" target="_blank" rel="noopener noreferrer">'+tr('Original X post')+' ↗</a>':'')+imageFile(tr(fullMenuLabel),'menu'),tr('Save on this device')),{cid:circle.id,sheet:circle.menuArt?.url,onlinePreview});
 }
 const demoXHint='Paste an X handle, profile URL or post link to save the circle on this device. In the public demo, enter the day and booth yourself.';
@@ -2870,8 +3036,9 @@ function daySummary(entry,name) {
 function addExtraDay(planner,entry,first,account) {
   const p=entry.placement;
   const draft={day:p.day,hall:hallName(p.hall),booth:boothName(p.booth),name:cleanName(entry.circleName || first.name),x:account};
-  if (planner.circles.some(c=>c.day===p.day && sameCircleIdentity(c,draft))) return;
-  mergeDiscoveredCircle(planner,draft,{account,result:{circle:{...draft,artist:first.artist},items:[],placement:p,placementSource:entry.source}});
+  const existing=planner.circles.find(c=>c.day===p.day && sameCircleIdentity(c,draft));
+  if (existing) return {circle:existing};
+  return mergeDiscoveredCircle(planner,draft,{account,result:{circle:{...draft,artist:first.artist},items:[],placement:p,placementSource:entry.source}});
 }
 function discoveryPreview(account,result,circle,placementMessage='') {
   const profile=result.circle;
@@ -2879,7 +3046,7 @@ function discoveryPreview(account,result,circle,placementMessage='') {
   const needsLocation=!circle || placementPending(circle);
   const day=profile.day || circle?.day || 0;
   if (!day && !result.placementConflict && corporateHall(profile.booth,EVENT)) placementMessage=tr('Choose a visit day for this corporate booth.');
-  const note=offlineOnly()?'':result.items.length?tr('Check the items, event day, and booth. After saving, pick items and set quantities in prep mode.'):result.accountOnly?tr(manualMediaNote):tr('No items were found. Save the account to search again later or paste a link to the original post.');
+  const note=offlineOnly()?'':result.items.length?tr('Check the items, event day, and booth. After saving, pick items and set quantities in prep mode.'):result.accountOnly?tr(canCheckImports()?'After saving, X will be checked once for this circle’s cover and menu.':manualMediaNote):tr('No items were found. Save the account to search again later or paste a link to the original post.');
   modal(tr('Review X import'),form('x-discover-confirm',
     (placementMessage?'<p class="form-note placement-result" role="status">'+esc(placementMessage)+(result.placementSource?' · <a href="'+esc(result.placementSource)+'" target="_blank" rel="noopener noreferrer">'+tr(postUrl(result.placementSource)?'Original X post':'View X profile')+'</a>':'')+'</p>':'')+(note?'<p class="form-note">'+esc(note)+'</p>':'')+cleanupPreview()+
     (result.menuArt?'<div class="menu-pages">'+menuGallery({menuArt:result.menuArt,products:result.items},true)+'</div>':'')+
@@ -2926,7 +3093,7 @@ function mergeDiscoveredCircle(planner,draft,{cid,account,result}) {
   if (result.pendingSource) { circle.pendingArtworkPost=result.pendingSource; delete circle.mediaNextAt; }
   if (result.circle.artist && (!circle.artist || circle.artist==='@'+account)) circle.artist=xDisplayName(result.circle.artist,EVENT).artist;
   tidyCircleNames(circle);
-  if (result.circle.cover && !circle.personalCover && !localArtwork('circle',circle.id) && canUseCover(circle,result)) {
+  if (result.circle.cover && !circle.cover && !circle.personalCover && !localArtwork('circle',circle.id) && canUseCover(circle,result)) {
     rememberCover(circle,{...result,coverSource:result.circle.coverSource || result.coverSource},result.circle.cover);
   }
   if (!circle.shared && result.placementSource && circle.day===result.placement.day &&
@@ -3217,7 +3384,7 @@ function requestButton(circle) {
 function requestChoices(circle,choices=new Map(),only) {
   const products=pendingRequests(circle).filter(p=>!only || p.id===only);
   if (!products.length) return '';
-  return '<div class="request-choices"><p class="form-note">'+esc(tr('Only checked items and remaining quantities are shared. Notes and local images stay private.'))+'</p>'+
+  return '<div class="request-choices"><p class="form-note">'+esc(tr('Group members can see the shared circle cover and selected item images. Notes and full menus stay private.'))+'</p>'+
     products.map(p=>{
       const checked=choices.get(p.id) ?? !p.keepPrivate;
       return '<label class="check"><input type="checkbox" name="request-item" value="'+esc(p.id)+'"'+(checked?' checked':'')+'>'+
@@ -3296,7 +3463,7 @@ function circleForm(c) {
   const detailsActions=c?'<div class="actions">'+button(tr(mediaLabel),'circle-media',{id:c.id})+outings.circleButton(c.id,c.day)+
     (providerAvailable('x') && viewer.paid!==false && !c.shared && (!liveEdition() || trialService.real(c)) && needsPersonalPlacement(c)?button(tr('Look up this booth'),'personal-booth',{id:c.id,icon:'x'}):'')+'</div>'+boothLookupNote(c):'';
   modal(c?.name || tr('Add circle'),form('circle',
-    detailsActions+'<div class="artwork-editor">'+cover(c,true)+'<div class="grow">'+officialCatalogLink(c)+(c?.shared && token && viewer.paid!==false?button(tr('Import a public X cover'),'public-cover',{icon:'x'}):'')+(placementSource(c?.boothSource,c?.x)?'<a class="artwork-source" href="'+esc(placementSource(c.boothSource,c.x))+'" target="_blank" rel="noopener noreferrer">'+tr(postUrl(c.boothSource)?'View the X booth announcement':'View X profile')+' ↗</a>':'')+(c?.coverSource?'<a class="artwork-source" href="'+esc(c.coverSource)+'" target="_blank" rel="noopener noreferrer">'+tr('Original post ↗')+'</a>':'')+imageFile(tr('Circle cover · On this device'),'cover')+(localArtwork('circle',c?.id)?check(tr('Remove cover'),'remove-cover'):'')+'</div></div>'+
+    detailsActions+'<div class="artwork-editor">'+cover(c,true)+'<div class="grow">'+officialCatalogLink(c)+(c?.shared && token && viewer.paid!==false?button(tr('Import a public X cover'),'public-cover',{icon:'x'}):'')+(placementSource(c?.boothSource,c?.x)?'<a class="artwork-source" href="'+esc(placementSource(c.boothSource,c.x))+'" target="_blank" rel="noopener noreferrer">'+tr(postUrl(c.boothSource)?'View the X booth announcement':'View X profile')+' ↗</a>':'')+(c?.coverSource?'<a class="artwork-source" href="'+esc(c.coverSource)+'" target="_blank" rel="noopener noreferrer">'+tr('Original post ↗')+'</a>':'')+imageFile(tr(hasPlanningGroup()?'Circle cover':'Circle cover · On this device'),'cover')+(localArtwork('circle',c?.id)?check(tr('Remove cover'),'remove-cover'):'')+'</div></div>'+
     '<div class="fields circle-names">'+input(tr('Circle name'),'name',c?.name,'required maxlength="160"')+
     input(tr('Lead creator (pen name)'),'artist',c && circleArtist(c),'maxlength="160"')+'</div>'+
     (c?.reviewBooth?'<p class="form-note">'+esc(tr(priorBoothNote))+'</p>':'')+
@@ -3306,7 +3473,7 @@ function circleForm(c) {
     '<a hidden target="_blank" rel="noopener noreferrer">'+tr('Open X')+'</a></div>'+
     '<input id="circle-x" name="x" value="'+esc(c?.x?'@'+c.x:'')+'" placeholder="'+esc(tr('@handle or profile URL'))+'" autocapitalize="none" spellcheck="false" maxlength="110"></div>'+
     select(tr('Visit priority'),'priority',priorityOptions(circlePriority(c?.priority)))+'</div>'+
-    (hasPlanningGroup()?check(tr(c && !c.shared?'Share this circle and its requests with the group':'Share this circle’s details with the group'),'shared',c?.shared)+
+    (hasPlanningGroup()?'<small class="form-note">'+esc(tr('Shared covers and item previews are saved for the group.'))+'</small>'+check(tr(c && !c.shared?'Share this circle and its requests with the group':'Share this circle’s details with the group'),'shared',c?.shared)+
       (c && !c.shared?'<div data-share-options hidden></div>':''):'')+
     (board.people.length>1?select(tr('Buyer (when shared)'),'assignee',option('',tr('Assign automatically'),c?.assignee)+board.people.map(p=>option(p.id,p.name,c?.assignee)).join('')):'')+
     input(tr('Official catalog URL · On this device'),'catalog',catalogPage(c?.catalog),'type="url" placeholder="https://webcatalog.circle.ms/…" maxlength="250"')+
@@ -3325,24 +3492,24 @@ function circleForm(c) {
   updateProfile();
 }
 function peerCircle(group) {
-  modal(group.name,cover(group.variants[0].circle,true)+'<p class="panel-text">'+esc([DAYS[group.day-1],group.hall?zoneLabel(group.hall):'',group.booth].filter(Boolean).join(' · '))+' · '+pill(tr('Shared'),'blue')+'</p>'+
-    group.products.map(p=>'<div class="payment">'+productArtwork(p,'',true)+'<div class="grow"><strong>'+esc(p.name)+'</strong><p>'+[p.kind==='set'?tr('Set'):tr('Single'),p.price==null?tr('Unconfirmed price'):yen(p.price)].join(' · ')+'</p></div>'+stockBadge(p,true)+'</div>').join('')+
+  modal(group.name,teamCover(group,true)+'<p class="panel-text">'+esc([DAYS[group.day-1],group.hall?zoneLabel(group.hall):'',group.booth].filter(Boolean).join(' · '))+' · '+pill(tr('Shared'),'blue')+'</p>'+
+    group.products.map(p=>'<div class="payment">'+teamProductThumb(group,p)+'<div class="grow"><strong>'+esc(p.name)+'</strong><p>'+[p.kind==='set'?tr('Set'):tr('Single'),p.price==null?tr('Unconfirmed price'):yen(p.price)].join(' · ')+'</p></div>'+stockBadge(p,true)+'</div>').join('')+
     '<div class="dialog-actions">'+outings.circleButton(group.variants[0].circle.id,group.day)+button(tr('Add to my shopping list'),'follow',{id:group.variants[0].circle.id,day:group.day,class:'primary'})+'</div>');
 }
 function productForm(c,p) {
-  modal(p?.name || tr('Add item'),form('product','<div class="artwork-editor">'+(p?productArtwork(p,p.id,sharedProduct(c,p),true,true):'')+'<div class="grow">'+imageFile(tr('Add or replace item image · On this device'),'product-art')+(localArtwork('product',p?.id)?check(tr('Remove local image'),'remove-product-art'):'')+'</div></div>'+input(tr('Item name'),'name',p?.name,'required maxlength="160"')+
+  modal(p?.name || tr('Add item'),form('product','<div class="artwork-editor">'+(p?productArtwork(p,p.id,sharedProduct(c,p),true,true):'')+'<div class="grow">'+imageFile(tr(hasPlanningGroup()?'Item image':'Add or replace item image · On this device'),'product-art')+(localArtwork('product',p?.id)?check(tr('Remove local image'),'remove-product-art'):'')+'</div></div>'+input(tr('Item name'),'name',p?.name,'required maxlength="160"')+
     '<div class="fields">'+input(tr('Budgeted unit price (JPY)'),'price',p?.price??'','type="number" min="0" max="9999999" inputmode="numeric"')+input(tr('Desired quantity'),'qty',p?.qty??1,'required type="number" min="0" max="99" inputmode="numeric"')+'</div>'+
     '<div class="fields">'+select(tr('Type'),'kind',option('single',tr('Single'),p?.kind)+option('set',tr('Set'),p?.kind))+select(tr('Stock status'),'stock',Object.entries(stockLabels).map(([key,value])=>option(key,value,p?.stock)).join(''))+'</div>'+
     input(tr('Limit per person (optional)'),'limit',p?.limit ?? '','type="number" min="1" max="99" inputmode="numeric"')+
     input(tr('X post URL'),'source',p?.source,('placeholder="'+tr('Optional field')+'" maxlength="200"'))+
     textArea(tr('Item note · This device only'),'memo',p?.memo,'maxlength="500"')+
     (p?.privateHistory?'':check(tr('Add this item to the group (shares circle details)'),'product-shared',p && sharedProduct(c,p)))+
-    '<p class="form-note">'+tr('Private purchase records and locations stay on this device.')+'</p>',p?tr('Save item'):tr('Add item'))+
+    '<p class="form-note">'+tr(hasPlanningGroup()?'Shared covers and item previews are saved for the group.':'Private purchase records and locations stay on this device.')+'</p>',p?tr('Save item'):tr('Add item'))+
     '<div class="dialog-actions">'+button(tr('Back to circle'),'circle-open',{id:c.id})+(p && !p.bought && !local.claims[me()+':'+p.id]?.qty?button(tr('Delete item'),'product-delete',{id:p.id,class:'danger'}):'')+'</div>',{cid:c.id,pid:p?.id});
 }
 function publicCoverForm(c) {
   modal(tr('Import a public X cover'),form('public-cover',
-    '<p class="form-note">'+tr('Paste a public image post by the creator. The group sees that public image. A cover uploaded from your device stays private.')+'</p>'+
+    '<p class="form-note">'+tr('Paste a public image post by the creator. The group sees that public image.')+'</p>'+
     input(tr('X post URL'),'source',c.coverSource,'maxlength="240" placeholder="'+tr('Leave blank to find a cached cover for this edition')+'"'),tr('Import a public X cover')),
     {cid:c.id});
 }
@@ -3376,6 +3543,7 @@ async function storeProduct(circle,draft,candidate={}) {
   const wasShared=!!previous && sharedProduct(circle,product);
   const key=me()+':'+product.id;
   await saveArtwork('product',product.id,image);
+  if (image!==undefined) product.previewChange=image?'replace':'remove';
   if (previous && wasShared && !values.shared) {
     const claim=local.claims[key];
     if (claim?.qty) {product.bought=claim.qty; product.paid=claim.paid;}
@@ -4058,6 +4226,7 @@ async function act(action,target,day=ui.day) {
       queuedRevision=memberRevision(current); conflict=false; applySnapshot(current);
     }
     if (needsSync()) await sync(); else await refresh();
+    queueTeamImages();
   } else if (action==='leave') {
     const owner=activeMembers().find(m=>m.id===me())?.role==='owner';
     if (!confirm(owner?tr('Disband this group? All members will lose access to shared data.'):tr('Leave this group?'))) return;
@@ -4491,7 +4660,8 @@ dialog.addEventListener('submit',async event=>{
       if (shared && (!day || c.inheritedFrom && !(hall && booth))) throw Error(tr('Confirm this edition’s date and booth before sharing the circle.'));
       const image=await prepareArtwork(fields.get('cover'));
       await saveArtwork('circle',c.id,image ?? (fields.has('remove-cover')?null:undefined));
-      if (image) { delete c.bookCover; delete c.placementImage; delete c.personalCoverChoices; delete c.personalCoverSource; }
+      if (image || fields.has('remove-cover')) c.previewChange=image?'replace':'remove';
+      if (image) { delete c.personalCover; delete c.recentCover; delete c.bookCover; delete c.placementImage; delete c.personalCoverChoices; delete c.personalCoverSource; }
       if (previous?.shared && (!shared || c.day!==day || c.hall!==hall || c.booth!==booth)) {
         for (const entry of local.completed || []) if (entry.circleId===c.id) delete entry.teamId;
       }
@@ -4594,7 +4764,8 @@ dialog.addEventListener('submit',async event=>{
       ui.tab='circles';
       const message=tr('Added {added}, updated {updated}, already registered {unchanged}.',changes);
       if (clearSamples) { dialog.close(); render(); flash(removed?message+' '+tr(importCleanupDone):message); }
-      else finish(message);
+      else { dialog.close(); if (!modify(false)) return; flash(message); }
+      checkImported();
     } else if (type==='personal-booth') {
       const circle=local.circles.find(c=>c.id===context.cid && !c.shared);
       if (!circle || !needsPersonalPlacement(circle)) return;
@@ -4621,7 +4792,8 @@ dialog.addEventListener('submit',async event=>{
         for (const type of savedMenuTypes(circle.id)) files.set(type+':'+circle.id,null);
       }
       await saveArtworkBatch(files);
-      if (coverFile) { delete circle.bookCover; delete circle.placementImage; delete circle.personalCoverChoices; delete circle.personalCoverSource; }
+      if (coverFile) { circle.previewChange='replace'; queueTeamImages(); }
+      if (coverFile) { delete circle.personalCover; delete circle.recentCover; delete circle.bookCover; delete circle.placementImage; delete circle.personalCoverChoices; delete circle.personalCoverSource; }
       if (menuFile) {
         delete circle.menuSource; delete circle.menuArt; delete circle.localMenuCount;
         delete circle.analysisPending; delete circle.analysisIssue; delete circle.analysisRetryAt;
@@ -4636,6 +4808,7 @@ dialog.addEventListener('submit',async event=>{
       await saveArtwork('circle',circle.id,blob);
       if (currentModal!==context) return;
       rememberCover(circle,context.result,selected);
+      circle.previewChange='replace';queueTeamImages();
       if (!circle.shared) circle.x ||= context.account;
       finish(tr('Saved on this device.'));
     } else if (type==='x-discover') {
@@ -4697,10 +4870,15 @@ dialog.addEventListener('submit',async event=>{
         throw Error(tr('Check the booth before updating the menu.'));
       }
       const clearSamples=localDemo || containsDemoData();
+      const importedIds=new Set();
       const save=planner=>{
         const first=mergeDiscoveredCircle(planner,draft,context);
+        importedIds.add(first.circle.id);
         for (const entry of extraDays(result,account,draft.day)) {
-          if (fields.has('also-'+entry.placement.day)) addExtraDay(planner,entry,first.circle,account);
+          if (fields.has('also-'+entry.placement.day)) {
+            const extra=addExtraDay(planner,entry,first.circle,account);
+            if (extra) importedIds.add(extra.circle.id);
+          }
         }
         return first;
       };
@@ -4726,6 +4904,8 @@ dialog.addEventListener('submit',async event=>{
       row?.scrollIntoView({block:'center'});
       flash([circle.name,tr(existing?'Already in this edition’s list.':'Circle saved.'),pending?tr('Confirm this edition'):dateLabel(circle.day),removed && tr(importCleanupDone)].filter(Boolean).join(' · '));
 
+      // The live account preview already fetched both assets in one quota slot.
+      if (!context.cid && (!liveEdition() || result.postOnly)) checkImported(importedIds);
     } else if (type==='x-import') {
       const c=local.circles.find(c=>c.id===context.cid);
       const source=postUrl(field('source')), description=field('description');

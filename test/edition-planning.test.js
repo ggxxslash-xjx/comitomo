@@ -70,7 +70,7 @@ test('extracts dated booth suggestions only for the named edition and leaves amb
   assert.deepEqual(announcedPlacement('C109 12/29 と 12/30 東 ア49a','C109'),{hall:'东',booth:'ア-49a'});
 });
 
-test('prioritizes must-buy routes and suggests earlier tickets without replacing an explicit claim',()=>{
+test('prioritizes must-buy routes and suggests the requester before earlier tickets without replacing an explicit claim',()=>{
   const a={id:'a',name:'午後',starts:{2:'东2'},tickets:{1:'early',2:'pm'},activeDays:[1,2],circles:[]};
   const b={id:'b',name:'early',starts:{2:'东2'},tickets:{1:'pm',2:'early'},activeDays:[1,2],circles:[]};
   const c={id:'c',name:'Absent on day two',tickets:{2:'early'},activeDays:[1],circles:[]};
@@ -80,8 +80,8 @@ test('prioritizes must-buy routes and suggests earlier tickets without replacing
   a.circles=[optional,first,pending,circle('dayone',{day:1,priority:'must',shared:true,products:[product('dayone')]})];
   let board=buildBoard(a,[a,b,c],'a',2);
   const group=board.groups.find(group=>group.name==='essential');
-  assert.equal(group.products[0].buyer,'b');
-  assert.equal(group.products[0].suggested,'b');
+  assert.equal(group.products[0].buyer,'a');
+  assert.equal(group.products[0].suggested,'a');
   const populated=buildBoard(a,[a,b,c],'a',1);
   assert.equal(populated.groups[0].products[0].buyer,'a');
   board=buildBoard(a,[a,b,c],'a',2,{},[{day:2,key:purchaseTaskKey(group,group.products[0]),buyer:'a'}]);
@@ -98,7 +98,7 @@ test('unsupported tickets are undecided in group planning', () => {
   const buyer = {id:'buyer', name:'Buyer', activeDays:[2], tickets:{2:'early'}, circles:[]};
   const board = buildBoard(owner, [owner, buyer], owner.id, 2);
   assert.deepEqual(board.people.find(p => p.id === owner.id).tickets, {});
-  assert.equal(board.groups[0].products[0].suggested, buyer.id);
+  assert.equal(board.groups[0].products[0].suggested, owner.id);
 });
 
 test('each edition closes at Tokyo midnight after its final day',()=>{

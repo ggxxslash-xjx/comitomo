@@ -54,7 +54,7 @@ The language menu lists 日本語, 简体中文, 繁體中文, English, and 한�
 
 ## Privacy and offline use
 
-- Private circles, notes, original CSV files, and uploaded covers and product images are stored in the current browser. For shared circles, only group fields and references to public X images are synced. The server stores hashes of membership tokens and invitations. Once a sharing change syncs, the server stops serving the circle to the group. Members retain any copies they saved.
+- Private circles, notes, original CSV files, and uploaded covers and product images are stored in the current browser. Shared circles sync group fields, public X references, and resized previews of the cover and shared items. Existing shares backfill missing previews when online. The first shared version takes precedence, with join order used for older records. Private items and full menu files stay out of group storage. The server stores hashes of membership tokens and invitations. Once a sharing change syncs, the server stops serving the circle to the group. Members retain any copies they saved.
 - GPS coordinates are processed on the device. Group members see only the confirmed area, and location reports stop displaying after 20 minutes.
 - After the first online visit has cached the app, saved lists and booth maps open offline. Purchase changes are saved on the device, and group changes sync automatically when the connection returns. Private purchases, booth positions, and completion times stay on the device. Sharing a circle later does not publish earlier purchases or location clues. Location reports and cash meeting points are sent after you confirm them. New X images and stock monitoring require a connection.
 - The published Circle.ms developer API excludes web apps. Covers use an official directory link and a local upload. [Circle.ms developer guide](https://docs.circle.ms/webcatalog/ctn/developer/003.html)
@@ -73,7 +73,7 @@ node scripts/build.mjs
 
 Run `node scripts/build-demo.mjs` to build the static demo in `dist/demo/`. Publish the contents of that directory at the root of the publishing branch in a dedicated GitHub Pages demo repository. X search, AI menu analysis, live stock updates and group sync across devices require a self-hosted server.
 
-The development server defaults to `http://127.0.0.1:4173`. Set `COMIKE_PORT` to use a different port. Local SQLite data is stored in the ignored `.data/` directory. The build produces `dist/server/index.js`. Production requires HTTPS, a D1 binding named `DB`, and the migrations in `drizzle/`. For Sites, the build generates `dist/.openai/hosting.json`. To supply a project ID, optionally create a local `.openai/hosting.json` with `d1` set to `DB`, `r2` set to `null`, and your `project_id`.
+The development server defaults to `http://127.0.0.1:4173`. Set `COMIKE_PORT` to use a different port. Local SQLite data is stored in the ignored `.data/` directory. The build produces `dist/server/index.js`. Production requires HTTPS, a D1 binding named `DB`, a private R2 bucket named by the `BUCKET` binding, and the migrations in `drizzle/`. For Sites, the build generates `dist/.openai/hosting.json`. To supply a project ID, optionally create a local `.openai/hosting.json` with `d1` set to `DB`, `r2` set to `BUCKET`, and your `project_id`.
 
 ### Local API settings
 

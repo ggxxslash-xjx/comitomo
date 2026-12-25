@@ -47,7 +47,10 @@ export async function startReplay() {
       catch(error){sqlite.exec('ROLLBACK'); throw error;}
     }
   };
-  const env={DB,COMITOMO_LEGACY_OWNER_EMAIL:'aoi@example.test',COMITOMO_EMAIL_OTP_SECRET:'fixture'.repeat(8),
+  const previews=new Map();
+  const BUCKET={put:async(k,v)=>previews.set(k,v),get:async k=>previews.has(k)?{text:()=>previews.get(k)}:null,
+    delete:async keys=>keys.forEach(k=>previews.delete(k))};
+  const env={DB,BUCKET,COMITOMO_LEGACY_OWNER_EMAIL:'aoi@example.test',COMITOMO_EMAIL_OTP_SECRET:'fixture'.repeat(8),
     BREVO_API_KEY:'fixture',COMITOMO_EMAIL_FROM:'test@example.test',OPENAI_API_KEY:'fixture',X_BEARER_TOKEN:'fixture'};
   const mailbox=new Map(), errors=[],writes=[];
   const replay={watch:'',advance:0,analyzed:0,menuReads:0,menuAnalyses:0};

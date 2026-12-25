@@ -171,3 +171,44 @@ test('caption-only distribution menu titles qualify without a booth and keep all
     assert.deepEqual(calls.splice(0).map(c=>c.pathname),['/2/tweets/search/all','/2/tweets/93451']);
   }
 });
+
+test('missing cover uses one recent original photo, without widening the menu cursor',async t=>{
+  const picture={id:'95123',author_id:user.id,created_at:'2026-12-18T02:00:00Z',text:'冬の一枚',attachments:{media_keys:['a']}};
+  const rows=[{...picture,text:'冬コミ お品書き',id:'96111'},{...picture,text:'C108 作品'},
+    {...picture,text:'コミティア 新作'},{...picture,referenced_tweets:[{type:'quoted'}]},
+    {...picture,created_at:'2026-10-02T04:00:00Z'},{...picture,possibly_sensitive:true},picture];
+  const {run,calls}=fixture(t,url=>url.pathname.endsWith('/all')?
+    (url.searchParams.get('query').includes('has:images')?{data:rows,includes:{users:[user]}}:{meta:{result_count:0}}):
+    {data:picture,includes:{users:[user],media:cuts}});
+  const r=await run({after:stamp-800000,cover:true,recentCover:true});
+  assert.equal(r.cover.url,'https://pbs.twimg.com/media/a.png');
+  assert.equal(r.recentCover,true);
+  assert.equal(r.menuArt,undefined);
+  assert.equal(r.noUpdates,undefined);
+  assert.equal(calls.length,3);
+  assert.equal(Date.parse(calls[0].searchParams.get('start_time')),stamp-800000);
+  assert.equal(calls[1].searchParams.get('max_results'),'10');
+  assert.equal(calls[1].searchParams.get('expansions'),'author_id');
+  assert.equal(calls[2].pathname,'/2/tweets/95123');
+  rows.pop();
+  assert.equal((await run({cover:true,recentCover:true})).cover,undefined);
+  assert.equal(calls.length,5);
+});
+
+test('recent photo fallback never takes a menu, repost, protected account or changed attachment',async t=>{
+  const photo={id:'94444',text:'冬の絵',author_id:user.id,created_at:'2026-12-18T02:00:00Z',attachments:{media_keys:['a']}};
+  let full;
+  const {run}=fixture(t,url=>url.pathname.endsWith('/all')?{data:[photo],includes:{users:[user]}}:full);
+  for (const [changes,author=user,image={}] of [[{text:'おしながき'}],[{referenced_tweets:[{}]}],[{}, {...user,protected:true}],[{},user,{alt_text:'頒布物一覧'}],[{author_id:'00000'}]]) {
+    full={data:{...photo,...changes},includes:{users:[author],media:[{...cuts[1],...image}]}};
+    assert.equal((await run({cover:true,recentCover:true})).cover,undefined);
+  }
+});
+
+test('a confirmed cut takes priority and needs no recent-photo query',async t=>{
+  const {run,calls}=fixture(t,url=>({data:url.pathname.endsWith('/all')?[notice]:notice,includes:{users:[user],media:cuts}}));
+  const result=await run({cover:true,recentCover:true});
+  assert.equal(result.placementImage,true);
+  assert.equal(result.recentCover,undefined);
+  assert.equal(calls.length,1);
+});

@@ -21,17 +21,20 @@ async function fixture(t) {
     },
     batch:async commands=>commands.map(command=>command.run())
   };
+  const files=new Map();
+  const BUCKET={put:async(k,v)=>files.set(k,v),get:async k=>files.has(k)?{text:()=>files.get(k)}:null,
+    delete:async keys=>keys.forEach(k=>files.delete(k))};
   async function call(path,who,input,expected=200,method=input?'POST':'GET') {
     const route='/api/'+path;
     const request=new Request('https://test.example'+route,{method,
       headers:{...(who?{Authorization:'Bearer '+who.token}:{}),...(input?{'Content-Type':'application/json'}:{})},
       body:input?JSON.stringify(input):undefined});
-    const res=await api(request,{COMITOMO_LOCAL_DEVELOPMENT:true,DB:db},route);
+    const res=await api(request,{COMITOMO_LOCAL_DEVELOPMENT:true,DB:db,BUCKET},route);
     const data=await res.json();
     assert.equal(res.status,expected,data.error);
     return data;
   }
-  return {call,sqlite};
+  return {call,sqlite,files};
 }
 
 test('reusable group codes survive joins and exits until explicitly rotated, revoked or disbanded',async t=>{
@@ -242,4 +245,55 @@ test('shared corporate stands keep their upper-floor hall and numeric booth',asy
   const stored=(await call('team',peer)).members.find(m=>m.id===owner.myId);
   assert.equal(stored.circles[0].hall,'西4');
   assert.equal(stored.circles[0].booth,'1271');
+});
+
+test('team previews backfill only shared slots, preserve the first contribution and revoke reads',async t=>{
+  const {call,files}=await fixture(t);
+  const create=()=>call('team',null,{event:'C109',team:'Group',name:'Owner',inviteMode:'reusable'},201);
+  const owner=await create(), other=await create();
+  const peer=await call('join',null,{event:'C109',invite:owner.invite,name:'Peer'},201);
+  const uid=()=>crypto.randomUUID();
+  const item={id:uid(),name:'Book',kind:'single',qty:1,price:300,preview:uid(),sharedAt:2};
+  const circle={id:uid(),name:'Garden',hall:'东1',day:1,booth:'コ-01a',shared:true,products:[item,{id:uid(),name:'Local',shared:false}]};
+  const save=(who,c,revision)=>call('member',who,{revision,doc:{name:'Guest',circles:c?[c]:[]}},200,'PUT');
+  const a=await save(owner,circle,0);
+  const original=a.members.find(m=>m.id===owner.myId).circles[0];
+  assert.equal(original.products[0].preview,undefined);
+  assert.ok(original.products[0].sharedAt>2);
+  const route='team/previews';
+  const data=Buffer.from([255,216,255,224,0,2,255,217]).toString('base64');
+  const cover='circle:'+circle.id,slot='product:'+item.id;
+  const rows=[cover,slot].map(slot=>({slot,data,previous:''}));
+  await call(route,peer,{write:rows,revision:0},403);
+  await call(route,owner,{revision:1,write:[{slot:'product:'+circle.products[1].id,data,previous:''}]},403);
+  await call(route,owner,{revision:1,write:[{slot,data:'not an image',previous:''}]},400);
+  await call(route,owner,{revision:1,write:[...rows,...rows,...rows,...rows]},400);
+  const {tags}=await call(route,owner,{revision:1,write:rows});
+  assert.equal(files.size,2);
+  await call(route,owner,{revision:1,write:rows},409);
+  const read={read:[tags[cover],tags[slot]]};
+  assert.deepEqual(Object.values((await call(route,peer,read)).images),[data,data]);
+  await call(route,other,read,404);
+  await call(route,null,read,401);
+  const second={...circle,id:uid(),products:[{...item,id:uid(),price:900}]};
+  await save(peer,second,0);
+  const peerImages=(await call(route,peer,{revision:1,write:[{slot:'product:'+second.products[0].id,data,previous:''}]})).tags;
+  const state=await save(owner,circle,1);
+  const view=who=>buildBoard(state.members.find(m=>m.id===who.myId),state.members,who.myId,1).groups[0];
+  for (const who of [owner,peer]) {
+    const group=view(who);
+    assert.equal(group.preview,tags[cover]);
+    assert.equal(group.products[0].preview,tags[slot]);
+    assert.equal(group.products[0].price,300);
+    assert.equal(group.products[0].lines.length,2);
+  }
+  await save(owner,{...circle,products:[]},2);
+  await call(route,peer,{read:[tags[slot]]},404);
+  assert.equal(files.size,2);
+  await save(owner,null,3);
+  await call(route,peer,{read:[tags[cover]]},404);
+  assert.equal(files.size,1);
+  await call('leave',peer,{});
+  await call(route,owner,{read:Object.values(peerImages)},404);
+  assert.equal(files.size,0);
 });

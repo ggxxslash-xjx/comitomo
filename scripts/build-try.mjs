@@ -49,7 +49,7 @@ const slots=new Map(Object.entries({
   help:"const demoApiHelp='Trial import help', providerConfigError=demoApiHelp;\nconst providerCopy={savedPost:'Live privacy',query:'Live privacy',setup:demoApiHelp,monitor:demoApiHelp};",
   panel:'let openedTrialLink=false;\nconst example='+JSON.stringify(example)+';\nconst cloudEndpoint='+JSON.stringify(endpoint.href)+';\n'+await read(profile,'panel.js')+'\n'+await read(profile,'live.js'),
   locked:"function renderLocked(){root.textContent='読み込み中…'}",
-  media:"  return liveStatus();",
+  media:"  return liveStatus()+' · '+tr(manualMediaNote);",
   analysis:"function analysisNote(){return '';}",
   actions:`  if(action==='copy-trial')return copyTrialLink();
   if(action==='try-local')return tryReview();

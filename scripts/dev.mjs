@@ -1,7 +1,7 @@
 import {offlineWorker} from './offline-worker.mjs';
 import {providerPaths,acceptsAI} from '../web/provider-keys.js';
 import {createServer} from 'node:http';
-import {mkdir,readdir,readFile} from 'node:fs/promises';
+import {mkdir,readdir,readFile,writeFile,rm} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Readable} from 'node:stream';
@@ -42,7 +42,24 @@ const db = {
     } catch (error) { sqlite.exec('ROLLBACK'); throw error; }
   }
 };
-const env = {...process.env,DB:db,COMITOMO_LOCAL_DEVELOPMENT:true};
+// Local equivalent of the private preview bucket.
+const previewDir=join(data,'team-previews');
+await mkdir(previewDir,{recursive:true,mode:0o700});
+const previewFile=key=>{
+  if (!/^team-previews\/[a-f0-9-]{36}$/.test(key)) throw Error('Invalid preview key');
+  return join(data,key);
+};
+const BUCKET={
+  put:(key,value)=>writeFile(previewFile(key),value,{mode:0o600}),
+  async get(key) {
+    try {
+      const value=await readFile(previewFile(key),'utf8');
+      return {text:()=>value};
+    } catch(error) { if(error.code!=='ENOENT') throw error; return null; }
+  },
+  delete:keys=>Promise.all(keys.map(key=>rm(previewFile(key),{force:true})))
+};
+const env = {...process.env,DB:db,BUCKET,COMITOMO_LOCAL_DEVELOPMENT:true};
 const types = {html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',webmanifest:'application/manifest+json',svg:'image/svg+xml',png:'image/png'};
 const host = process.env.COMIKE_HOST || '127.0.0.1';
 const port = Number(process.env.COMIKE_PORT ?? 4173);
