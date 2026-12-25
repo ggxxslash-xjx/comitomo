@@ -1294,6 +1294,23 @@ function dayVisible(circle,picks) {
 }
 // Folding is local view state, independent of purchases and group sync.
 const foldedItems=new Set();
+const foldKey=()=>localKey+':folded-items';
+function savedFolds() {
+  const ids=read(foldKey());
+  return new Set(Array.isArray(ids)?ids.filter(id=>typeof id==='string'):[]);
+}
+function rememberFold(id,folded) {
+  const update=ids=>folded?ids.add(id):ids.delete(id);
+  update(foldedItems);
+  if (!localKey) return;
+  // Change only this circle, preserving choices made in another tab.
+  const ids=savedFolds();
+  update(ids);
+  try {
+    if (ids.size) localStorage.setItem(foldKey(),JSON.stringify([...ids]));
+    else localStorage.removeItem(foldKey());
+  } catch { /* Keep the current view usable without persistent storage. */ }
+}
 function circleItems(circle,products,group) {
   const visible=products.filter(p=>!p.privateHistory);
   if (!visible.length) return '';
@@ -1310,8 +1327,7 @@ function toggleItems(button) {
   const id=button.dataset.id, gallery=document.getElementById(button.getAttribute('aria-controls'));
   if (!gallery) return;
   gallery.hidden=!gallery.hidden;
-  if (gallery.hidden) foldedItems.add(id);
-  else foldedItems.delete(id);
+  rememberFold(id,gallery.hidden);
   button.setAttribute('aria-expanded',String(!gallery.hidden));
   button.querySelector('span').textContent=tr(gallery.hidden?'Show items':'Hide items');
 }
@@ -5366,6 +5382,7 @@ function clearViewer() {
   token=''; memberId=''; snapshot=null;
   local=blank(); saved={local,token:''};
   localKey=''; priorKey=''; snapshotKey='';
+  foldedItems.clear();
   if (coverPreview.open) coverPreview.close();
   if (dialog.open) dialog.close();
   dialog.replaceChildren();
@@ -5423,6 +5440,8 @@ function openViewer(profile) {
   previousViewer=viewer.id;
   try { moveLegacyEditions(localStorage,Object.keys(editions),viewer); } catch {}
   localKey=profileEditionKey(EVENT,viewer);
+  foldedItems.clear();
+  for (const id of savedFolds()) foldedItems.add(id);
   priorKey=priorEdition && profileEditionKey(priorEdition,viewer);
   snapshotKey=localKey+':team-cache';
   const stored=read(localKey);
