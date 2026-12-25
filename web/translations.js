@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Import separate booths for multiple days from compact profile names.": ["名前欄でホールが省略されていても、複数日分のスペースを日付ごとに取り込めます。", "昵称里省略展馆的多日摊位，也能按日期分别导入。", "暱稱裡省略展館的多日攤位，也能按日期分別匯入。", "Import separate booths for multiple days from compact profile names.", "프로필 이름에서 전시관이 생략되어도 여러 날의 부스를 날짜별로 가져올 수 있습니다."],
   "Recognize more menu titles and recover missed sheets with a swipe.": ["お品書きの表記ゆれに対応しました。見つからなかった場合は、サークルを左にスワイプして再検索できます。", "支持更多品书标题写法。向左滑动社团可重新查找漏掉的品书。", "支援更多品書標題寫法。向左滑動社團可重新查找漏掉的品書。", "Recognize more menu titles and recover missed sheets with a swipe.", "더 다양한 메뉴판 제목을 인식합니다. 서클을 왼쪽으로 밀면 놓친 메뉴판을 다시 찾을 수 있습니다."],
   "Keep the circle list on the selected date when switching views.": ["画面を切り替えても、選択した日のサークルだけが一覧に表示されるようにしました。", "切换页面后，社团清单只显示所选日期的社团。", "切換頁面後，社團清單只顯示所選日期的社團。", "Keep the circle list on the selected date when switching views.", "화면을 전환해도 선택한 날짜의 서클만 목록에 표시됩니다."],
   "Find four C109 cosplay areas and their daily hours on the 3D map.": ["C109のコスプレエリア4か所の場所と利用時間を立体マップで確認できます。", "立体地图新增 C109 四个 Cosplay 区域的导航和每日时段。", "立體地圖新增 C109 四個 Cosplay 區域的導覽和每日時段。", "Find four C109 cosplay areas and their daily hours on the 3D map.", "입체 지도에서 C109 코스프레 구역 네 곳의 위치와 날짜별 이용 시간을 확인하세요."],

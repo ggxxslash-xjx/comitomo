@@ -841,6 +841,27 @@ async function boothProfile(env,account,start,end) {
   const [post]=normalizePosts({data:pin,includes:{...includes,users:[data]}});
   return {display,post,hasMedia:!!pin.attachments?.media_keys?.length};
 }
+// Compact profile titles may omit the region on each day. Require an explicit
+// edition and one complete, individually dated booth per segment.
+function profileBooths(display,event) {
+  const full=datedBooths(display,event);
+  if (full.length) return full;
+  const title=String(display || '').normalize('NFKC');
+  if (mentionsComitia(title) || /欠席|不参加|一般参加|落選|委託|ゲスト|お手伝い|売り子|変更前|訂正前/.test(title)) return [];
+  const header=title.match(/^(.+?(?:C|コミケ|コミックマーケット)\s*\d{3})[\s:・-]*(?=[123一二三]日目)/i);
+  if (!header || menuEditions(title).some(id=>id!==event)) return [];
+  const parts=title.slice(header[0].length).split(/(?<!\d)(?=[123一二三]日目)/);
+  if (parts.length<2 || parts.length>editions[event].days.length) return [];
+  const days=[];
+  for (const part of parts) {
+    const parsed=xDisplayName(header[1]+' '+part.replace(/[\s/、,・|＆&]+$/u,''),event);
+    const place=parsed.placement;
+    if (!parsed.explicit || !place?.day || !place.booth || days.some(e=>e.place.day===place.day)) return [];
+    days.push({place});
+  }
+  return days;
+}
+
 export async function discoverBooth(db,env,input,actor) {
   if (!actor) throw bad('Sign in to look up booths automatically.',401);
   const account=username(input?.account), event=requestedEdition(input?.event);
@@ -854,7 +875,7 @@ export async function discoverBooth(db,env,input,actor) {
   if (!unlimitedXLookups(env)) await quota(db,{team_id:'inherited-booth-user:'+await hash(actor)},'search',120,day);
   if (!unlimitedXLookups(env)) await quota(db,boothLookupScope,'search',600,day);
   const number=event.slice(1);
-  const terms='('+event+' OR #'+event+' OR "コミケ'+number+'" OR "コミケ '+number+'" OR "コミックマーケット'+number+'" OR "コミックマーケット '+number+'" OR "'+edition.season+number+'")';
+  const terms='('+event+' OR #'+event+' OR "コミケ'+number+'" OR "コミケ '+number+'" OR "コミックマーケット'+number+'" OR "コミックマーケット '+number+'" OR "'+edition.season+number+'" OR ("'+edition.season+'" "頒布場所"))';
   const dateParam=time=>new Date(time).toISOString().replace('.000Z','Z');
   let posts,searchError;
   try {
@@ -882,7 +903,7 @@ export async function discoverBooth(db,env,input,actor) {
     if (profile?.post && !posts.some(p=>p.id===profile.post.id)) result=match([...posts,profile.post]);
   }
   if (result.status==='withdrawn') return {status:'missing',retryAt};
-  const profileDays=datedBooths(display,event);
+  const profileDays=profileBooths(display,event);
   const shown=xDisplayName(display,event);
   if (shown.explicit && shown.placement?.hall && shown.placement.booth && result.placement?.booth && shown.placement.day!==result.placement.day &&
       posts.some(p=>sourceKey(p.id)===result.source && menuEditions(p.text).includes(event))) {
@@ -923,7 +944,7 @@ function placementDays(confirmed,account) {
     group.push(entry);
   }
   return [...days.values()].map(group=>{
-    group.sort((a,b)=>b.place.hall.length-a.place.hall.length || b.place.booth.length-a.place.booth.length);
+    group.sort((a,b)=>(b.place.hall?.length || 0)-(a.place.hall?.length || 0) || b.place.booth.length-a.place.booth.length);
     return {placement:group[0].place,source:group[0].post.profile?'https://x.com/'+account:sourceKey(group[0].post.id),circleName:uniqueCircleName(group)};
   });
 }
@@ -941,7 +962,14 @@ function matchBoothPosts(posts,account,event,start,end,allowDayOnly) {
       if (confirmed.length || attendance.size) break;
       return {status:'withdrawn'};
     }
-    const split=datedBooths(caption,event);
+    // Limit unnumbered seasonal notices to explicit paired distribution
+    // locations inside the edition window, never a bare weekday or other show.
+    const at=Date.parse(post.at);
+    const seasonal=!menuEditions(caption).length && at>=start && at<end &&
+      caption.includes(editions[event].season) && /頒布場所/.test(caption) &&
+      !/前回|昨年|去年|来年|過去|振り返|オンリーイベント|Vket|一般参加/i.test(caption) &&
+      !caption.includes(editions[event].season==='冬コミ'?'夏コミ':'冬コミ');
+    const split=datedBooths(seasonal?event+' '+caption:caption,event);
     if (split.length) {
       for (const {text,place} of split) confirmed.push({post:{...post,text},place});
       continue;
@@ -1291,7 +1319,7 @@ export async function editionArtwork(db,env,input) {
     const place=announcedPlacement(text,event);
     return (place.day || corporateHall(place.booth,event)) && place.hall && place.booth?[{post,place}]:[];
   });
-  const displayDays=datedBooths(liveDisplay,event);
+  const displayDays=profileBooths(liveDisplay,event);
   const display=xDisplayName(liveDisplay,event);
   if (display.explicit && display.placement?.hall && display.placement.booth && allEntries.some(e=>
       e.place.day!==display.placement.day && menuEditions(e.post.text).includes(event))) {

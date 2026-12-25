@@ -307,3 +307,27 @@ test('an exhibitor announcement without a visit date keeps its numbered booth fo
   const dated=await lookup({search:['C109 西4ホール 企業ブース番号 1271','C109 12/30 企業ブース番号1271 お品書き']});
   assert.deepEqual(dated.placement,{day:2,hall:'西4',booth:'1271'});
 });
+
+test('compact profile pairs are kept together and verified against same-day announcements',async t=>{
+  const {lookup}=setup(t);
+  const profile={name:'雲の標本@C109 2日目A31ab 3日目W46ab',pinned_tweet_id:null};
+  for (const name of [profile.name,'雲の標本＠Ｃ１０９ ２日目Ａ３１ａｂ／３日目Ｗ４６ａｂ']) {
+    const r=await lookup({profile:{...profile,name}});
+    assert.equal(r.status,'multiple');
+    assert.equal(r.artist,'雲の標本');
+    assert.deepEqual(r.placements.map(e=>[e.placement.day,e.placement.booth,e.source]),
+      [[2,'A-31ab','https://x.com/'+account],[3,'W-46ab','https://x.com/'+account]]);
+  }
+  const pin={text:'冬コミ新刊情報 頒布場所は【2日目 東7 A31ab】と【3日目 東7 W46ab】です。'};
+  const r=await lookup({profile:{name:profile.name},pin});
+  assert.equal(r.status,'multiple');
+  assert.ok(r.placements.every(e=>e.placement.hall==='东7' && e.source.endsWith('/987654321')));
+  assert.equal((await lookup({profile:{name:profile.name},pin:{text:'C109 2日目 東7A32ab'}})).status,'ambiguous');
+  for(const suffix of ['C108 2日目A31ab 3日目W46ab','C109 2日目A31ab 2日目W46ab',
+    'C109 2日目A31ab 3日目W46ab 欠席','C109 2日目A31ab 3日目W46ab COMITIA','C109 2日目 3日目 A31ab W46ab']) {
+    assert.equal((await lookup({profile:{...profile,name:'雲@'+suffix}})).placements,undefined);
+  }
+  for (const prefix of ['前回の','C108 ','COMITIA ','売り子 ','VketReal ']) {
+    assert.equal((await lookup({pin:{text:prefix+pin.text}})).placements,undefined);
+  }
+});

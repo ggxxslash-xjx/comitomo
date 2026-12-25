@@ -18,6 +18,10 @@ for (const engine of [webkit,chromium]) {
     await page.route('**/api/**',r=>{
       const path=new URL(r.request().url()).pathname;
       if(path==='/api/capabilities')return r.fulfill({json:{viewer:{id:'local',local:true,paid:true},x:true,ai:true}});
+      if(path==='/api/personal/placement' && r.request().postDataJSON().account==='qa_compact') {
+        const pairs=[{day:2,booth:'A-31ab'},{day:3,booth:'W-46ab'}];
+        return r.fulfill({json:{status:'multiple',artist:'雲の標本',placements:pairs.map(placement=>({placement,source:'https://x.com/qa_compact'}))}});
+      }
       if(path==='/api/personal/placement')return r.fulfill({json:{status:'multiple',artist:'空色',placements}});
       if(path!=='/api/personal/artwork'){errors.push(path);return r.abort();}
       const query=r.request().postDataJSON();
@@ -40,6 +44,19 @@ for (const engine of [webkit,chromium]) {
     });
     const saved=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)).local.circles,key);
     const go=()=>page.goto(origin+'/?event=C109&lang=en');
+    await go();
+    for (let i=0;i<2;i++) {
+      await page.locator('.edition-circle-tools [data-action=x-discover]').click();
+      await page.locator('[name=account]').fill('@QA_Compact');
+      await page.locator('[data-form=x-discover] [type=submit]').click();
+      const review=page.locator('[data-form=x-discover-confirm]');
+      assert.equal(await review.locator('[name=hall]').inputValue(),'东7');
+      assert.equal(await review.locator('[name=also-3]').isChecked(),true);
+      await review.locator('[type=submit]').click();
+      await page.locator('#dialog').waitFor({state:'hidden'});
+      assert.deepEqual((await saved()).map(c=>[c.day,c.hall,c.booth]),[[2,'东7','A-31ab'],[3,'东7','W-46ab']]);
+    }
+    await page.evaluate(key=>localStorage.removeItem(key),key);
     await go();
     for(let i=0;i<2;i++){
       await page.locator('.edition-circle-tools [data-action=x-discover]').click();

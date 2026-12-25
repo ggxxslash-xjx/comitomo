@@ -875,11 +875,19 @@ function needsInheritedBooth(circle) {
   return !!(inheritedEdition(circle) && handle(circle.x) && !(circle.day && circle.hall && circle.booth));
 }
 const needsPersonalPlacement=circle=>!!handle(circle.x) && (placementPending(circle) || needsInheritedBooth(circle));
-function inferredHall(day,booth) {
+function inferredHall(day,booth,multi=false) {
   const upper=corporateHall(booth,EVENT);
   if (upper) return upper;
   if (!eventDays.includes(day) || !booth) return '';
-  return locateBooth({day,booth},EVENT)?.hall || '';
+  const unique=locateBooth({day,booth},EVENT);
+  if (unique) return unique.hall;
+  // A and a may be distinct blocks. Match the exact case in the floor plan
+  // only when the ordinary case-insensitive lookup was ambiguous.
+  if (multi && EVENT==='C109' && /^[a-z]-[0-9]{2}(?:ab|a|b)$/i.test(booth)) {
+    const area=/^[A-Z]/.test(booth)?venueId.east:venueId.south;
+    return locateBooth({day,booth,hall:area},EVENT)?.hall || '';
+  }
+  return '';
 }
 function fillInheritedBooth(circle,result,fromStoredName=false) {
   const {day:announcedDay,hall:rawHall,booth:rawBooth}=result.placement || {};
@@ -2834,7 +2842,10 @@ function xDiscoveryForm(circle,account='') {
     (search || localDemo?input(tr('X post link (optional)'),'source','','type="url" maxlength="240" placeholder="https://x.com/…/status/…"'):''),tr(circle?'Find on X':'Add from X')),{cid:circle?.id});
 }
 function extraDays(result,account,day) {
-  return (result.placements || []).filter(e=>e.placement.day!==day && eventDays.includes(e.placement.day) &&
+  return (result.placements || []).map(entry=>{
+    const p=entry.placement;
+    return p.hall?entry:{...entry,placement:{...p,hall:inferredHall(p.day,p.booth,true)}};
+  }).filter(e=>e.placement.day!==day && eventDays.includes(e.placement.day) &&
     boothName(e.placement.booth) && hallName(e.placement.hall) && placementSource(e.source,account));
 }
 function daySummary(entry,name) {
@@ -2860,7 +2871,7 @@ function discoveryPreview(account,result,circle,placementMessage='') {
     (profile.cover?productArtwork({name:profile.name,art:profile.cover},'',true,false,true):'')+
     (circle?'':input(tr('Circle name'),'name',profile.name,'required maxlength="160"'))+
     (needsLocation?'<div class="fields triple">'+select(tr('Date'),'day',option(0,tr('Date unconfirmed'),day)+DAYS.map((d,i)=>option(i+1,d,day)).join(''))+
-    select(tr('Hall'),'hall',hallOptions(profile.hall || circle?.hall || inferredHall(day,profile.booth)))+input(tr('Booth number'),'booth',profile.booth || circle?.booth,'maxlength="16"')+'</div>':'')+
+    select(tr('Hall'),'hall',hallOptions(profile.hall || circle?.hall || inferredHall(day,profile.booth,result.placements?.length>1)))+input(tr('Booth number'),'booth',profile.booth || circle?.booth,'maxlength="16"')+'</div>':'')+
     (circle?'':extraDays(result,account,day).map(entry=>check(esc(tr('Also add this day')+' · '+daySummary(entry,profile.name)),'also-'+entry.placement.day,true)).join(''))+
     (source?'<a class="artwork-source" href="'+esc(source)+'" target="_blank" rel="noopener noreferrer">'+tr('Original X post')+' ↗</a>':'')+
     (result.menuLink?'<a class="artwork-source" href="'+esc(result.menuLink)+'" target="_blank" rel="noopener noreferrer">'+tr('Open the artist’s linked menu')+' ↗</a>':'')+
