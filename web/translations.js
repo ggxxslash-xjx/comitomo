@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Recognize dates and booths when a dash follows the hall number.": ["ホール番号の後にハイフンがある場合も参加日とスペースを読み取れます。", "馆号后带短横线时也能识别参展日和摊位。", "館號後帶短橫線時也能辨識參展日和攤位。", "Recognize dates and booths when a dash follows the hall number.", "홀 번호 뒤에 하이픈이 있어도 참가일과 부스를 인식합니다."],
   "Separate multi-day booths and menus by date and restore collapsed item lists.": ["複数日参加のサークルは日ごとにスペースと商品を分け、商品一覧の折りたたみ状態を復元します。", "多日参展的社团按日期分开记录摊位和品书项，重新打开时恢复商品折叠状态。", "多日參展的社團按日期分開記錄攤位和品書項，重新開啟時恢復商品摺疊狀態。", "Separate multi-day booths and menus by date and restore collapsed item lists.", "여러 날 참가하는 서클은 날짜별로 부스와 상품을 구분하고 상품 목록의 접힘 상태를 복원합니다."],
   "Collapsed item lists stay collapsed when you reopen the app on this device.": ["サークルごとに商品の開閉状態をこの端末に保存します。", "本机会记住每个社团的商品列表是展开还是收起。", "本機會記住每個社團的商品清單是展開還是收起。", "Collapsed item lists stay collapsed when you reopen the app on this device.", "이 기기에서 서클별 상품 목록의 펼침·접힘 상태를 기억합니다."],
   "Shared covers and item crops sync automatically. New items stay private.": ["共有中のサークルカットと商品画像は自動で同期します。新しい商品は端末のみに保存します。", "已共享的社团封面和商品切图会自动同步。新增商品仅保存在本机。", "已共享的社團封面和商品切圖會自動同步。新增商品僅儲存在本機。", "Shared covers and item crops sync automatically. New items stay private.", "공유 중인 서클 표지와 상품 이미지는 자동으로 동기화됩니다. 새 상품은 이 기기에만 저장됩니다."],

@@ -172,7 +172,7 @@ export function inheritCircles(current,previous,fromEdition) {
   return changed;
 }
 
-const announcedBooth=/([東东西南])\s*(?:地区\s*)?(?:([1237])\s*(?:ホール|館|馆)?)?\s*[-:：・]?\s*["“「『(]?([ァ-ンぁ-んA-Za-z])["”」』)]?\s*(?:ブロック)?\s*[‐‑–—―−-]?\s*(\d{1,2})\s*(ab|a\s*[・/]\s*b|a|b)(?![a-z])/gi;
+const announcedBooth=/([東东西南])\s*(?:地区\s*)?(?:([1237])\s*(?:ホール|館|馆)?)?\s*[‐‑–—―−:：・-]?\s*["“「『(]?([ァ-ンぁ-んA-Za-z])["”」』)]?\s*(?:ブロック)?\s*[‐‑–—―−-]?\s*(\d{1,2})\s*(ab|a\s*[・/]\s*b|a|b)(?![a-z])/gi;
 
 // An allocation for both halves covers either catalog entry, but a and b alone differ.
 function compatibleBooth(a,b) {
@@ -296,7 +296,7 @@ const displayHall=String.raw`(?<region>[東西南])\s*(?:地区\s*)?(?:(?<hall>[
 const displayBooth=String.raw`[“「『"]?\s*(?<block>[A-Za-zァ-ンぁ-ん])\s*[”」』"]?\s*(?:ブロック\s*)?[‐‑–—―−-]?\s*(?<slot>\d{1,2})\s*(?<side>ab|a\s*[・/]\s*b|a|b)`;
 const trailingHall=String.raw`(?:\s*\(\s*(?<tailRegion>[東西南])\s*(?<tailHall>[1237])\s*(?:ホール|館)\s*\))?`;
 const displayEnd=String.raw`[\s】〗」)\]]*`;
-const displayLocation=String.raw`[・,:\s-]*[【〖「(\[]?\s*`+displayHall+String.raw`(?:[・,:]\s*)?`+displayBooth+trailingHall;
+const displayLocation=String.raw`[・,:\s-]*[【〖「(\[]?\s*`+displayHall+String.raw`(?:[・,:‐‑–—―−-]\s*)?`+displayBooth+trailingHall;
 // A complete, edition-labelled placement can precede a creator's social links.
 // Keep the tail bounded so a second booth, cancellation or unrelated event cannot be swallowed.
 const displayPromo=/^(?:FANBOX|fantia|pixiv|BOOTH|Skeb|通販|更新中?|始めました|開設|受付中|新刊|公開中?|[・|/!&◆◇★☆\s\p{Extended_Pictographic}\uFE0F])+$/iu;
@@ -304,7 +304,7 @@ const displaySuffix=new RegExp('^(?:'+displayEdition+')?'+displayDay+displayLoca
 // Short labels may omit the region, table half, or both. Require an event
 // marker so numbers in ordinary pen names do not become attendance dates.
 const seasonMarker=String.raw`#?(?<season>[冬夏]コミ)(?:ケ)?[\s:・-]*`;
-const compactLocation=String.raw`[・,:\s-]*[【〖「(\[]?\s*`+'(?:'+displayHall+String.raw`[・,:\s]*)?`+displayBooth+'?'+trailingHall;
+const compactLocation=String.raw`[・,:\s-]*[【〖「(\[]?\s*`+'(?:'+displayHall+String.raw`[・,:\s‐‑–—―−-]*)?`+displayBooth+'?'+trailingHall;
 const compactDisplay=new RegExp('^(?:'+displayEdition+'|'+seasonMarker+')'+displayDay+'(?:'+compactLocation+')?'+displayEnd+'(?<promo>.*)$','iu');
 export function xDisplayName(value,event) {
   const original=cleanName(value);

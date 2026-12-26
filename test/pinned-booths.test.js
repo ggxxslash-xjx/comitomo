@@ -141,7 +141,7 @@ test('single-circle refresh combines current menu and profile, checks the pin on
   const user={id:'11111',username:account,name:'星印'};
   const menu='C109 お品書き\n3日目 東１ ク-56ab『星の見本』';
   let texts=[menu,'C108 お品書き 1日目 西2 あ12b','COMITIA 東1 ク-07b'];
-  let pins=0;
+  let pins=0,hasPin=true;
   t.mock.method(globalThis,'fetch',async target=>{
     const url=new URL(target);
     if (url.pathname==='/2/tweets/search/all') return Response.json({
@@ -149,6 +149,7 @@ test('single-circle refresh combines current menu and profile, checks the pin on
       includes:{users:[user],media:[{media_key:'qa',type:'photo',url:'https://pbs.twimg.com/media/example.png'}]}});
     assert.equal(url.pathname,'/2/users/by/username/'+account);
     pins++;
+    if (!hasPin) return Response.json({data:user});
     return Response.json({data:{...user,pinned_tweet_id:'912345'},includes:{
       tweets:[{author_id:user.id,id:'912345',text:notice,created_at:'2026-11-06T01:00:00Z'}]}});
   });
@@ -175,6 +176,12 @@ test('single-circle refresh combines current menu and profile, checks the pin on
   assert.equal(conflict.placementConflict,true);
   assert.equal(conflict.items,undefined);
   assert.equal(pins,1);
+  hasPin=false;
+  user.name='星印☃️3日目西1-あ23ab';
+  texts=['C109 お品書き'];
+  const refreshed=await run();
+  assert.deepEqual(refreshed.placement,{day:3,hall:'西1',booth:'あ-23ab'});
+  assert.equal(refreshed.artist,'星印☃️');
 });
 
 test('multiple dates remain paired with their own booth, source and circle',async t=>{
@@ -270,6 +277,9 @@ test('seasonal attendance labels preserve a stated day without inventing a table
   const {lookup,calls}=setup(t);
   const query=(suffix,text)=>lookup({pin:{text},profile:{name:'試作工房☆'+suffix,pinned_tweet_id:text?'987654321':null}});
   for(const [suffix,place] of [
+    ['3日目西1-あ23ab',{day:3,hall:'西1',booth:'あ-23ab'}],
+    ['３日目西１－あ２３ａｂ',{day:3,hall:'西1',booth:'あ-23ab'}],
+    ['冬コミ三日目 東２−ス14',{day:3,hall:'东2',booth:'ス-14'}],
     ['冬コミ3日目ス14',{day:3,booth:'ス-14'}],
     ['＠冬コミ・３日目【ス－１４ｂ】',{day:3,booth:'ス-14b'}],
     ['冬コミケ三日目 東２ス14',{day:3,hall:'东2',booth:'ス-14'}],
@@ -282,7 +292,7 @@ test('seasonal attendance labels preserve a stated day without inventing a table
     assert.equal(result.artist,'試作工房☆');
     assert.equal(calls.length,2);
   }
-  for (const suffix of ['冬コミ','冬コミ新刊','冬コミ3日目(火)ス14','冬コミ3日目ス14 欠席します',
+  for (const suffix of ['C108・3日目西1-あ23ab','3日目西1-あ23ab 欠席','冬コミ','冬コミ新刊','冬コミ3日目(火)ス14','冬コミ3日目ス14 欠席します',
     '夏コミ3日目東ス14a','昨年の冬コミ3日目ス14','2025年冬コミ3日目ス14','冬コミ3日目ス14 COMITIA160',
     '冬コミ3日目ス14/1日目ウ29a','冬コミ 売り子 3日目東2ス14a','冬コミ4日目ス14','C108 冬コミ3日目ス14']) {
     assert.equal((await query(suffix)).status,'missing',suffix);
