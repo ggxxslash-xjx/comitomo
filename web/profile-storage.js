@@ -4,7 +4,7 @@ export function moveLegacyEditions(storage,editions,viewer) {
   if (!viewer.importLegacy || viewer.local) return;
   for (const edition of editions) {
     const legacy=legacyEditionKey(edition), scoped=profileEditionKey(edition,viewer);
-    for (const suffix of ['',':team-cache']) {
+    for (const suffix of ['',':team-cache',':folded-items']) {
       try {
         const previous=storage.getItem(legacy+suffix);
         if (previous===null) continue;

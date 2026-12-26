@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:150, date:'2026-12-26', notes:['Separate multi-day booths and menus by date and restore collapsed item lists.']},
   {version:149, date:'2026-12-26', notes:['Review new items, prices and crops before applying a revised menu.']},
   {version:148, date:'2026-12-25', notes:['Collapsed item lists stay collapsed when you reopen the app on this device.']},
   {version:147, date:'2026-12-25', notes:['Shared covers and item crops sync automatically. New items stay private.']},

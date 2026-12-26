@@ -331,3 +331,39 @@ test('compact profile pairs are kept together and verified against same-day anno
     assert.equal((await lookup({pin:{text:prefix+pin.text}})).placements,undefined);
   }
 });
+
+test('one illustrated announcement can confirm two days with the same menu',async t=>{
+  t.mock.method(Date,'now',()=>Date.UTC(2026,11,24));
+  const author={id:'76543',username:account,name:'架空の庭'};
+  const text='【庭園】#C109お品書き🌟\n💛1日目 西2ホール あ-12ab\n🩵2日目 東3ホール ア-32b\n冬コミ2日間参加しております！';
+  const post={id:'987654',author_id:author.id,text,created_at:'2026-12-23T03:00:00Z',attachments:{media_keys:['q']}};
+  const includes={users:[author],media:[{media_key:'q',type:'photo',url:'https://pbs.twimg.com/media/sample.png'}]};
+  let analysis;
+  t.mock.method(globalThis,'fetch',async (target,init)=>{
+    if (new URL(target).pathname==='/v1/responses') {
+      analysis=JSON.parse(init.body).text.format.schema;
+      const items=[[],[1],[2]].map((days,i)=>({days,name:'Sample '+i,kind:'single',price:300,purchasable:true,imageIndex:0,imageBox:[0,0,400,400]}));
+      return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({items})}]}]});
+    }
+    const {pathname}=new URL(target);
+    if (pathname==='/2/users/by/username/'+account) return Response.json({data:author});
+    assert.equal(pathname,'/2/tweets/search/all');
+    return Response.json({data:[post],includes});
+  });
+  const env={COMITOMO_LOCAL_DEVELOPMENT:true,X_BEARER_TOKEN:'fixture',DB:{prepare:()=>({bind:()=>({run:()=>({meta:{changes:1}}),first:()=>null})})}};
+  const route='/api/personal/artwork',source='https://x.com/i/web/status/'+post.id;
+  const res=await api(new Request('https://example.test'+route,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({event:'C109',account,profile:true,menu:true,refresh:true,refreshCircle:true,knownSource:source})}),env,route);
+  assert.equal(res.status,200);
+  const r=await res.json();
+  assert.deepEqual(r.placements.map(e=>[e.placement.day,e.placement.booth]),[[1,'あ-12ab'],[2,'ア-32b']]);
+  assert.equal(r.menuDay,1);
+  assert.equal(r.otherMenus[0].day,2);
+  assert.equal(r.otherMenus[0].source,r.source);
+  env.OPENAI_API_KEY='fixture';
+  const parsed=await api(new Request('https://example.test'+route,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({event:'C109',account,profile:true,menu:true,refresh:true})}),env,route);
+  const menu=await parsed.json();
+  assert.deepEqual(analysis.properties.items.items.properties.days.items.enum,[1,2]);
+  assert.deepEqual(menu.items.map(item=>item.days),[undefined,[1],[2]]);
+});

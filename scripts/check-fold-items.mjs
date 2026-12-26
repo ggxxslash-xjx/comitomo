@@ -72,6 +72,18 @@ for (const engine of [webkit,chromium]) {
     assert.equal(await reopened.locator('#rows .items-toggle[data-id=c1]').getAttribute('aria-expanded'),'false');
     assert.equal(await reopened.locator('#items-c1').isVisible(),false);
     assert.match(await reopened.locator('[data-plan-count=c1]').innerText(),/× 2/);
+    const other=await context.newPage();
+    await other.goto(url);
+    await other.locator('#items-c0').waitFor();
+    await other.locator('.items-toggle[data-id=c0]').click();
+    await reopened.locator('#items-c0').waitFor({state:'hidden'});
+    await reopened.evaluate(()=>{
+      document.querySelector('#items-c0').hidden=false;
+      window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+    });
+    assert.equal(await reopened.locator('#items-c0').isVisible(),false);
+    await other.locator('.items-toggle[data-id=c0]').click();
+    await reopened.locator('#items-c0').waitFor();
     assert.deepEqual(errors,[]);
     console.log(engine.name(),'reopen, reload, date changes, independent item toggles, keyboard, quantities, sorting and narrow layout PASS');
   } finally { await browser.close(); }

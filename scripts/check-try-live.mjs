@@ -14,6 +14,8 @@ const origin='http://127.0.0.1:'+s.address().port+'/'
 const acct='alice_sample',post='https://x.com/i/web/status/552221'
 const art='https://pbs.twimg.com/media/abc.jpg',second='https://pbs.twimg.com/media/b.jpg'
 const fixture={account:acct,artist:'空色',circleName:'雲の庭',placement:{day:1,hall:'东1',booth:'ア-14a'},placementSource:post,source:post,menuArt:{url:art,pages:[second]},cover:{url:art},coverSource:post,items:[{name:'雲の旅',price:500,kind:'single',stock:'unknown',art:{url:second,box:[5,5,400,400]},source:post}]}
+fixture.menuDay=1
+fixture.otherMenus=[{day:3,source:post,menuPlacement:{day:3,hall:'西',booth:'め-57ab'},menuArt:fixture.menuArt}]
 fixture.placements=[{placement:fixture.placement,source:post,circleName:fixture.circleName},
   {placement:{day:3,hall:'西',booth:'め-57ab'},source:'https://x.com/i/web/status/552220',circleName:fixture.circleName}]
 const png=await readFile(new URL('fixture/moon.png',base))
@@ -92,6 +94,9 @@ for(const engine of [chromium,webkit]){
  assert.equal(calls.length,1)
  assert.equal(calls[0].account,acct)
  assert.ok(imgs>0)
+ await p.locator('#day-tag-3').click()
+ assert.match(await p.locator('#rows').innerText(),/雲の旅/)
+ await p.locator('#day-tag-1').click()
  assert.match(await p.locator('#rows').innerText(),/雲の旅/)
  await p.locator('#rows .circle-refresh').first().evaluate(b=>b.click())
  await p.waitForTimeout(4500)
