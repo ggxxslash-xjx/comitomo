@@ -970,9 +970,15 @@ const archiveSample = circle => EVENT==='C108' && c108Samples.find(sample=>sameC
 const circleArtist=circle=>circle?.artist || ((EVENT==='C108' || inheritedEdition(circle)==='C108') && c108Samples.find(sample=>sameCircleIdentity(sample,circle))?.artist) || '';
 const sampleKey = (sample,index) => 'sample:'+sample.id+':'+index;
 const sampleCircle = sample => local.circles.find(circle=>sameCircle(circle,sample));
-function galleryArtwork(p,circle,fromSample,large=false) {
+function menuPreview(p,group) {
+  if (!group || p.privateHistory || p.art || p.preview) return p;
+  const shared=stockFor(p,group);
+  return shared.preview || shared.art?{...p,preview:shared.preview,art:shared.art}:p;
+}
+function galleryArtwork(p,circle,fromSample,large=false,group) {
   const publicArt=fromSample || (circle && sharedProduct(circle,p));
-  return productArtwork(p,p.id,publicArt && !!artworkCrop(p.art),false,large);
+  const image=menuPreview(p,group);
+  return productArtwork(image,p.id,!!image.preview || (!!artworkCrop(image.art) && (publicArt || image!==p)),false,large);
 }
 function archiveShowcase(groups) {
   const samples=c108Samples.filter(sample=>sample.day===ui.day);
@@ -1020,7 +1026,7 @@ function galleryProduct(circle,p,group,key=p.id) {
   const stock=stockFor(p,shared?group:null);
   const {toggle,quantity}=planningFields(p,key);
   const cardStatus=stockBadge(stock) || (shared?pill(tr('Group'),'blue'):'');
-  const art=galleryArtwork(p,circle,sample);
+  const art=galleryArtwork(p,circle,sample,false,group);
   const sheet=!art && matchingMenu(circle,p);
   const label=tr(sheet?fullMenuLabel:'View item image')+' · '+p.name;
   const thumbnail=art || (sheet?'<span class="artwork-frame">'+localImage(sheet,tr('Menu sheet'))+'</span>':'');
@@ -1041,7 +1047,7 @@ function planProducts(circle,products,group,{edit=false}={}) {
     if (riskStock(stock.stock)) details.push(stockLabels[stock.stock]);
     if (stock.limit) details.push(limitNote(stock));
     if (min && !p.privateHistory) details.push(tr('Bought')+' × '+min);
-    return '<div class="plan-item" data-plan-product="'+esc(p.id)+'">'+productArtwork(p,p.id,shared)+'<div class="grow">'+(p.privateHistory?'<strong>'+esc(p.name)+'</strong>':toggle)+'<small>'+esc(details.join(' · '))+'</small></div>'+(p.privateHistory?'':quantity)+(edit?mini(tr('Edit'),'plan-edit',p.id):'')+'</div>';
+    return '<div class="plan-item" data-plan-product="'+esc(p.id)+'">'+productArtwork(menuPreview(p,group),p.id,shared || !!group && !p.art && !p.privateHistory)+'<div class="grow">'+(p.privateHistory?'<strong>'+esc(p.name)+'</strong>':toggle)+'<small>'+esc(details.join(' · '))+'</small></div>'+(p.privateHistory?'':quantity)+(edit?mini(tr('Edit'),'plan-edit',p.id):'')+'</div>';
   }).join('');
 }
 function purchaseOverview() {
@@ -1137,6 +1143,7 @@ function profileForm() {
   modal(tr('Attendance, tickets and starting halls'),form('profile',
     input(tr('My nickname'),'name',current.name,'required maxlength="32"')+
     '<p class="form-note">'+tr('Choose a ticket and starting hall for each day. The starting hall helps plan routes and suggest buyers.')+'</p>'+
+    (hasPlanningGroup()?'<p class="form-note">'+tr('Only attending members with a ticket set for the day are suggested as buyers.')+'</p>':'')+
     days+'<a href="'+editionTickets(EVENT)+'" target="_blank" rel="noopener noreferrer">'+tr('Official entry information')+' ↗</a>',
     tr('Save')));
 }
@@ -1613,7 +1620,7 @@ function circleList(board) {
     const plan=circleItems(circle,products,group);
     const refresh='<button type="button" class="circle-refresh" data-action="circle-refresh" data-id="'+esc(circle.id)+'" aria-label="'+esc(tr('Update circle from X')+' · '+circle.name)+'">'+
       icon('refresh')+'<span>'+tr('Update')+'</span><span>'+tr('Let go to update')+'</span></button>';
-    return '<div class="circle-entry">'+exampleLabel(circle)+'<div class="circle-swipe">'+refresh+'<div class="circle-row"><span class="circle-title">'+(cover(circle) || coverPlaceholder(circle.name))+'<button type="button" class="grow circle-open" data-action="circle-open" data-id="'+esc(circle.id)+'"'+dayAttribute(circle.day)+'><b>'+esc(circle.name)+'</b><small>'+esc([artist,circle.x && titleKey(circle.name)!==titleKey('@'+circle.x)?'@'+circle.x:'',itemCount].filter(Boolean).join(' · '))+'</small>'+inlineMediaNote(circle)+'</button></span><span class="cell place">'+esc(circle.booth || tr('Not set'))+'<small>'+esc(circle.hall?zoneLabel(circle.hall):tr('Hall not set'))+'</small>'+rowDate+'</span><span class="cell">'+(shared?pill(tr('Group'),'blue','team'):pill(tr('Local'),'gray','lock'))+'</span><span class="cell circle-status">'+status+'</span><span class="cell row-chevron">'+icon('chevron')+'</span></div></div>'+revisionButton(circle)+plan+'</div>';
+    return '<div class="circle-entry">'+exampleLabel(circle)+'<div class="circle-swipe">'+refresh+'<div class="circle-row"><span class="circle-title">'+(cover(circle) || (group && cover(group,false,false)) || coverPlaceholder(circle.name))+'<button type="button" class="grow circle-open" data-action="circle-open" data-id="'+esc(circle.id)+'"'+dayAttribute(circle.day)+'><b>'+esc(circle.name)+'</b><small>'+esc([artist,circle.x && titleKey(circle.name)!==titleKey('@'+circle.x)?'@'+circle.x:'',itemCount].filter(Boolean).join(' · '))+'</small>'+inlineMediaNote(circle)+'</button></span><span class="cell place">'+esc(circle.booth || tr('Not set'))+'<small>'+esc(circle.hall?zoneLabel(circle.hall):tr('Hall not set'))+'</small>'+rowDate+'</span><span class="cell">'+(shared?pill(tr('Group'),'blue','team'):pill(tr('Local'),'gray','lock'))+'</span><span class="cell circle-status">'+status+'</span><span class="cell row-chevron">'+icon('chevron')+'</span></div></div>'+revisionButton(circle)+plan+'</div>';
   }).join('');
   const empty=circles.length!==visibleCircles.length || ui.q || ui.visibility!=='all' || ui.stock!=='all' || ui.priority!=='all'?tr('No circles match these filters.'):tr(ui.allCircles?'No circles saved for this edition yet.':'No circles for this day yet.');
   const outside=accountQuery && !ui.allCircles && local.circles.some(c=>c.day!==ui.day && handle(c.x).includes(accountQuery));
@@ -1879,7 +1886,9 @@ function locateOnMap() {
   });
 }
 function routeView(board) {
-  const buyer=board.people.some(p=>p.id===ui.buyer)?ui.buyer:me();
+  const claimed=new Set(board.groups.flatMap(c=>c.products.filter(p=>p.task?.buyer && p.buyer===p.task.buyer).map(p=>p.buyer)));
+  const buyers=board.people.filter(p=>p.id===me() || claimed.has(p.id) || (p.activeDays.includes(ui.day) && p.tickets[ui.day]));
+  const buyer=buyers.some(p=>p.id===ui.buyer)?ui.buyer:me();
   const scope=JSON.stringify([ui.day,buyer]);
   if (routeScope!==scope) { routeQuery=''; routeScope=scope; }
   if (mapReturn && (mapReturn.day!==ui.day || mapReturn.buyer!==buyer || mapReturn.mode!==ui.mode)) mapReturn=null;
@@ -1898,7 +1907,7 @@ function routeView(board) {
   const checklist=routeDayChecklist(route);
   if (!checklist) routeQuery='';
   const search=checklist?button(tr('Search this route'),'route-search',{icon:'search'}):'';
-  const selectors='<div class="toolbar route-toolbar"><label>'+tr('View member')+'<select id="buyer">'+board.people.map(p=>option(p.id,p.name,buyer)).join('')+'</select></label>'+search+'</div>';
+  const selectors='<div class="toolbar route-toolbar"><label>'+tr('View member')+'<select id="buyer">'+buyers.map(p=>option(p.id,p.name,buyer)).join('')+'</select></label>'+search+'</div>';
   const meeting=ui.meetingPin && outings.dayMeetings(ui.day).find(m=>m.id===ui.meetingPin);
   const gps=mapGPS?.day===ui.day?mapGPS:null;
   const meetingTools='<div class="meet-tools">'+mini(tr(gps?.pending?'Locating…':'GPS location'),'map-gps','',ui.day)+
@@ -2013,6 +2022,56 @@ function pendingTeamItems(group) {
   }
   return byKey;
 }
+function groupListCircle(group) {
+  return {id:id(),name:group.name,artist:group.artist,day:group.day,hall:group.hall,booth:group.booth,priority:group.priority,shared:false,x:group.x,memo:'',products:[]};
+}
+function groupQuantity(group,product) {
+  const key=purchaseTaskKey(group,product);
+  const mine=product.lines.filter(line=>line.owner===me());
+  const {wanted,remaining}=purchaseTotals(mine);
+  const plus=product.stock!=='sold' && wanted<99;
+  if (!plus && !remaining) return '';
+  return '<div class="group-qty">'+
+    (plus?mini(tr('Add mine +1'),'team-plus',key,group.day):'')+
+    (remaining?'<button type="button" class="mini-btn" data-action="team-minus" data-id="'+esc(key)+'"'+dayAttribute(group.day)+' aria-label="'+esc(tr('Remove one of mine')+' · '+product.name)+'">−1</button>':'')+'</div>';
+}
+function changeGroupQuantity(key,day,delta) {
+  if (!hasPlanningGroup() || day!==ui.day || ui.tab!=='team') return;
+  if (conflict) return flash(tr('Sync conflict'));
+  const {circle:group,product}=findTask(key,day);
+  if (!product) return;
+  const mine=product.lines.filter(line=>line.owner===me());
+  if (delta>0 && (product.stock==='sold' || purchaseTotals(mine).wanted>=99)) return;
+  const matches=local.circles.filter(c=>sameCircle(c,group) && sameCircleIdentity(c,group));
+  const ambiguous=()=>flash(tr('Review matching entries in your circle list first.'));
+  if (matches.length>1 || (mine.length && !matches.length)) return ambiguous();
+  const circle=matches[0] || groupListCircle(group);
+  const items=circle.products.filter(p=>!p.privateHistory && productKey(p)===product.key);
+  if (placementPending(circle) || items.length>1) return ambiguous();
+  let item=items[0];
+  if (delta<0) {
+    if (!item || !sharedProduct(circle,item) || item.qty<=boughtQuantity(item)) return;
+    item.qty--;
+  } else {
+    if (item && !sharedProduct(circle,item) && item.qty>(item.bought || 0)) return reviewRequests(circle,item.id);
+    if (matches.length && (!circle.shared || (item && !sharedProduct(circle,item))) &&
+        !confirm(tr('Share local circle details, the selected item and their previews with the group?'))) return;
+    // Copy only missing menu entries. Existing prices, notes and private selections stay local.
+    const known=new Set(circle.products.filter(p=>!p.privateHistory).map(productKey));
+    putProducts(circle,group.products.filter(p=>!known.has(p.key)),'',false);
+    item ||= circle.products.find(p=>!p.privateHistory && productKey(p)===product.key);
+    if (!item) return ambiguous();
+    if (!sharedProduct(circle,item)) splitPrivateReceipt(circle,item,item);
+    item.qty=(item.qty || 0)+1;
+    if (!circle.shared) for (const p of circle.products) p.shared=false;
+    item.shared=true;
+    delete item.keepPrivate;
+    circle.shared=true;
+    if (!matches.length) local.circles.push(circle);
+  }
+  if (dialog.open) dialog.close();
+  modify(true);
+}
 function teamView(board) {
   if (localDemo && !local.demoGroup) return '';
   const shared=board.groups.filter(c=>c.shared).sort((a,b)=>priorityRank(a.priority)-priorityRank(b.priority));
@@ -2036,7 +2095,7 @@ function teamView(board) {
           '<p>'+esc(buyer)+'</p>'+
           '<p>'+esc(tr('Group total')+' · '+tr('To buy')+' × '+remaining)+(bought?' · '+esc(tr('Bought')+' × '+bought):'')+'</p>'+
           teamDemand(p,board.people)+
-          (draft?mini(tr('Not shared × {qty} · Review sharing',{qty:draft.qty-(draft.bought || 0)}),'share-item',draft.id):'')+
+          (draft?mini(tr('Not shared × {qty} · Review sharing',{qty:draft.qty-(draft.bought || 0)}),'share-item',draft.id):groupQuantity(c,p))+
           stockInfo(p,remaining)+shortfallInfo(p,remaining)+(close?pill(tr('Same hall, on your way'),'green'):'')+
           (p.suggested===me() && p.stock!=='sold' && remaining?pill(tr('Priority task for you'),'blue'):'')+
           (ui.mode==='day'?purchaseBatchButton(c,p):'')+taskControls(c,p,board)+'</div></div>';
@@ -2045,6 +2104,7 @@ function teamView(board) {
   return '<div class="stack">'+outings.meetingsCard(board,ui.day)+'<section class="card" id="team-tasks"><div class="card-head"><div><h2>'+tr('Group assignments')+'</h2><p>'+
     esc(dateLabel())+'</p></div></div><div class="panel">'+
     '<p class="panel-text">'+tr(ui.mode==='prep'?'Claim purchases by item. Quantities for the same item are combined.':'Offer to buy a group item on your route. The remaining quantity moves after the current buyer approves.')+'</p>'+
+    (rows?'<p class="form-note">'+tr('Add mine +1 saves the circle and shares your quantity. Claiming a purchase is separate.')+'</p>':'')+
     (rows || '<p class="empty">'+tr('No shared requests yet. Select items and share your requests from the circle list.')+'</p>')+'</div></section>'+catalog+'</div>';
 }
 const paymentRecords = () => snapshot?.payments || [];
@@ -2645,7 +2705,8 @@ function galleryPreview(key) {
   const {circle,product,sample,original}=planningItem(key);
   if (!product && !original) return;
   const item={...original,...product};
-  const art=galleryArtwork(item,circle,!!sample,true);
+  const group=circle?.shared?stateBoard(circle.day).groups.find(g=>g.shared && g.variants.some(v=>v.owner===me() && v.circle.id===circle.id)):null;
+  const art=galleryArtwork(item,circle,!!sample,true,group);
   if (!art) {
     const sheet=matchingMenu(circle,item);
     if (sheet) modal(item.name+' · '+tr(fullMenuLabel),'<a class="menu-sheet" href="'+esc(sheet)+'" target="_blank" rel="noopener">'+localImage(sheet,tr(fullMenuLabel))+'</a>');
@@ -3935,7 +3996,7 @@ function memberClue(candidate) {
 }
 function targetFields(zone, selected) {
   const {candidates} = nearbyMembers(stateBoard(),reports(),ui.day,zone);
-  const suggested = zone ? candidates.find(p=>p.clue && p.score<9 && p.member.activeDays.includes(ui.day)) : undefined;
+  const suggested = zone ? candidates.find(p=>p.clue && p.score<9 && p.member.activeDays.includes(ui.day) && p.member.tickets?.[ui.day]) : undefined;
   const target = selected ?? (suggested?.member.id || '');
   const choices = option('',tr('Anyone in the group can accept'),target)+candidates.map(({member})=>option(member.id,member.name+(member.id===suggested?.member.id?tr('(may be nearby)'):''),target)).join('');
   const clues = candidates.map(p=>'<div class="support-candidate"><strong>'+esc(p.member.name)+'</strong><span>'+esc(memberClue(p))+'</span></div>').join('');
@@ -4176,7 +4237,7 @@ function circleForm(c) {
   const detailsActions=c?'<div class="actions">'+button(tr(mediaLabel),'circle-media',{id:c.id})+revisionButton(c)+convertButton(c)+outings.circleButton(c.id,c.day)+
     (providerAvailable('x') && viewer.paid!==false && !c.shared && (!liveEdition() || trialService.real(c)) && needsPersonalPlacement(c)?button(tr('Look up this booth'),'personal-booth',{id:c.id,icon:'x'}):'')+'</div>'+boothLookupNote(c):'';
   modal(c?.name || tr('Add circle'),form('circle',
-    detailsActions+'<div class="artwork-editor">'+cover(c,true)+'<div class="grow">'+officialCatalogLink(c)+(c?.shared && token && viewer.paid!==false?button(tr('Import a public X cover'),'public-cover',{icon:'x'}):'')+(placementSource(c?.boothSource,c?.x)?'<a class="artwork-source" href="'+esc(placementSource(c.boothSource,c.x))+'" target="_blank" rel="noopener noreferrer">'+tr(postUrl(c.boothSource)?'View the X booth announcement':'View X profile')+' ↗</a>':'')+(c?.coverSource?'<a class="artwork-source" href="'+esc(c.coverSource)+'" target="_blank" rel="noopener noreferrer">'+tr('Original post ↗')+'</a>':'')+imageFile(tr(hasPlanningGroup()?'Circle cover':'Circle cover · On this device'),'cover')+(localArtwork('circle',c?.id)?check(tr('Remove cover'),'remove-cover'):'')+'</div></div>'+
+    detailsActions+'<div class="artwork-editor">'+cover(c && group && !c.cover?{...c,cover:group.cover,preview:group.preview}:c,true)+'<div class="grow">'+officialCatalogLink(c)+(c?.shared && token && viewer.paid!==false?button(tr('Import a public X cover'),'public-cover',{icon:'x'}):'')+(placementSource(c?.boothSource,c?.x)?'<a class="artwork-source" href="'+esc(placementSource(c.boothSource,c.x))+'" target="_blank" rel="noopener noreferrer">'+tr(postUrl(c.boothSource)?'View the X booth announcement':'View X profile')+' ↗</a>':'')+(c?.coverSource?'<a class="artwork-source" href="'+esc(c.coverSource)+'" target="_blank" rel="noopener noreferrer">'+tr('Original post ↗')+'</a>':'')+imageFile(tr(hasPlanningGroup()?'Circle cover':'Circle cover · On this device'),'cover')+(localArtwork('circle',c?.id)?check(tr('Remove cover'),'remove-cover'):'')+'</div></div>'+
     '<div class="fields circle-names">'+input(tr('Circle name'),'name',c?.name,'required maxlength="160"')+
     input(tr('Lead creator (pen name)'),'artist',c && circleArtist(c),'maxlength="160"')+'</div>'+
     (c?.reviewBooth?'<p class="form-note">'+esc(tr(priorBoothNote))+'</p>':'')+
@@ -4206,8 +4267,9 @@ function circleForm(c) {
 }
 function peerCircle(group) {
   const identity=teamIdentity(group);
+  const pending=pendingTeamItems(group);
   modal(identity.title,teamCover(group,true)+identity.meta+'<p class="panel-text">'+esc([DAYS[group.day-1],group.hall?zoneLabel(group.hall):'',group.booth].filter(Boolean).join(' · '))+' · '+pill(tr('Shared'),'blue')+'</p>'+
-    group.products.map(p=>'<div class="payment">'+teamProductThumb(group,p)+'<div class="grow"><strong>'+esc(p.name)+'</strong><p>'+[p.kind==='set'?tr('Set'):tr('Single'),p.price==null?tr('Unconfirmed price'):yen(p.price)].join(' · ')+'</p></div>'+stockBadge(p,true)+'</div>').join('')+
+    group.products.map(p=>'<div class="payment">'+teamProductThumb(group,p)+'<div class="grow"><strong>'+esc(p.name)+'</strong><p>'+[p.kind==='set'?tr('Set'):tr('Single'),p.price==null?tr('Unconfirmed price'):yen(p.price)].join(' · ')+'</p>'+(ui.tab==='team' && !pending.has(p.key)?groupQuantity(group,p):'')+'</div>'+stockBadge(p,true)+'</div>').join('')+
     '<div class="dialog-actions">'+outings.circleButton(group.variants[0].circle.id,group.day)+button(tr('Add to my shopping list'),'follow',{id:group.variants[0].circle.id,day:group.day,class:'primary'})+'</div>');
 }
 function productForm(c,p) {
@@ -4711,6 +4773,7 @@ async function act(action,target,day=ui.day) {
       focusRouteDay(day,point);
     }
   }
+  else if (action==='team-plus' || action==='team-minus') changeGroupQuantity(target,day,action==='team-plus'?1:-1);
   else if (action==='share-item') reviewRequests(local.circles.find(c=>c.products.some(p=>p.id===target)),target);
   else if (action==='share-requests') reviewRequests(local.circles.find(c=>c.id===target));
   else if (action==='manage-group' || (action==='nav' && target==='team')) {
@@ -4886,7 +4949,7 @@ async function act(action,target,day=ui.day) {
     if (!group) return;
     const existing=local.circles.find(c=>sameCircle(c,group));
     if (existing) { circleForm(existing); return; }
-    const circle={id:id(),name:group.name,artist:group.artist,day:group.day,hall:group.hall,booth:group.booth,priority:group.priority,shared:false,x:group.x,memo:'',products:[]};
+    const circle=groupListCircle(group);
     putProducts(circle,group.products,'',false);
     local.circles.push(circle); modify(); circleForm(circle);
   } else if (action==='circle-delete') {

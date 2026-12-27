@@ -49,7 +49,8 @@ export function demoGroup(event) {
         {id:id+'-print',name:titles[index]+' ポストカード',kind:'single',price:200,qty:index%4===0?1:0,bought:0,stock:'available'},
       ]};
   });
-  const members = buyers.map((id,i) => ({id,name:['','ミオ','レン','ソラ'][i],circles:[],claims:{},checks:{}}));
+  const members = buyers.map((id,i) => ({id,name:['','ミオ','レン','ソラ'][i],
+    tickets:i?Object.fromEntries(circles.map(c=>[c.day,'am'])):{},circles:[],claims:{},checks:{}}));
   const claims = {};
   for (const [index,circle] of circles.entries()) {
     if (!circle.shared) continue;

@@ -122,6 +122,10 @@ try {
         }
       }
       await nav('route');
+      await page.locator('.date-ticket [data-action=profile]').click();
+      for (const ticket of await modal.locator('select[name^=ticket]').all()) await ticket.selectOption('am');
+      await submit('profile');
+      await modal.waitFor({state:'hidden'});
       const picker=page.locator('#venue-hall');
       for (const hall of ['all','东1','东2','all']) {
         if (await picker.inputValue()===hall) continue;

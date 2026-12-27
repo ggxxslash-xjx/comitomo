@@ -98,7 +98,37 @@ test('unsupported tickets are undecided in group planning', () => {
   const buyer = {id:'buyer', name:'Buyer', activeDays:[2], tickets:{2:'early'}, circles:[]};
   const board = buildBoard(owner, [owner, buyer], owner.id, 2);
   assert.deepEqual(board.people.find(p => p.id === owner.id).tickets, {});
-  assert.equal(board.groups[0].products[0].suggested, owner.id);
+  assert.equal(board.groups[0].products[0].suggested, buyer.id);
+});
+
+test('group routes require a same-day ticket and attendance without dropping requests or explicit claims',()=>{
+  const shared=circle('shared',{shared:true,assignee:'owner',products:[product('book')]});
+  const own=circle('own',{booth:'ア-05a',products:[product('private')]});
+  const owner={id:'owner',circles:[shared,own],activeDays:[1,2],tickets:{1:'early'}};
+  const helper={id:'helper',circles:[],activeDays:[2],tickets:{2:'pm'}};
+  const absent={id:'absent',circles:[],activeDays:[1],tickets:{2:'early'}};
+  const plan=(tasks=[])=>buildBoard(owner,[owner,helper,absent],owner.id,2,{},tasks);
+  const route=(board,id)=>makeRoute(board,id,{},new Set()).map(c=>c.name);
+  const initial=plan();
+  const group=initial.groups.find(c=>c.shared);
+  const order=group.products[0];
+  assert.equal(order.suggested,'helper');
+  assert.equal(order.lines[0].owner,'owner');
+  assert.equal(order.lines[0].qty,1);
+  assert.deepEqual(route(initial,'owner'),['own']);
+  assert.deepEqual(route(initial,'helper'),['shared']);
+  assert.deepEqual(route(initial,'absent'),[]);
+  delete helper.tickets;
+  const waiting=plan();
+  assert.equal(waiting.groups.find(c=>c.shared).products[0].buyer,'');
+  assert.deepEqual(route(waiting,'owner'),['own']);
+  const accepted=plan([{day:2,key:purchaseTaskKey(group,order),buyer:'helper'}]);
+  assert.deepEqual(route(accepted,'helper'),['shared']);
+  helper.claims={'owner:book':{qty:1,paid:700,at:1}};
+  assert.equal(plan().groups.find(c=>c.shared).products[0].lines[0].bought,1);
+  delete helper.claims;
+  owner.tickets[2]='am';
+  assert.equal(plan().groups.find(c=>c.shared).products[0].buyer,'owner');
 });
 
 test('each edition closes at Tokyo midnight after its final day',()=>{

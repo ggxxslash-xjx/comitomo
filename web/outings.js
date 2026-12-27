@@ -1,7 +1,7 @@
 import {t} from './locale.js';
 import {circleInitial} from './artwork.js';
 import {giftPolicies,scheduleStates,queueStates,queueLifetime,meetingPoints,clockMinutes,publicLink,effectiveBoothInfo,visitPlan,eventClock} from './day-plans.js';
-import {id,person,postUrl,priorityRank} from './core.js';
+import {id,person,postUrl,priorityRank,yen} from './core.js';
 import {zoneLabel} from './support.js';
 import {venueRoute,hallsFor} from './venue.js';
 import {bindMeetingPicker,pinLabel} from './venue-view.js';
@@ -18,6 +18,45 @@ const emptyCoordination={queues:[],meetings:[],replies:[]};
 const timeLabel=time=>time?time+' JST':'';
 const timingText=info=>[t(info.estimated?'Estimated closing':timingLabel[info.status]),timeLabel(info.time)].filter(Boolean).join(' · ');
 export const outingNoticeText=notice=>notice.type==='timing'?timingText(notice):t(giftLabel[notice.policy]);
+
+// Price the outstanding copies at each member's planned price, like the route.
+// An unknown amount must not be mistaken for a free copy.
+function sheetTotal(items) {
+  let amount=0, unknown=0, qty=0;
+  for (const item of items) if (!item.sold) {
+    amount+=item.amount;
+    unknown+=item.unknown;
+    qty+=item.qty;
+  }
+  if (!qty) return '';
+  return unknown===qty?t('Price to confirm'):yen(amount)+(unknown?' + '+t('{count} unpriced',{count:unknown}):'');
+}
+
+export function sheetItem(p,lines,people,me,personal) {
+  const units=new Map(), owners=new Map();
+  let amount=0, qty=0, unknown=0;
+  for (const line of lines) {
+    const n=line.qty-line.bought, unit=line.product.price ?? p.price ?? null;
+    qty+=n;
+    units.set(unit,(units.get(unit)||0)+n);
+    owners.set(line.owner,(owners.get(line.owner)||0)+n);
+    if (unit===null) unknown+=n;
+    else amount+=n*unit;
+  }
+  const sold=p.stock==='sold';
+  const terms=Array.from(units,([unit,n])=>(unit===null?t('Price to confirm'):yen(unit))+' × '+n);
+  const price=terms.join(' + ')+(qty>1 && !unknown && !sold?' = '+yen(amount):'');
+  const notes=[];
+  if (sold) notes.push(t('Sold out'));
+  else if (p.task?.buyer && p.task.buyer===p.buyer) {
+    if (personal && p.buyer!==me) notes.push(t('{name} buys for me',{name:person(people,p.buyer)})+' × '+qty);
+    if (!personal && p.buyer===me) {
+      for (const [owner,n] of owners) if (owner!==me) notes.push(t('I buy for {name}',{name:person(people,owner)})+' × '+n);
+      if (notes.length && owners.has(me)) notes.unshift(t('For myself')+' × '+owners.get(me));
+    }
+  }
+  return {name:p.name,qty,unknown,amount,price,sold,note:notes.join(' · ')};
+}
 
 // A followed circle can have separate shared and personal groups on the board.
 function browsingStops(board,buyer) {
@@ -270,9 +309,11 @@ export function createOutings(app,markup) {
     // A proposed buyer may never accept the task. Recompute the route with
     // each outstanding copy assigned to its owner until an item claim exists.
     // Keep the live board intact, including its suggestions for the team UI.
+    const member=board.people.find(p=>p.id===me);
+    const attending=member?.activeDays.includes(day) && member.tickets?.[day];
     const groupsForSheet=board.groups.map(group=>({...group,products:group.products.map(p=>{
       const claimed=p.task?.buyer && p.task.buyer===p.buyer;
-      return {...p,lines:p.lines.map(line=>({...line,buyer:claimed?p.buyer:line.owner}))};
+      return {...p,lines:p.lines.map(line=>({...line,buyer:claimed?p.buyer:group.shared && !attending?'':line.owner}))};
     })}));
     const ownRoute=app.route(day,{...board,groups:groupsForSheet},me);
     const {open,start}=ownRoute;
@@ -285,21 +326,16 @@ export function createOutings(app,markup) {
       for (const p of group.products) {
         const lines=p.lines.filter(l=>(personal?l.owner:l.buyer)===me && l.qty>l.bought);
         if (!lines.length || !personal && p.stock==='sold') continue;
-        const qty=lines.reduce((n,l)=>n+l.qty-l.bought,0);
-        // A route suggestion or circle assignment is not an accepted item task.
-        const buyer=p.task?.buyer;
-        const confirmed=buyer && buyer===p.buyer && buyer!==me;
-        const note=personal?[p.stock==='sold'?t('Sold out'):'',confirmed?person(board.people,buyer):''].filter(Boolean).join(' · '):'';
         const ids=[...lines.map(l=>l.product.id),p.id];
         const image=p.adult || lines.some(l=>l.product.adult)?'':await thumbnail('product',ids);
-        items.push({name:p.name,qty,note,image});
+        items.push({...sheetItem(p,lines,board.people,me,personal),image});
       }
       if (personal && !items.length) return null;
       const booth=[hall?zoneLabel(hall):'',group.booth].filter(Boolean).join(' · ') || t('Booth not set');
       const badge=personal && group.priority==='must'?t('Must buy'):ownRoute.visits.get(group.key)?.browse?t('Browse only'):'';
       const circles=group.variants.map(v=>v.circle);
       const cover=await thumbnail('circle',circles.filter(c=>!c.bookCover).map(c=>c.id));
-      return {name:group.name,index,booth,badge,cover,initial:cover?'':circleInitial(group.name),items};
+      return {name:group.name,index,booth,badge,cover,total:sheetTotal(items),initial:cover?'':circleInitial(group.name),items};
     }
     for (const {stop,index,location} of route.mapped) {
       const hall=location?.hall || '';
@@ -316,8 +352,21 @@ export function createOutings(app,markup) {
     }));
     const groups=[...board.groups].sort((a,b)=>priorityRank(a.priority)-priorityRank(b.priority));
     const personal=await Promise.all(groups.map(g=>stopCard(g,g.hall,null,true)));
+    // Keep accepted orders visible even if a stop was skipped or is blocked.
+    const onRoute=new Set(open.map(c=>c.key));
+    const outside=await Promise.all(groupsForSheet.filter(g=>!onRoute.has(g.key) && g.products.some(p=>
+      p.stock!=='sold' && p.lines.some(l=>l.owner!==me && l.buyer===me && l.qty>l.bought)
+    )).map(g=>stopCard(g,g.hall,null,false)));
+    // These are overlapping views, so never add their totals together.
+    const atBooths=sheetTotal([...floors.flatMap(f=>f.cards),...outside].flatMap(c=>c.items));
+    const mine=sheetTotal(personal.flatMap(c=>c?.items || []));
     const sections=[
+      {heading:t('Estimated remaining costs'),rows:[
+        atBooths && t('I pay at booths (including orders for others)')+' · '+atBooths,
+        mine && t('My items (including orders placed with others)')+' · '+mine
+      ].filter(Boolean)},
       ...floors,
+      {heading:t('Accepted requests outside the route'),cards:outside,rows:[]},
       {heading:t('My remaining purchases'),cards:personal.filter(Boolean),rows:[]},
       {heading:t('Packing and booth visit reminders'),rows:[
         ...ownRoute.revisits.map(({at,name})=>t('Revisit at {time}',{time:new Date(at).toTimeString().slice(0,5)})+' · '+name),
@@ -334,8 +383,10 @@ export function createOutings(app,markup) {
     const cover=c=>thumb(c.cover,'sheet-cover') || '<span class="sheet-cover empty-cover" aria-hidden="true"><b>'+esc(c.initial)+'</b></span>';
     const card=c=>'<article class="sheet-card"><header>'+cover(c)+'<div>'+
       '<small>'+esc([c.booth,c.badge].filter(Boolean).join(' · '))+'</small><h3>'+
-      (c.index?'<span class="sheet-index">'+c.index+'</span>':'')+esc(c.name)+'</h3></div></header>'+
+      (c.index?'<span class="sheet-index">'+c.index+'</span>':'')+esc(c.name)+'</h3>'+
+      (c.total?'<span class="sheet-price">'+esc(t('To buy total')+' '+c.total)+'</span>':'')+'</div></header>'+
       c.items.map(p=>'<div class="sheet-item">'+thumb(p.image,'sheet-thumb')+'<div><b>'+esc(p.name)+'</b>'+
+        '<span class="sheet-price">'+esc(p.price)+'</span>'+
         (p.note?'<small>'+esc(p.note)+'</small>':'')+'</div><strong>× '+p.qty+'</strong></div>').join('')+'</article>';
     return '<h1>'+esc(plan.title)+'</h1><p>'+esc(plan.subtitle)+'</p>'+plan.sections.map(s=>
       '<section><h2>'+esc(s.heading)+'</h2>'+(s.map?'<img class="outing-floor" src="'+s.map.src+'" width="'+s.map.width+'" height="'+s.map.height+'" alt="'+esc(s.heading)+'">':'')+

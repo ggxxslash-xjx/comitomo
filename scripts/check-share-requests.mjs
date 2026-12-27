@@ -109,8 +109,31 @@ for (const engine of [webkit,chromium]) {
     // Following a circle copies its menu privately. The assigned buyer and
     // the members requesting copies are different roles.
     const book=(p,index=3)=>team(p).filter({hasText:names[index]});
-    assert.match(await book(b).innerText(),/Suggested buyer Owner/);
+    assert.match(await book(b).innerText(),/No buyer assigned/);
     assert.deepEqual(await book(b).locator('.team-demand').allInnerTexts(),['Owner · To buy × 1']);
+    // A member with no personal catalog can request one copy without claiming the task.
+    const peerRow=b.locator('#rows .circle-entry').filter({hasText:'Fixture Studio'});
+    await act(book(b),'team-plus').click();
+    await check(b,4);await check(a,4);
+    assert.deepEqual((await book(a).locator('.team-demand').allInnerTexts()).sort(),['Owner · To buy × 1','Peer · To buy × 1']);
+    await b.reload();await nav(b,'circles');await day(b,3);
+    await peerRow.waitFor();
+    assert.equal(await peerRow.locator('.gallery-product').count(),4);
+    assert.equal(await peerRow.locator('[data-plan-change=select]:checked').count(),1);
+    await peerRow.locator('.cover-tile [data-team-image]').waitFor();
+    await peerRow.locator('.gallery-product.selected .gallery-image').click();
+    await dlg(b).locator('img[data-team-image]').waitFor();await close(b);
+    await check(b,4);
+    await act(book(b),'team-plus').click();await check(b,4);await check(a,4);
+    assert.match(await book(a).innerText(),/Peer · To buy × 2/);
+    assert.match(await book(a).innerText(),/Group total · To buy × 3/);
+    await act(book(b),'team-minus').click();await act(book(b),'team-minus').click();
+    await check(b,4);await check(a,4);
+    assert.deepEqual(await book(a).locator('.team-demand').allInnerTexts(),['Owner · To buy × 1']);
+    await nav(b,'circles');await day(b,3);await act(peerRow,'circle-open').click();
+    b.once('dialog',prompt=>prompt.accept());
+    await act(dlg(b),'circle-delete').click();await dlg(b).waitFor({state:'hidden'});
+    await check(b,4);
     await act(b.locator('.team-circle-row'),'circle-open').click();await act(dlg(b),'follow').click();
     for (const n of [3,4]) await dlg(b).locator('.plan-item').filter({hasText:names[n]}).locator('[data-plan-change=select]').check();
     await close(b);await check(b,4);
@@ -131,6 +154,19 @@ for (const engine of [webkit,chromium]) {
     assert.equal(await book(b).locator('[data-action=share-item]').count(),0);
     assert.equal(await book(b,4).locator('[data-action=share-item]').count(),1);
     const hallItem=page=>dlg(page).locator('.sheet-card:has(.sheet-index) .sheet-item').filter({hasText:names[3]});
+    await nav(b,'route');
+    assert.equal(await b.locator('#buyer option').count(),1);
+    await act(b,'outing-export').click();
+    assert.equal(await hallItem(b).count(),0);
+    await dlg(b).locator('.sheet-item').filter({hasText:names[3]}).waitFor();
+    await close(b);
+    for (const page of [a,b]) {
+      await nav(page,'team');await act(page,'profile').click();
+      await field(page,'ticket3').selectOption('am');await submit(page,'profile');
+      await dlg(page).waitFor({state:'hidden'});await check(page,4);
+    }
+    await check(a,4);
+    await nav(a,'route');assert.equal(await a.locator('#buyer option').count(),2);
     // Both people want this item, but neither has accepted the suggested assignment.
     for (const page of [a,b]) {
       await nav(page,'route');await act(page,'outing-export').click();
@@ -156,10 +192,10 @@ for (const engine of [webkit,chromium]) {
       assert.match(await item.innerText(),/× 1/);
       assert.deepEqual(await hallItem(a).locator('strong').allTextContents(),claimed?[]:['× 1']);
       assert.match(await dlg(a).innerText(),/Static copy/);
-      assert.deepEqual(await shopping.locator('.sheet-item small').allTextContents(),claimed?['Peer']:[]);
+      assert.deepEqual(await shopping.locator('.sheet-item small').allTextContents(),claimed?['Peer buys for me × 1']:[]);
       await a.evaluate(()=>{
         window.print=()=>{
-          window.floorItems=[...document.querySelectorAll('#printed-day-plan .sheet-card:has(.sheet-index) .sheet-item')].map(n=>n.textContent);
+          window.floorItems=[...document.querySelectorAll('#printed-day-plan .sheet-card:has(.sheet-index) .sheet-item')].map(n=>n.querySelector('b').textContent+n.querySelector('strong').textContent);
           window.printed=[...document.querySelectorAll('#printed-day-plan .sheet-item small')].map(n=>n.textContent);};
         window.printed=null;
         window.drawn=[];
@@ -168,14 +204,15 @@ for (const engine of [webkit,chromium]) {
         ctx.fillText=function(text,...args){window.drawn.push(text);return window.originalText.call(this,text,...args);};
       });
       await act(dlg(a),'outing-print').click();await a.waitForFunction(()=>window.printed!==null);
-      assert.deepEqual(await a.evaluate(()=>window.printed),claimed?['Peer']:[]);
+      assert.deepEqual(await a.evaluate(()=>window.printed),claimed?['Peer buys for me × 1']:[]);
       assert.deepEqual((await a.evaluate(()=>window.floorItems)).filter(s=>s.startsWith(names[3])),claimed?[]:[names[3]+'× 1']);
       const download=a.waitForEvent('download');await act(dlg(a),'outing-png').click();
       assert.match((await download).suggestedFilename(),/\.png$/);
       const drawn=await a.evaluate(()=>{CanvasRenderingContext2D.prototype.fillText=window.originalText;return window.drawn;});
       assert.equal(drawn.filter(s=>s===names[3]).length,claimed?1:2);
       assert.ok(drawn.some(s=>s.includes('Static copy')));
-      assert.equal(drawn.filter(text=>text==='Peer').length,claimed?1:0);
+      assert.ok(drawn.includes('¥500 × 1'));
+      assert.equal(drawn.filter(text=>text==='Peer buys for me × 1').length,claimed?1:0);
       await close(a);
     }
     await sheet(false);
@@ -183,6 +220,8 @@ for (const engine of [webkit,chromium]) {
     await nav(b,'route');await act(b,'outing-export').click();
     await hallItem(b).waitFor();
     assert.deepEqual(await hallItem(b).locator('strong').allTextContents(),['× 2']);
+    assert.match(await hallItem(b).innerText(),/I buy for Owner × 1/);
+    assert.equal(await hallItem(b).locator('.sheet-price').innerText(),'¥500 × 2 = ¥1,000');
     await close(b);await nav(b,'team');
     await task('release');await sheet(false);
     // The first contributor converts one shared request and one private item.

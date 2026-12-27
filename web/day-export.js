@@ -1,3 +1,4 @@
+import {t} from './locale.js';
 import {localArtwork} from './artwork.js';
 import {demoArtwork} from './demo-group.js';
 import {aisleRadius,aisleSymbols,floorView,regionImage,regionBounds} from './venue.js';
@@ -140,6 +141,7 @@ export async function exportPlanImage(plan, filename) {
     draw.push(()=>ctx.restore());
     write([c.booth,c.badge].filter(Boolean).join(' · '),22,'#586375',600,2,x,1004-x);
     write((c.index?c.index+'.  ':'')+c.name,32,'#172b41',700,0,x,1004-x);
+    if (c.total) write(t('To buy total')+' '+c.total,24,'#25476a',700,0,x,1004-x);
     y=Math.max(y,top+72)+12;
     for (const item of c.items) {
       const divider=y;
@@ -149,7 +151,8 @@ export async function exportPlanImage(plan, filename) {
       if (item.image) await picture(item.image,76,y,54,54);
       label('× '+item.qty,1004,y,'bold 29px system-ui, sans-serif','#25476a','right');
       write(item.name,28,'#263d50',600,0,left,896-left);
-      if (item.note) write(item.note,22,'#586375',500,0,left,896-left);
+      write(item.price,23,'#25476a',600,0,left,1004-left);
+      if (item.note) write(item.note,22,'#586375',500,0,left,1004-left);
       y=Math.max(y,row+(item.image?54:0))+12;
     }
     const height=y-start;

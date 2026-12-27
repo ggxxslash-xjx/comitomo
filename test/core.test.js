@@ -4,7 +4,7 @@ import {buildBoard,ledger,settlement,makeRoute,parseCatalog,plannedPurchases,pos
 
 const item=(id,name,price,qty,stock='available',kind='single')=>({id,name,price,qty,stock,kind,bought:0,paid:null});
 const stop=(id,name,hall,booth,products,shared=true,extra={})=>({id,name,hall,booth,products,shared,day:2,priority:'normal',...extra});
-const member=(id,circles,claims={})=>({id,name:id,circles,claims,starts:{2:'东1'},activeDays:[2]});
+const member=(id,circles,claims={})=>({id,name:id,circles,claims,starts:{2:'东1'},tickets:{2:'am'},activeDays:[2]});
 
 test('shows all selected days in order, including personal items and excluding purchase history',()=>{
   const first=stop('first','Day one','南1','a-39ab',[item('a','Shirt',3000,2),item('a0','Skipped',500,0)],false,{day:1});

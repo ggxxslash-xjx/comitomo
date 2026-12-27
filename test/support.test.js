@@ -25,6 +25,7 @@ test('uses coarse GPS zones and rejects ambiguous or distant fixes',()=>{
 
 test('ranks recent reports and shared completion, with a shared-route fallback',()=>{
   const [a,b,c]=structuredClone(members);
+  b.tickets={2:'am'}; c.tickets={2:'pm'};
   a.circles=[stop('sharedWest','西1','b'),stop('sharedEast','东2','c')];
   b.completed=[{circleId:'sharedWest',at:now-120000,shared:true}];
   c.circles=[stop('private','东7','c',false)];

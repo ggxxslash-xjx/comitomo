@@ -34,6 +34,10 @@ for (const engine of [chromium,webkit]) {
     const expected=await preview.textContent();
     assert.match(expected,/Fixture Studio/);
     assert.match(expected,/Sample Book/);
+    const labels=['¥750 × 2 = ¥1,500','Remaining total ¥1,500'];
+    for (const label of labels) assert.ok(expected.includes(label));
+    const budget=await preview.locator('section').filter({hasText:'Estimated remaining costs'}).innerText();
+    assert.ok(budget.includes('¥1,500') && !budget.includes('¥3,000'));
     for (const n of [1,2]) {
       await act(dlg(page),'outing-print').click();
       await page.waitForFunction(n=>window.printCalls===n,n);
@@ -50,9 +54,16 @@ for (const engine of [chromium,webkit]) {
       await page.emulateMedia({media:'screen'});
       assert.equal(await paper.isVisible(),false);
     }
+    await page.evaluate(()=>{
+      const ctx=CanvasRenderingContext2D.prototype, draw=ctx.fillText;
+      window.pngText=[];
+      ctx.fillText=function(value,...args){window.pngText.push(value);return draw.call(this,value,...args);};
+    });
     const png=page.waitForEvent('download');
     await act(dlg(page),'outing-png').click();
     assert.equal((await readFile(await (await png).path())).subarray(1,4).toString(),'PNG');
+    const drawn=await page.evaluate(()=>window.pngText);
+    for (const label of labels) assert.ok(drawn.includes(label));
     await close(page);
     await paper.waitFor({state:'detached'});
     console.log(engine.name()+': delayed print, maps, retry, PNG, and preview cleanup passed');

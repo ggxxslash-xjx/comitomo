@@ -770,7 +770,10 @@ export function buildBoard(local, members, myId, day, overrides = {}, tasks = []
     }
   }
   const counts = Object.fromEntries(people.map(p => [p.id, 0]));
-  const pool=people.filter(p=>p.activeDays.includes(day));
+  // Attendance defaults to every day. Require a ticket for that day before
+  // suggesting group work, but keep volunteered tasks and personal shopping.
+  const attending=people.filter(p=>p.activeDays.includes(day));
+  const pool=attending.filter(p=>!members.length || p.tickets[day]);
   const taskByKey=new Map(tasks.filter(task=>task.day===day).map(task=>[task.key,task]));
   const shortages=new Map();
   for (const member of [{id:myId,shortfalls:local.shortfalls},...remote]) {
@@ -796,7 +799,7 @@ export function buildBoard(local, members, myId, day, overrides = {}, tasks = []
     c.buyer=!c.shared?myId:available(overrides[c.key])?overrides[c.key]:assigned || '';
     for (const p of c.products) {
       const task=c.shared?taskByKey.get(purchaseTaskKey(c,p)):null;
-      const claimed=task?.buyer && available(task.buyer);
+      const claimed=task?.buyer && attending.some(person=>person.id===task.buyer);
       p.buyer=claimed?task.buyer:c.buyer;
       p.explicit=!!(claimed || assigned);
       p.task=task;
