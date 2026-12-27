@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Check multi-page menu headings separately from older releases.": ["複数ページのお品書きで、開催回と既刊の初出を区別します。", "多页品书按各页标题核对届次，区分本届品书和旧刊首发信息。", "多頁品書按各頁標題核對屆次，區分本屆品書和舊刊首發資訊。", "Check multi-page menu headings separately from older releases.", "여러 장의 품목표에서 행사 회차와 구간의 초판 발매 시기를 구분합니다."],
   "Choose which favorite colors to import from CSV.": ["CSVから取り込むお気に入りの色を選べるようになりました。", "CSV 导入支持按收藏颜色筛选，只导入勾选的颜色。", "CSV 匯入支援依收藏顏色篩選，只匯入勾選的顏色。", "Choose which favorite colors to import from CSV.", "CSV에서 가져올 즐겨찾기 색상을 선택할 수 있습니다."],
   "Colors to import": ["取り込む色", "要导入的颜色", "要匯入的顏色", "Colors to import", "가져올 색상"],
   "Only checked colors will be imported. Choosing a priority also checks that color.": ["チェックした色だけを取り込みます。優先度を選ぶと、その色にもチェックが入ります。", "只导入勾选的颜色。设置光顾标签时会同时勾选该颜色。", "只匯入勾選的顏色。設定造訪優先度時會一併勾選該顏色。", "Only checked colors will be imported. Choosing a priority also checks that color.", "체크한 색상만 가져옵니다. 우선순위를 선택하면 해당 색상도 체크됩니다."],
@@ -593,6 +594,7 @@ export const translations = {
   "Confirm this edition’s date and booth before sharing the circle.": ["今回の参加日と配置を確認してからサークルを共有してください。","请先确认本届日期和摊位，再共享社团。","請先確認這一屆的參展日和攤位，再共享社團。","Confirm this edition’s date and booth before sharing the circle.","이번 회차의 참가일과 부스를 확인한 뒤 서클을 공유하세요."],
   "Attendance, tickets and starting halls saved.": ["参加日・入場券・出発地を保存しました。","已保存出席安排、票种和起点。","已儲存出席安排、票種和起點。","Attendance, tickets and starting halls saved.","참가일, 입장권 및 출발 위치를 저장했습니다."],
   "Priority task for you": ["優先して引き受ける候補","建议优先接单","建議優先接單","Priority task for you","우선 구매 추천"],
+  "Could not confirm the event on the menu images. Nothing was imported. Check the original post.": ["お品書き画像の開催回を確認できなかったため、取り込んでいません。元の投稿をご確認ください。","无法确认品书图片是否属于本届，未导入。请核对原帖。","無法確認品書圖片是否屬於本屆，未匯入。請核對原貼文。","Could not confirm the event on the menu images. Nothing was imported. Check the original post.","품목표 이미지의 행사 회차를 확인할 수 없어 가져오지 않았습니다. 원본 게시물을 확인하세요."],
   "This X post names a different edition.": ["このX投稿には別の開催回が記載されています。","这条 X 帖文标注的是其他届次。","這則 X 貼文標示的是其他屆次。","This X post names a different edition.","이 X 게시물에는 다른 회차가 표시되어 있습니다."],
   "Day {day}": ["{day}日目","第 {day} 天","第 {day} 天","Day {day}","{day}일차"],
   "Stop {number}": ["{number}番目のスペース","第 {number} 站","第 {number} 站","Stop {number}","{number}번 방문 지점"],

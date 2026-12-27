@@ -239,7 +239,8 @@ test('recovers a C109 menu, its new-book cover and item crop from a caption that
     assert.equal(input.reasoning.effort,'low');assert.equal(input.model,'gpt-6.2-sol');
     assert.equal(input.store,false);ai++;
     const item={name:'例示本',kind:'single',price:500,purchasable:true,imageIndex:0,imageBox:box};
-    const analysis={items:[item],newBookCover:{imageIndex:0,imageBox:box}};
+    const analysis={items:[item],newBookCover:{imageIndex:0,imageBox:box},conflictingEvent:false,
+      pageEvents:['current_with_backlist','current','continuation']};
     return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify(analysis)}]}]});
   });
   const path='/api/personal/artwork';
@@ -355,7 +356,8 @@ test('X discovery rejects COMITIA metadata before AI and rejects a conflicting p
   for (const [path,extra] of [['/api/public-catalog/discover',{}],['/api/personal/artwork',{menu:true}]]) {
     const response=await call(path,extra);
     assert.equal(response.status,400);
-    assert.deepEqual(await response.json(),{error:'This X post names a different edition.'});
+    assert.deepEqual(await response.json(),{error:'Could not confirm the event on the menu images. Nothing was imported. Check the original post.',
+      ...(path==='/api/personal/artwork'?{reviewSource:source}:{})});
   }
   assert.equal(ai,2);
 });
@@ -454,4 +456,48 @@ test('retry verifies only the saved post and distinguishes no items, timeouts an
   assert.ok(limit.analysisRetryAt>Date.now());
   assert.equal(ai,3);
   assert.deepEqual(reads,Array(5).fill('/2/tweets/778899'));
+});
+
+test('two-page import distinguishes older books from conflicting poster headings in a single pass',async t=>{
+  t.mock.method(Date,'now',()=>Date.UTC(2026,11,27));
+  const account='qa_winter',source='https://x.com/i/web/status/99001';
+  const data={id:'99001',author_id:'42',created_at:'2026-12-24T10:00:00Z',
+    text:'C109のお品書きです！\n架空文庫の新刊と既刊です！\n#C109お品書き',attachments:{media_keys:['a','b']}};
+  const media=['a','b'].map(media_key=>({media_key,type:'photo',url:'https://pbs.twimg.com/media/'+media_key+'.jpg'}));
+  const items=media.map((m,i)=>({name:'架空本'+i,price:500,purchasable:true,imageIndex:i,imageBox:[0,0,250,400]}));
+  const db={prepare:()=>({bind:()=>({first:()=>null,run:()=>({meta:{changes:1}})})})};
+  let calls=0,result;
+  const env={DB:db,COMITOMO_LOCAL_DEVELOPMENT:true,X_BEARER_TOKEN:'mock',OPENAI_API_KEY:'mock'};
+  t.mock.method(globalThis,'fetch',async (target,init)=>{
+    if (new URL(target).hostname==='api.x.com') return Response.json({data,includes:{users:[{id:'42',username:account}],media}});
+    calls++;
+    const req=JSON.parse(init.body);
+    assert.match(req.instructions,/earlier releases/);
+    assert.deepEqual(req.text.format.schema.required.slice(0,1),['pageEvents']);
+    assert.equal(req.text.format.schema.properties.pageEvents.maxItems,2);
+    assert.equal(req.input[0].content.filter(c=>c.type==='input_image').length,2);
+    return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({items,...result})}]}]});
+  });
+  for (const path of ['/api/public-catalog/discover','/api/personal/artwork']) {
+    const call=()=>api(new Request('https://example.test'+path,{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({event:'C109',account,menu:true,source,refresh:true})}),env,path);
+    result={pageEvents:['current_with_backlist','current'],conflictingEvent:false};
+    const success=await call();
+    assert.equal(success.status,200);
+    const menu=await success.json();
+    assert.equal(menu.menuArt.pages.length,1);
+    assert.equal(menu.items.length,2);
+    for (const bad of [{conflictingEvent:true},{pageEvents:['conflict','current']},{pageEvents:['current']}]) {
+      result={pageEvents:['current_with_backlist','current'],conflictingEvent:false,...bad};
+      const blocked=await call();
+      assert.equal(blocked.status,400);
+      const body=await blocked.json();
+      assert.match(body.error,/menu images/);
+      assert.equal(body.items,undefined);
+      assert.equal(body.menuArt,undefined);
+      if (path==='/api/personal/artwork') assert.equal(body.reviewSource,source);
+    }
+    assert.equal(calls,4);
+    calls=0;
+  }
 });

@@ -70,6 +70,7 @@ async function liveRequest(path,data){
  }catch{throw Object.assign(Error(tr('Live unavailable')),{code:503})}
  trackTrialQuota(payload)
  if(!response.ok||!payload.result){
+   if(payload.error==='menu_event')throw Object.assign(Error(tr(matchMessages.imageConflict)),{code:400,data:{reviewSource:postUrl(payload.reviewSource)}})
    const key=payload.error==='limit'?'Personal paused':payload.error==='full'?'Cloud paused':payload.error==='wait'?'Cloud wait':'Live unavailable'
    throw Object.assign(Error(tr(key)),{code:response.status})
  }

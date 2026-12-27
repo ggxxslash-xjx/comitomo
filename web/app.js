@@ -2716,7 +2716,7 @@ function planChange(control,operation) {
   if (circle && dialog.open && currentModal.cid===circle.id) refreshShareOptions(circle);
 }
 const batchTitle='Update covers & menus';
-const matchMessages={noPost:'No matching announcement for this event',noPhoto:'Announcement found without a retrievable picture',noMatch:'Images found, but none identified as a cover or menu',unresolvedArtist:'Neither the circle name nor the pen name confirmed an X account. Enter it in circle details.',unresolved:'Could not identify an X account from the circle name. Enter the account in the circle details.'};
+const matchMessages={imageConflict:'Could not confirm the event on the menu images. Nothing was imported. Check the original post.',noPost:'No matching announcement for this event',noPhoto:'Announcement found without a retrievable picture',noMatch:'Images found, but none identified as a cover or menu',unresolvedArtist:'Neither the circle name nor the pen name confirmed an X account. Enter it in circle details.',unresolved:'Could not identify an X account from the circle name. Enter the account in the circle details.'};
 function lookupPenName(circle) {
   const name=norm(circleArtist(circle));
   return !name || titleKey(name)===titleKey(circle.name) || /[@"\\\r\n]|https?:\/\//i.test(name)?'':name;
@@ -3000,6 +3000,13 @@ function batchStatus(run) {
   if (last && status.nextElementSibling.childElementCount<run.rows.length) {
     const row=document.createElement('p');
     row.textContent=last.name+' · '+last.note;
+    if (postUrl(last.reviewSource)) {
+      const link=document.createElement('a');
+      link.href=postUrl(last.reviewSource);
+      link.rel='noopener noreferrer'; link.target='_blank';
+      link.textContent=tr('Original X post')+' ↗';
+      row.append(' ',link);
+    }
     status.nextElementSibling.append(row);
   }
 }
@@ -3072,7 +3079,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
       const reused=albums.get(circle);
       if (!reused && background && searchPaused() && !knownArtwork(circle) && !pendingPhoto(circle) && !pendingCrops(circle)) continue;
       run.current=circle.name; batchStatus(run);
-      let note='',failed=false;
+      let note='',failed=false,reviewSource;
       let lookupAccount=handle(circle.x);
       const lookupName=circle.name, lookupArtist=lookupAccount?'':lookupPenName(circle);
       const current=()=>active() && local.circles.includes(circle) && handle(circle.x)===lookupAccount &&
@@ -3115,13 +3122,13 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
               // Older checkpoints still cover event posts. Only the recent-photo pass is new.
               checkpoint.recentCover=!!query.recentCover;
               // A swipe can recover a previously missed sheet. Do not reset a whole batch's cursors.
-              if (refreshCircle && need.menu && !circle.menuSource && !menuReference(circle) && !prior?.menuTitles) delete query.after;
+              if (refreshCircle && need.menu && !circle.menuSource && !menuReference(circle) && prior?.menuTitles!==2) delete query.after;
               // Revisit older multi-day announcements on the first explicit swipe only.
               if (refreshCircle && !prior?.multipleDays) delete query.after;
               if (refreshCircle && accountLabel(circle.name,account) && !prior?.identity) delete query.after;
               checkpoint.identity=!query.after || !!prior?.identity;
               checkpoint.multipleDays=!query.after || !!prior?.multipleDays;
-              checkpoint.menuTitles=need.menu && (!query.after || !!prior?.menuTitles);
+              checkpoint.menuTitles=need.menu && (!query.after || prior?.menuTitles===2)?2:0;
               if (checkDay && query.after) query.checkDay=true;
               checkpoint.allocations=need.cover && (!query.after || !!prior?.allocations);
             }
@@ -3170,7 +3177,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
                   result={...result,items:dailyItems(selected.items,circle.day),analysisPending:selected.analysisPending,analysisIssue:selected.analysisIssue};
                 }
               } catch (error) {
-                if (error.code===429 || error.code===402 || error.code>=500 || !error.code) throw error;
+                if (error.data?.reviewSource || error.code===429 || error.code===402 || error.code>=500 || !error.code) throw error;
               }
             }
           }
@@ -3291,6 +3298,13 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
         failed=true;
         note=[error.message,resetTimeText(error.data?.retryAt)].filter(Boolean).join(' · ');
         if (!current()) break;
+        reviewSource=postUrl(error.data?.reviewSource);
+        if (reviewSource) {
+          circle.artworkMatch='imageConflict';
+          circle.artworkCheckedAt=Date.now();
+          artworkRedrawPending=true;
+          persist();
+        }
         if (error.artworkConnection) {
           if (background && !searchPaused()) {
             local.mediaInterruptedSince=run.startedAt;
@@ -3313,7 +3327,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
       }
       if (!failed) run.checked++;
       run.current='';
-      run.rows.push({name:reused?circle.name+' · '+dateLabel(circle.day):circle.name,note});
+      run.rows.push({name:reused?circle.name+' · '+dateLabel(circle.day):circle.name,note,reviewSource});
       batchStatus(run);
     }
   } finally {

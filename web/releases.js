@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:157, date:'2026-12-27', notes:['Check multi-page menu headings separately from older releases.']},
   {version:156, date:'2026-12-27', notes:['Choose which favorite colors to import from CSV.']},
   {version:155, date:'2026-12-27', notes:['Back up large lists and image collections and print the offline sheet.']},
   {version:154, date:'2026-12-27', notes:['Sync the group once when you first open it after an update.']},

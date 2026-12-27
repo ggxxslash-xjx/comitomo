@@ -132,6 +132,8 @@ test('separates placement suffixes from the original pen name without changing u
     assert.deepEqual(xDisplayName(artist,'C109'),{artist});
   }
   assert.equal(xDisplayName('架空ペン 日曜日 東地区 Ｓ24ab','C109').placement,undefined);
+  assert.deepEqual(xDisplayName('雨C109参加します！〖一日目南1ホールa-23ab 〗','C109').placement,{day:1,hall:'南1',booth:'a-23ab'});
+  assert.equal(xDisplayName('雨C108参加します！〖一日目南1ホールa-23ab 〗','C109').placement,undefined);
   assert.equal(xDisplayName('作家@C108 1日目 東7A37ab','C109').placement,undefined);
   assert.equal(xDisplayName('作家 C109 2日目(木)東7A37ab','C109').placement,undefined);
   assert.equal(xDisplayName('作家 C109 1日目東2セ36a/3日目西2さ31a','C109').placement,undefined);
