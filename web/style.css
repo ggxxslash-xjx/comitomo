@@ -715,6 +715,11 @@ html:not([lang=zh-CN]) .mode-btn{padding-inline:7px;font-size:.76rem}
 .allocation-list label { grid-template-columns: minmax(0,1fr) 76px; align-items: center; }
 .email-signin .form-error { margin: 0; }
 .sort-head button { display:inline-flex; align-items:center; gap:4px; border:0; background:transparent; font:inherit; color:inherit; cursor:pointer; }
+.menu-check { display:grid; gap:10px; padding-block:10px; }
+.menu-check p { margin:0; }
+.menu-check .menu-pages { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.menu-check .menu-sheet img { max-height:24vh; }
+.menu-check .menu-pages figcaption { color:var(--ink); }
 .menu-pages:empty{display:none}
 .menu-pages{min-width:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px}
 .menu-pages figure{margin:0;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;align-content:start;gap:6px;padding:8px;background:var(--bg);border-radius:9px}

@@ -3307,7 +3307,10 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
           const draft=error.data?.reviewMenu;
           if (refreshCircle && lookupAccount && handle(draft?.account)===lookupAccount &&
               postUrl(draft.source)===reviewSource && !differentPlacement(circle,draft) &&
-              menuPages(draft).length && Array.isArray(draft.items)) run.menuReview={circle,draft};
+              menuPages(draft).length && Array.isArray(draft.items)) {
+            run.menuReview={circle,draft};
+            note=tr('Review menu images');
+          }
           circle.artworkMatch='imageConflict';
           circle.artworkCheckedAt=Date.now();
           artworkRedrawPending=true;
@@ -3364,10 +3367,11 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
       if (run.menuReview) {
         const {circle,draft}=run.menuReview;
         const pages=menuPages(draft);
-        const panel=document.createElement('details');
-        panel.innerHTML='<summary>'+esc(tr('Review menu images'))+'</summary><p class="form-note">'+
-          esc(tr('Check that every page is for {event} before importing.',{event:EVENT}))+'</p><div class="menu-pages">'+
-          pages.map(({url},i)=>'<figure><figcaption>'+(i+1)+' / '+pages.length+'</figcaption><a class="menu-sheet" target="_blank" rel="noopener noreferrer" href="'+
+        const panel=document.createElement('section');
+        panel.className='menu-check';
+        panel.innerHTML='<p>'+esc(tr('Check that every page is for {event} before importing.',{event:EVENT}))+'</p><div class="menu-pages">'+
+          pages.map(({url},i)=>'<figure><figcaption>'+(i+1)+' / '+pages.length+
+            (draft.disputed?.includes(i+1)?' · '+esc(tr('Check this page')):'')+'</figcaption><a class="menu-sheet" target="_blank" rel="noopener noreferrer" href="'+
             esc(xPhotoSize(url))+'">'+localImage(xPhotoSize(url),tr(fullMenuLabel))+'</a></figure>').join('')+'</div>'+
           '<button type="button" class="btn primary" data-confirm-menu>'+esc(tr('All pages are for {event}. Import',{event:EVENT}))+'</button>';
         panel.querySelector('button').addEventListener('click',()=>{
@@ -3395,13 +3399,13 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
         results.insertAdjacentHTML('afterend',conversionReview(run));
         const review=dialog.querySelector('[data-form=convert-review]');
         initialDrafts.set(review,formDraft(review));
-      } else if (refresh) {
+      } else if (refresh && !run.menuReview) {
         // Show the actual items first. The inventory only contains full sheets and covers.
         const items=(run.products || []).map(p=>'<div class="payment x-preview-item">'+
           zoomButton(productArtwork(p,p.id),p.name,'team-product-thumb')+'<div class="grow"><strong>'+
           esc(p.name)+'</strong><p>'+esc(p.price==null?tr('Price to confirm'):yen(p.price))+'</p></div></div>').join('');
         dialog.querySelector('.batch-results').insertAdjacentHTML('afterend',items+artworkInventory(candidates));
-      } else dialog.querySelector('[data-batch-status]').insertAdjacentHTML('afterend',artworkInventory(candidates));
+      } else if (!run.menuReview) dialog.querySelector('[data-batch-status]').insertAdjacentHTML('afterend',artworkInventory(candidates));
     }
     queueTeamImages();
     if (viewer && !typing() && !dialog.open) render();

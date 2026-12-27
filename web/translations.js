@@ -1,5 +1,7 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Use matching event announcements and booth details to verify menus and show disputed pages directly.": ["告知と出展情報を照合し、確認が必要なページをすぐに表示します。", "结合品书公告和作者参展信息核对届次，直接展示需要核对的页面。", "結合品書公告和作者參展資訊核對屆次，直接顯示需要核對的頁面。", "Use matching event announcements and booth details to verify menus and show disputed pages directly.", "공지와 참가 정보를 대조하고 확인이 필요한 페이지를 바로 표시합니다."],
+  "Check this page": ["要確認", "请核对此页", "請核對此頁", "Check this page", "확인 필요"],
   "Check menu dates by page and review conflicting images after swiping.": ["ページごとに開催日を確認し、左スワイプ後に判定が分かれた画像を確認できます。", "逐页核对品书日期，左滑更新遇到冲突时可查看原图再导入。", "逐頁核對品書日期，左滑更新遇到衝突時可查看原圖再匯入。", "Check menu dates by page and review conflicting images after swiping.", "페이지별로 행사 날짜를 확인하고 왼쪽으로 밀어 업데이트할 때 충돌한 이미지를 검토할 수 있습니다."],
   "Review menu images": ["お品書きの画像を確認", "核对品书图片", "核對品書圖片", "Review menu images", "품목표 이미지 확인"],
   "Check that every page is for {event} before importing.": ["すべてのページが {event} のものか確認してください。", "请逐页确认图片都属于 {event}，再导入。", "請逐頁確認圖片都屬於 {event}，再匯入。", "Check that every page is for {event} before importing.", "모든 페이지가 {event} 행사 자료인지 확인하세요."],

@@ -39,7 +39,7 @@ for (const engine of [webkit,chromium]) {
       queries.push(query);
       const source='https://x.com/i/web/status/1234567890',url='https://pbs.twimg.com/media/sample.png';
       if (query.account==='fixture_3') return r.fulfill({status:400,json:{error:'Review',reviewSource:source,
-        reviewMenu:{account:query.account,source,menuDay:2,menuArt:{url,pages:['https://pbs.twimg.com/media/extra.png']},
+        reviewMenu:{account:query.account,source,disputed:[2],menuDay:2,menuArt:{url,pages:['https://pbs.twimg.com/media/extra.png']},
           items:[{name:'架空セット',kind:'set',price:500,art:{url,box:[0,0,600,600]}},
             {name:'架空本',kind:'single',price:300,art:{url:'https://pbs.twimg.com/media/extra.png',box:[100,100,500,500]}}]}}});
       return r.fulfill({json:{account:query.account,artist:'青いペン',circleName:'架空文庫',placement:{day:2,hall:'东1',booth:'ア-01a'},
@@ -144,8 +144,10 @@ for (const engine of [webkit,chromium]) {
     await disputed.evaluate(el=>el.scrollIntoView({block:'center'}));
     const pos=await disputed.boundingBox();
     await mouse.move(a,pos.y+20);await mouse.down();await mouse.move(a-124,pos.y+20,{steps:8});await mouse.up();
-    const review=dialog.locator('details:has([data-confirm-menu])');
-    await review.locator('summary').tap();
+    const review=dialog.locator('.menu-check');
+    await review.locator('[data-confirm-menu]').waitFor();
+    assert.match(await review.locator('figcaption').last().innerText(),/请核对此页/);
+    assert.equal(await dialog.locator('.inventory').count(),0);
     assert.equal(queries[2].after,undefined);
     assert.equal(await review.locator('img').count(),2);
     assert.equal((await saved())[3].products.length,0);
