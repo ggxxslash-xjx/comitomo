@@ -156,6 +156,25 @@ for(const engine of [chromium,webkit]){
  await p.locator('.guide-alerts a').waitFor()
  assert.equal(await p.locator('.guide-steps').count(),0)
  assert.deepEqual(calls.at(-1),{action:'passages',day:1,event:'C109'})
+ // A daily cap must not suggest retrying in 15 minutes or send more requests on reload.
+ const plannerKey=await p.evaluate(()=>{
+   const key=Object.keys(localStorage).find(k=>k.startsWith('comitomo-try-v1')&&JSON.parse(localStorage[k])?.local?.circles?.some(c=>c.x==='alice_sample'))
+   if(!key)throw Error('Missing sample planner')
+   const data=JSON.parse(localStorage[key])
+   data.local.circles=[{id:'qa_cap',name:'Sample',x:'limited',products:[],day:1,hall:'东1',booth:'ア-14a'}]
+   localStorage[key]=JSON.stringify(data)
+   return key
+ })
+ await go()
+ await act('batch-open').click()
+ await p.locator('[data-artwork-progress]').filter({hasText:'可再次查询'}).waitFor()
+ const pending=await p.evaluate(key=>JSON.parse(localStorage[key]).local,plannerKey)
+ assert.equal(pending.mediaRetryAt,Date.parse('2026-12-29T15:00Z'))
+ assert.deepEqual(pending.mediaBatch.ids,['qa_cap'])
+ const capped=calls.length
+ await go()
+ await act('batch-open').click()
+ assert.equal(calls.length,capped)
  assert.deepEqual(errors,[])
  console.log(engine.name(),'OK')
  }finally{await browser.close()}

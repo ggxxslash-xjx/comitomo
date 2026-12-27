@@ -20,6 +20,8 @@ for (const engine of [webkit,chromium]) {
     const calls=[];
     let resume;
     const hold=new Promise(resolve=>{resume=resolve;});
+    let release;
+    const inflight=new Promise(resolve=>{release=resolve;});
     let mode='interrupted';
     const limit=Date.now()+3600000;
     await page.route('**/api/personal/artwork',async route=>{
@@ -28,6 +30,11 @@ for (const engine of [webkit,chromium]) {
       assert.equal(incremental,true);
       if (mode==='quota') assert.equal(after,1797777700000);
       calls.push(account);
+      if (mode==='reopen' && calls.length===2) {
+        await inflight;
+        return route.abort('failed').catch(()=>{});
+      }
+      if (mode==='partial' && ['qa_3','qa_99'].includes(account)) return route.fulfill({status:422,json:{error:'Check this circle.'}});
       if (mode==='interrupted') {
         if (account==='qa_second') {
           await hold;
@@ -97,7 +104,58 @@ for (const engine of [webkit,chromium]) {
     assert.ok((await state()).mediaRetryAt>Date.now());
     await button.click();
     assert.equal(calls.length,5);
+    // Two individual failures among successful checks, including later circles.
+    mode='partial';
+    calls.length=0;
+    await page.evaluate(()=>{
+      const key='comike-together-v1',data=JSON.parse(localStorage.getItem(key));
+      delete data.local.mediaRetryAt;
+      delete data.local.mediaError;
+      delete data.local.mediaBatch;
+      data.local.circles=Array.from({length:126},(_,i)=>({id:'qa_'+i,x:'qa_'+i,name:'qa_'+i,day:2,hall:'東1',booth:'A01',products:[]}));
+      localStorage.setItem(key,JSON.stringify(data));
+    });
+    await page.reload();
+    await button.click();
+    await button.locator('#batch-title').filter({hasText:'Resume update'}).waitFor();
+    assert.equal(await button.locator('.batch-count').textContent(),'Checked 124/126 circles');
+    assert.deepEqual((await state()).mediaBatch.ids,['qa_3','qa_99']);
+    assert.equal(calls.length,126);
+    assert.match(await status.innerText(),/qa_3/);
+    await page.reload();
+    await button.locator('#batch-title').filter({hasText:'Resume update'}).waitFor();
+    assert.equal(await button.locator('.batch-percent').textContent(),'98%');
+    assert.match(await status.innerText(),/qa_99/);
+    assert.equal(calls.length,126);
+    mode='healthy';
+    await button.click();
+    await button.locator('.batch-current').filter({hasText:'Finished checking'}).waitFor();
+    assert.deepEqual(calls.slice(126),['qa_3','qa_99']);
+    assert.equal((await state()).mediaBatch,undefined);
+    assert.equal(await button.locator('.batch-count').textContent(),'Checked 126/126 circles');
+    // Leave in the middle of a request. The first completion must survive.
+    await page.evaluate(()=>{
+      const key='comike-together-v1',data=JSON.parse(localStorage.getItem(key));
+      data.local.circles=data.local.circles.slice(0,3);
+      localStorage.setItem(key,JSON.stringify(data));
+    });
+    await page.reload();
+    calls.length=0;
+    mode='reopen';
+    const started=page.waitForRequest(r=>r.url().endsWith('/api/personal/artwork') && r.postDataJSON().account==='qa_1');
+    await button.click();
+    await started;
+    assert.deepEqual((await state()).mediaBatch.ids,['qa_1','qa_2']);
+    await page.reload();
+    release();
+    await button.locator('#batch-title').filter({hasText:'Resume update'}).waitFor();
+    assert.equal(await button.locator('.batch-count').textContent(),'Checked 1/3 circles');
+    assert.deepEqual(calls,['qa_0','qa_1']);
+    mode='healthy';
+    await button.click();
+    await button.locator('.batch-current').filter({hasText:'Finished checking'}).waitFor();
+    assert.deepEqual(calls.slice(2),['qa_1','qa_2']);
     assert.deepEqual(errors,[]);
-    console.log(engine.name()+': interrupted lookup, legacy pause, saved progress, immediate resume and quota and 500 stop checks passed');
+    console.log(engine.name()+': interrupted lookup, legacy pause, 124/126 after reload, immediate resume and quota and 500 stop checks passed');
   } finally { await browser.close(); }
 }

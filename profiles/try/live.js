@@ -30,7 +30,7 @@ const trialService={
    if(!source&&!description)throw Error(tr('Live missing'))
    return liveRequest('items',{account,source:source||undefined,description})
  },
- request:liveRequest,preview:livePreview,watch:localWatch,
+ status:liveStatus,request:liveRequest,preview:livePreview,watch:localWatch,
  saved(c,result){
    if(!this.real(c))return
    c.artworkCheckedAt=Date.now()
@@ -40,12 +40,13 @@ const trialService={
  }
 }
 const japanDay=()=>new Date(Date.now()+9*3600000).toISOString().slice(0,10)
+const nextJapanDay=()=>Date.parse(japanDay()+'T00:00:00+09:00')+86400000
 let trialQuota={},lastLive=0
 function trackTrialQuota(data){
  if(data.error==='full'||data.error==='limit'||Number.isInteger(data.remaining)){
    trialQuota={day:japanDay(),left:data.error?0:data.remaining,full:data.error==='full'}
    const status=root.querySelector('[data-artwork-progress]')
-   if(status&&!artworkBatch)status.textContent=mediaStatus()
+   if(status&&!artworkBatch)updateBatchIndicator()
  }
 }
 function liveStatus(){
@@ -59,7 +60,7 @@ async function liveRequest(path,data){
  if(!Object.hasOwn(liveRoutes,path)||!liveEdition())throw Error(tr('Trial import help'))
  if(data.account===example.handle||data.circleName===example.name)throw Error(tr('Fictional only'))
  if(!navigator.onLine)throw Error(tr('Offline'))
- if(trialQuota.day===japanDay()&&trialQuota.left===0)throw Object.assign(Error(liveStatus()),{code:429})
+ if(trialQuota.day===japanDay()&&trialQuota.left===0)throw Object.assign(Error(liveStatus()),{code:429,data:{retryAt:nextJapanDay()}})
  lastLive=Date.now()
  let response,payload
  try{
@@ -72,9 +73,11 @@ async function liveRequest(path,data){
  if(!response.ok||!payload.result){
    if(payload.error==='menu_event')throw Object.assign(Error(tr(matchMessages.imageConflict)),{code:400,data:{reviewSource:postUrl(payload.reviewSource),reviewMenu:payload.reviewMenu}})
    const key=payload.error==='limit'?'Personal paused':payload.error==='full'?'Cloud paused':payload.error==='wait'?'Cloud wait':'Live unavailable'
-   throw Object.assign(Error(tr(key)),{code:response.status})
+   const daily=payload.error==='limit'||payload.error==='full'
+   throw Object.assign(Error(tr(key)),{code:daily?429:response.status,data:daily?{retryAt:nextJapanDay()}:undefined})
  }
  const r=payload.result
+ if(r.partial==='full')r.retryAt=nextJapanDay()
  if(r.partial)r.searchError=tr(r.partial==='full'?'Cloud paused':'Live unavailable')
  if(action==='cover'){
    if(!r.cover)throw Error(tr('Live missing'))
