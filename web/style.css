@@ -1045,3 +1045,7 @@ html.standalone-app{
 .assignment-count{color:#914600}
 .assignment-filter{border:1px solid #ced5fb;border-radius:9px;padding:7px 10px;min-height:38px;background:#f3f5ff;color:var(--blue-dark);font-size:.84rem;font-weight:650}
 .assignment-filter[aria-pressed=true]{background:var(--blue-dark);color:#fff}
+
+.claim-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap }
+.claim-list label { overflow-wrap:anywhere; padding-block:3px }
+.claim-count { display:block; padding:10px 12px; border-radius:10px; font-weight:700; color:var(--blue-dark); background:var(--pale) }

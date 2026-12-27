@@ -321,11 +321,15 @@ async function snapshot(db, member, env) {
       amount,status,created_at AS createdAt,updated_at AS updatedAt FROM settlement_payments
     WHERE team_id=? AND (payer=? OR payee=?) AND status<>'cancelled' ORDER BY created_at DESC,id`)
     .bind(team.id,member.id,member.id).all();
-  const {results:tasks}=await db.prepare('SELECT day,task_key AS key,buyer,requester,target,outcome,notify,revision,updated_at AS updatedAt FROM purchase_tasks WHERE team_id=?')
+  const {results:tasks}=await db.prepare('SELECT day,task_key AS key,plans,buyer,requester,target,outcome,notify,revision,updated_at AS updatedAt FROM purchase_tasks WHERE team_id=?')
     .bind(team.id).all();
-  const visibleTasks=tasks.length?new Set([...new Set(tasks.map(task=>task.day))].flatMap(day=>
+  const visibleTasks=tasks.length?new Map([...new Set(tasks.map(task=>task.day))].flatMap(day=>
     buildBoard(docs.find(person=>person.id===member.id),docs,member.id,day).groups
-      .flatMap(circle=>circle.products.map(product=>purchaseTaskKey(circle,product))))):null;
+      .flatMap(circle=>circle.products.map(product=>[purchaseTaskKey(circle,product),new Set(product.lines.map(l=>l.id))])))):null;
+  for (const task of tasks) {
+    if (!task.plans) delete task.plans;
+    else task.plans=JSON.parse(task.plans).filter(p=>visibleTasks.get(task.key)?.has(p.lineId) && docs.some(m=>m.id===p.buyer));
+  }
   const coordination=await coordinationSnapshot(db,member,scope,stamp);
   return {team,myId:member.id,writeId,members:docs,watches,payments,tasks:tasks.filter(task=>visibleTasks?.has(task.key)),support:{reports,requests},coordination};
 }
@@ -483,7 +487,55 @@ async function purchaseTaskMutation(db,member,input) {
   let buyer=effective?.buyer || '', requester=effective?.requester || '', target=effective?.target || '', outcome='', notify='';
   const canShop=id=>board.people.some(p=>p.id===id && p.activeDays.includes(day));
   const open=product && product.stock!=='sold' && purchaseTotals(product.lines).remaining>0;
-  if (action==='claim' || action==='ask') {
+  let plans='';
+  if (input.allocations!==undefined || task?.plans) {
+    const changed=()=>bad('The purchase assignment changed. Check the latest details.',409);
+    if (!product || (action!=='claim' && !task?.plans)) throw changed();
+    const rows=product.routeLines || product.lines.map(l=>({...l,buyer:'',qty:l.qty-l.bought}));
+    const holds=id=>id && rows.some(r=>r.buyer===id);
+    const assignments=rows.filter(r=>r.buyer).map(r=>({buyer:r.buyer,lineId:r.id,qty:r.qty}));
+    if (action==='claim') {
+      if (!open || !canShop(actor) || requester || expectedBuyer!==product.buyer ||
+          (!task?.plans && (buyer || (product.explicit && product.buyer!==actor)))) throw changed();
+      const wanted=input.allocations;
+      if (!Array.isArray(wanted) || !wanted.length || wanted.length>product.lines.length) throw bad('Invalid quantities.');
+      const seen=new Set();
+      for (const entry of wanted) {
+        if (!entry || !Number.isSafeInteger(entry.qty) || entry.qty<1 || seen.has(entry.lineId)) throw bad('Invalid quantities.');
+        const free=rows.find(r=>r.id===entry.lineId && !r.buyer);
+        if (!free || entry.qty>free.qty) throw changed();
+        seen.add(entry.lineId);
+        assignments.push({buyer:actor,lineId:entry.lineId,qty:entry.qty});
+      }
+    } else if (action==='release') {
+      if (requester || !holds(actor)) throw changed();
+    } else if (action==='ask') {
+      if (!open || !canShop(actor) || requester || expectedBuyer===actor || !holds(expectedBuyer)) throw changed();
+      requester=actor;
+      target=expectedBuyer;
+    } else {
+      if (action==='cancel'?requester!==actor:target!==actor) throw bad('Only the requester or current buyer can act on the handover.',403);
+      if (action==='accept') {
+        if (!open || !holds(actor) || !canShop(requester)) throw changed();
+        for (const row of assignments) if (row.buyer===actor) row.buyer=requester;
+      }
+      outcome=action;
+      notify=action==='cancel'?target:requester;
+      requester=''; target='';
+    }
+    const merged=[];
+    for (const row of assignments) {
+      if (action==='release' && row.buyer===actor) continue;
+      const existing=merged.find(r=>r.lineId===row.lineId && r.buyer===row.buyer);
+      if (existing) existing.qty+=row.qty;
+      else {
+        const line=product.lines.find(l=>l.id===row.lineId);
+        merged.push({...row,base:line.receipts.find(r=>r.buyer===row.buyer)?.qty || 0});
+      }
+    }
+    plans=JSON.stringify(merged);
+    buyer='';
+  } else if (action==='claim' || action==='ask') {
     if (!open || !canShop(actor) || expectedBuyer!==product.buyer || requester) throw bad('The purchase assignment changed. Check the latest details.',409);
     if (action==='claim') {
       if (product.explicit && product.buyer!==actor) throw bad('This item has a buyer. Request a handover.',409);
@@ -508,14 +560,14 @@ async function purchaseTaskMutation(db,member,input) {
     requester=''; target='';
   }
   const stamp=now();
-  const result=revision?await db.prepare(`UPDATE purchase_tasks SET buyer=?,requester=?,target=?,outcome=?,notify=?,revision=revision+1,updated_at=?
+  const result=revision?await db.prepare(`UPDATE purchase_tasks SET plans=?,buyer=?,requester=?,target=?,outcome=?,notify=?,revision=revision+1,updated_at=?
       WHERE team_id=? AND day=? AND task_key=? AND revision=?
-      AND EXISTS(SELECT 1 FROM members WHERE team_id=? AND id=?)`)
-    .bind(buyer,requester,target,outcome,notify,stamp,team,day,key,revision,team,actor).run():
-    await db.prepare(`INSERT OR IGNORE INTO purchase_tasks(team_id,day,task_key,buyer,requester,target,outcome,notify,revision,updated_at)
-      SELECT ?,?,?,?,?,?,?,?,1,? WHERE EXISTS(SELECT 1 FROM members WHERE team_id=? AND id=?)
-      AND (?='' OR EXISTS(SELECT 1 FROM members WHERE team_id=? AND id=?))`)
-      .bind(team,day,key,buyer,requester,target,outcome,notify,stamp,team,actor,target,team,target).run();
+      AND EXISTS(SELECT 1 FROM members WHERE team_id=? AND id=?) AND EXISTS(SELECT 1 FROM teams WHERE id=? AND board_rev=?)`)
+    .bind(plans,buyer,requester,target,outcome,notify,stamp,team,day,key,revision,team,actor,team,member.board_rev).run():
+    await db.prepare(`INSERT OR IGNORE INTO purchase_tasks(team_id,day,task_key,plans,buyer,requester,target,outcome,notify,revision,updated_at)
+      SELECT ?,?,?,?,?,?,?,?,?,1,? WHERE EXISTS(SELECT 1 FROM members WHERE team_id=? AND id=?)
+      AND (?='' OR EXISTS(SELECT 1 FROM members WHERE team_id=? AND id=?)) AND EXISTS(SELECT 1 FROM teams WHERE id=? AND board_rev=?)`)
+      .bind(team,day,key,plans,buyer,requester,target,outcome,notify,stamp,team,actor,target,team,target,team,member.board_rev).run();
   if (!result.meta.changes) throw bad('The purchase assignment changed. Check the latest details.',409);
 }
 async function settlementMutation(db,member,input) {

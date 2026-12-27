@@ -1727,6 +1727,13 @@ function restoreStock(id,day,confirmed) {
   delete product.stockSource;
   finish(tr('Back in stock'),sharedProduct(circle,product));
 }
+function assignedHere(product,id) {
+  return product.routeLines?product.routeLines.some(l=>l.buyer===id):product.buyer===id;
+}
+function assignmentSummary(product,people) {
+  return product.routeLines.map(l=>(l.buyer?tr('Buyer {name}',{name:person(people,l.buyer)}):tr('Unassigned'))+
+    ' → '+person(people,l.owner)+' × '+l.qty).join(' · ');
+}
 function taskControls(circle,product,board) {
   if (!token || !circle.shared) return '';
   const task=product.task;
@@ -1736,14 +1743,20 @@ function taskControls(circle,product,board) {
   if (task?.requester) {
     const applicant=esc(person(board.people,task.requester));
     if (task.target===me()) return '<div class="task-controls">'+pill(tr('Handover request')+' · '+person(board.people,task.requester),'orange')+
-      (available && product.buyer===me()?control('Approve handover','accept'):'')+control('Decline','decline')+'</div>';
+      (available && assignedHere(product,me())?control('Approve handover','accept'):'')+control('Decline','decline')+'</div>';
     if (task.requester===me()) return '<div class="task-controls">'+pill(tr('Awaiting the current buyer'),'blue')+control('Withdraw request','cancel')+'</div>';
     return '<div class="task-controls"><span>'+tr('Handover request')+' · '+applicant+'</span></div>';
   }
+  if (product.routeLines) {
+    if (!available || !board.people.some(m=>m.id===me() && m.activeDays.includes(circle.day))) return '';
+    const mine=product.routeLines.filter(l=>l.buyer===me()).reduce((sum,l)=>sum+l.qty,0);
+    return '<div class="task-controls">'+(product.openQty?control('Claim purchase','claim'):'')+
+      (mine?pill(tr('Assigned to me')+' × '+mine,'green')+control('Release assignment','release'):'')+
+      (product.routeLines.some(l=>l.buyer && l.buyer!==me())?control('Request handover','ask'):'')+'</div>';
+  }
   if (task?.buyer===me()) return '<div class="task-controls">'+pill(tr('Assigned to me'),'green')+(available?control('Release assignment','release'):'')+'</div>';
   if (!available || !board.people.some(person=>person.id===me() && person.activeDays.includes(circle.day))) return '';
-  const suggestedToMe=!product.explicit && product.buyer===me();
-  if (!product.buyer || suggestedToMe || (ui.mode==='prep' && (!product.explicit || product.buyer===me()))) {
+  if (!product.buyer || !product.explicit || product.buyer===me()) {
     return '<div class="task-controls">'+control(product.shortfall?'Claim remaining purchase':'Claim purchase','claim')+'</div>';
   }
   return product.buyer===me()?'':'<div class="task-controls">'+control(ui.mode==='day'?'Offer to buy on the way':'Request handover','ask')+'</div>';
@@ -1835,7 +1848,7 @@ function routeDayChecklist(route) {
   const {day,board,buyer,open,deferred,visits}=route;
   const myRoute=buyer===me();
   const stops=(items,skipped=false)=>items.map((c,i)=>{
-    const pending=c.products.filter(p=>p.stock!=='sold').map(p=>({p,lines:p.lines.filter(l=>l.buyer===buyer && l.bought<l.qty)})).filter(entry=>entry.lines.length);
+    const pending=c.products.filter(p=>p.stock!=='sold').map(p=>({p,lines:(p.routeLines || p.lines).filter(l=>l.buyer===buyer && l.bought<l.qty)})).filter(entry=>entry.lines.length);
     const {items:priced,remaining,total}=routePrices(pending);
     const location=locateBooth(c,EVENT);
     const place=location?.hall || c.hall;
@@ -1863,10 +1876,10 @@ function routeDayChecklist(route) {
     }).join('');
     return '<article class="stop"'+stopId+routeFields(c,pending.map(({p})=>p.name),place)+'>'+head+outings.stop(c,day,board,visits.get(c.key),myRoute)+products+'</article>';
   }).join('');
-  const sold=board.groups.flatMap(c=>c.products.filter(p=>p.stock==='sold' && p.lines.some(l=>(l.buyer===buyer || myRoute && l.owner===me()) && l.bought<l.qty)).map(p=>({c,p})));
+  const sold=board.groups.flatMap(c=>c.products.filter(p=>p.stock==='sold' && (p.routeLines || p.lines).some(l=>(l.buyer===buyer || myRoute && l.owner===me()) && l.bought<l.qty)).map(p=>({c,p})));
   const bought=board.groups.flatMap(c=>c.products.flatMap(p=>p.lines.flatMap(l=>l.receipts.filter(r=>r.buyer===buyer).map(receipt=>({c,p,l,receipt})))));
   const delegated=myRoute?board.groups.flatMap(c=>c.products.filter(p=>p.stock!=='sold').flatMap(p=>
-    p.lines.filter(l=>l.owner===me() && l.buyer!==buyer && l.bought<l.qty).map(l=>({c,p,l}))
+    (p.routeLines || p.lines).filter(l=>l.owner===me() && l.buyer!==buyer && l.bought<l.qty).map(l=>({c,p,l}))
   )):[];
   const unavailable=outings.unavailable(route,routeFields);
   const restock=p=>{
@@ -1906,7 +1919,7 @@ function locateOnMap() {
   });
 }
 function routeView(board) {
-  const claimed=new Set(board.groups.flatMap(c=>c.products.filter(p=>p.task?.buyer && p.buyer===p.task.buyer).map(p=>p.buyer)));
+  const claimed=new Set(board.groups.flatMap(c=>c.products.flatMap(p=>p.routeLines?p.routeLines.map(l=>l.buyer):p.task?.buyer && p.buyer===p.task.buyer?[p.buyer]:[])));
   const buyers=board.people.filter(p=>p.id===me() || claimed.has(p.id) || (p.activeDays.includes(ui.day) && p.tickets[ui.day]));
   const buyer=buyers.some(p=>p.id===ui.buyer)?ui.buyer:me();
   const scope=JSON.stringify([ui.day,buyer]);
@@ -1972,7 +1985,7 @@ function shortfallInfo(product,remaining) {
   return '<div class="stock-info">'+pill(tr(shortageLabels[report.reason]),'orange')+
     pill(tr('Group still needs {qty}',{qty:remaining}),'orange')+
     (mine?pill(tr('You still need {qty}',{qty:mine}),'red'):'')+
-    (!product.buyer && product.stock!=='sold'?pill(tr('Available for follow-up'),'blue'):'')+'</div>';
+    ((product.routeLines?product.openQty>0:!product.buyer) && product.stock!=='sold'?pill(tr('Available for follow-up'),'blue'):'')+'</div>';
 }
 function teamManagementView() {
   if (localDemo) return '<section class="card panel team-management"><h2 tabindex="-1">'+esc(tr('Manage group'))+'</h2><p>'+esc(tr(demoGroupHelp))+'</p></section>';
@@ -2108,7 +2121,7 @@ function teamView(board) {
   for (const c of shared) for (const p of c.products) {
     if (p.stock==='sold' || purchaseTotals(p.lines).remaining<=0) continue;
     if (p.task?.requester) pendingItems.set(p,'Handover pending');
-    else if (!p.explicit || !p.buyer) pendingItems.set(p,'Unassigned');
+    else if (p.routeLines?p.openQty:!p.explicit || !p.buyer) pendingItems.set(p,'Unassigned');
   }
   if (!pendingItems.size || pendingAssignmentsFor!==assignmentScope()) pendingAssignmentsFor='';
   const filtered=!!pendingAssignmentsFor;
@@ -2123,11 +2136,11 @@ function teamView(board) {
         const status=pendingItems.get(p);
         const marker=status?'<span class="assignment-tag '+(status==='Unassigned'?'open':'transfer')+'">'+esc(tr(status))+'</span>':'';
         const {wanted,bought,remaining}=purchaseTotals(p.lines);
-        const close=ui.mode==='day' && p.buyer!==me() && p.stock!=='sold' && remaining && nearby.has(place);
-        const buyer=p.buyer?tr(p.explicit?'Buyer {name}':'Suggested buyer {name}',{name:person(board.people,p.buyer)}):tr('No buyer assigned');
+        const close=ui.mode==='day' && !assignedHere(p,me()) && p.stock!=='sold' && remaining && nearby.has(place);
+        const buyer=p.routeLines?assignmentSummary(p,board.people):p.buyer?tr(p.explicit?'Buyer {name}':'Suggested buyer {name}',{name:person(board.people,p.buyer)}):tr('No buyer assigned');
         const draft=pending.get(p.key);
         return '<div class="purchase team-product" data-team-product="'+esc(purchaseTaskKey(c,p))+'">'+teamProductThumb(c,p)+'<div class="grow">'+marker+'<strong>'+esc(p.name)+' × '+wanted+'</strong>'+
-          '<p>'+esc(buyer)+'</p>'+
+          (buyer?'<p>'+esc(buyer)+'</p>':'')+
           '<p>'+esc(tr('Group total')+' · '+tr('To buy')+' × '+remaining)+(bought?' · '+esc(tr('Bought')+' × '+bought):'')+'</p>'+
           teamDemand(p,board.people)+
           (draft?mini(tr('Not shared × {qty} · Review sharing',{qty:draft.qty-(draft.bought || 0)}),'share-item',draft.id):groupQuantity(c,p))+
@@ -4241,19 +4254,53 @@ function purchaseTaskForm(action,key,day) {
   const task=teamTasks().find(task=>task.day===day && task.key===key);
   const label=tr({claim:'Claim purchase',ask:'Request handover',accept:'Approve handover',decline:'Decline',cancel:'Withdraw request',release:'Release assignment'}[action]);
   const note=tr({
-    claim:'The remaining quantity joins your route when you claim it.',
+    claim:'Choose how many to buy for each member. These quantities go on your route and are filled in first when recording purchases.',
     ask:'The current buyer remains responsible until they approve.',
     accept:'Approval transfers the remaining quantity and keeps recorded purchases and costs with the original buyer.',
     decline:'Declining keeps the current assignment.',
     cancel:'Withdrawing keeps the current assignment.',
     release:'Releasing returns the remaining quantity to group assignment.'
   }[action]);
-  const remaining=product?purchaseTotals(product.lines).remaining:0;
-  const detail=product?'<p class="panel-text">'+esc(dateLabel(day)+' · '+circle.name+' · '+product.name)+'</p>'+
-    '<div class="payment"><strong>'+tr('To buy')+' × '+remaining+'</strong><span>'+esc(product.buyer?person(board.people,product.buyer):tr('No buyer assigned'))+'</span></div>'+
-    stockInfo(product,remaining):'';
-  modal(label,form('purchase-task',detail+'<p class="form-note">'+note+'</p>',label),
-    {purchaseTask:{action,key,day,revision:task?.revision || 0,buyer:product?.buyer || ''}});
+  if (!product) throw Error(tr('The buyer for this item has changed.'));
+  const remaining=purchaseTotals(product.lines).remaining;
+  const claim=action==='claim';
+  const available=(product.routeLines || product.lines).filter(l=>product.routeLines?!l.buyer:l.qty>l.bought);
+  const others=new Map();
+  for (const l of product.routeLines || []) if (l.buyer && l.buyer!==me()) others.set(l.buyer,(others.get(l.buyer)||0)+l.qty);
+  const choose=action==='ask' && others.size;
+  const detail='<p class="panel-text">'+esc(dateLabel(day)+' · '+circle.name+' · '+product.name)+'</p>'+
+    '<div class="payment"><strong>'+tr('Group total')+' · '+tr('To buy')+' × '+remaining+'</strong></div>'+
+    (product.routeLines?.length && !claim?'<p>'+esc(assignmentSummary(product,board.people))+'</p>':'')+
+    (choose?select(tr('Request handover'), 'target',[...others].map(([id,n])=>option(id,person(board.people,id)+' × '+n,'')).join('')):'')+
+    (!claim && !product.routeLines && product.buyer?'<p>'+esc(tr(product.explicit?'Buyer {name}':'Suggested buyer {name}',{name:person(board.people,product.buyer)}))+'</p>':'')+
+    (task?.requester?'<p>'+esc(person(board.people,task.target)+' → '+person(board.people,task.requester))+'</p>':'')+
+    stockInfo(product,remaining);
+  const picker=claim?'<div class="claim-head"><strong>'+tr('Available by member')+'</strong>'+
+    '<button type="button" class="mini-btn" data-claim-toggle>'+tr('Clear quantities')+'</button></div>'+
+    '<div class="allocation-list claim-list">'+available.map(l=>{
+      const n=l.qty-l.bought;
+      return input(esc(person(board.people,l.owner))+' × '+n,'claim-'+l.id,n,
+        'required type="number" inputmode="numeric" min="0" max="'+n+'"');
+    }).join('')+'</div><output class="claim-count" aria-live="polite"></output>':'';
+  modal(label,form('purchase-task',detail+picker+'<p class="form-note">'+note+'</p>',label),
+    {purchaseTask:{action,key,day,revision:task?.revision || 0,buyer:product.buyer || ''},claimIds:claim?available.map(l=>l.id):null});
+  if (!claim) return;
+  const node=dialog.querySelector('[data-form="purchase-task"]');
+  const inputs=[...node.querySelectorAll('.claim-list input')];
+  const toggle=node.querySelector('[data-claim-toggle]');
+  const refresh=()=>{
+    const total=inputs.reduce((sum,f)=>sum+Number(f.value),0);
+    node.querySelector('output').textContent=tr('I will buy × {count}',{count:total});
+    node.querySelector('[type="submit"]').disabled=!total || inputs.some(f=>!f.validity.valid);
+    toggle.textContent=tr(total?'Clear quantities':'Claim all');
+  };
+  toggle.onclick=()=>{
+    const clear=inputs.some(f=>Number(f.value)>0);
+    for (const f of inputs) f.value=clear?'0':f.max;
+    refresh();
+  };
+  node.addEventListener('input',refresh);
+  refresh();
 }
 function settlementForm(action,target) {
   const active=activeMembers();
@@ -4517,7 +4564,11 @@ function myReceipt(line) { return line.receipts.find(receipt=>receipt.buyer===me
 function maxRecorded(line) {
   const receipt=myReceipt(line);
   const mine=receipt?.rawQty ?? receipt?.qty ?? 0;
-  return mine+(line.buyer===me()?line.qty-line.bought:0);
+  return mine+myOutstanding(line);
+}
+function myOutstanding(line) {
+  if (line.parts) return line.parts.find(part=>part.buyer===me())?.qty || 0;
+  return line.buyer===me()?line.qty-line.bought:0;
 }
 function transferForm(line,product,circle,board) {
   const mine=myReceipt(line);
@@ -4534,19 +4585,19 @@ function transferForm(line,product,circle,board) {
     ('<p class="form-note">'+tr('Enter zero to undo this purchase.')+'</p>'),tr('Save purchase')),{lineId:line.id,day:circle.day});
 }
 function purchaseBatchButton(circle,product) {
-  return hasPlanningGroup() && circle.shared && product.buyer===me() && purchaseTotals(product.lines).remaining>0 ?
+  return hasPlanningGroup() && circle.shared && assignedHere(product,me()) && purchaseTotals(product.lines).remaining>0 ?
     '<div class="actions">'+mini(tr('Record and allocate purchases'),'purchase-batch',purchaseTaskKey(circle,product),circle.day)+'</div>':'';
 }
 function purchaseBatchRows(product) {
   return product.lines.map(line=>{
     const receipt=myReceipt(line);
     const current=receipt?.qty || 0;
-    return {line,current,receipt,max:current+line.qty-line.bought};
+    return {line,current,receipt,max:current+myOutstanding(line)};
   }).filter(row=>row.max>0);
 }
 function purchaseBatchForm(key,day) {
   const {circle,product,board}=findTask(key,day) || {};
-  if (!product || product.buyer!==me()) throw Error(tr('The buyer for this item has changed.'));
+  if (!product || !assignedHere(product,me())) throw Error(tr('The buyer for this item has changed.'));
   const rows=purchaseBatchRows(product);
   const max=rows.reduce((sum,row)=>sum+row.max,0);
   const recorded=rows.reduce((sum,row)=>sum+row.current,0);
@@ -4556,14 +4607,19 @@ function purchaseBatchForm(key,day) {
   modal(tr('Record and allocate purchases'),form('purchase-batch',
     '<p class="panel-text">'+esc(circle.name+' · '+product.name)+'<br>'+esc(dateLabel(day))+'</p>'+
     '<p class="form-note">'+tr('Enter the total you’ve bought so far and allocate it to group members. Previously recorded unit prices are kept.')+'</p>'+
-    '<div class="fields">'+input(tr('Total units I bought'),'total',recorded || maximum,'required type="number" inputmode="numeric" min="0" max="'+max+'"')+
+    '<div class="fields">'+input(tr('Total units I bought'),'total',product.routeLines?maximum:recorded || maximum,'required type="number" inputmode="numeric" min="0" max="'+max+'"')+
     input(tr('Actual unit price (JPY)'),'paid',product.price??'','type="number" inputmode="numeric" min="0" max="9999999"')+'</div>'+
     '<div class="actions">'+button(tr('Allocate in proportion to demand'),'purchase-proportional')+'</div>'+
     '<div class="allocation-list">'+rows.map(({line,current,max:capacity})=>
-      input(person(board.people,line.owner)+' · '+tr('Up to {qty}',{qty:capacity}),'allocation-'+line.id,current,
+      input(esc(person(board.people,line.owner))+' · '+tr('Up to {qty}',{qty:capacity}),'allocation-'+line.id,current,
         'required type="number" inputmode="numeric" min="0" max="'+capacity+'"')).join('')+'</div>'+
     select(tr('Reason for shortfall'),'reason',reasonOptions),
-    tr(localDemo?'Save purchase':'Save and sync allocation')),{key,day});
+    tr(localDemo?'Save purchase':'Save and sync allocation')),{key,day,taskRevision:product.task?.revision});
+  if (product.routeLines) {
+    const total=dialog.querySelector('[name="total"]');
+    total.addEventListener('input',()=>{ if (total.validity.valid) fillProportionalPurchase(); });
+    fillProportionalPurchase();
+  }
 }
 function fillProportionalPurchase() {
   const formNode=dialog.querySelector('[data-form="purchase-batch"]');
@@ -4572,7 +4628,11 @@ function fillProportionalPurchase() {
   const rows=purchaseBatchRows(product);
   const total=formNode.elements.namedItem('total');
   if (!total.reportValidity()) return;
-  const proportions=proportionalPurchase(Number(total.value),rows.map(row=>row.max));
+  const recorded=rows.reduce((sum,row)=>sum+row.current,0);
+  const preserve=product.routeLines && Number(total.value)>=recorded;
+  const proportions=preserve
+    ?proportionalPurchase(Number(total.value)-recorded,rows.map(r=>r.max-r.current)).map((n,i)=>n+rows[i].current)
+    :proportionalPurchase(Number(total.value),rows.map(row=>row.max));
   for (const [i,row] of rows.entries()) {
     const field=formNode.elements.namedItem('allocation-'+row.line.id);
     if (field) field.value=proportions[i];
@@ -5587,7 +5647,13 @@ dialog.addEventListener('submit',async event=>{
       await supportMutation({action:'create',id:context.supportId,day:context.supportDay,zone:field('zone'),target:field('target'),amount:value('amount'),meeting:field('meeting')});
       finish(tr('Cash help requested.'));
     } else if (type==='purchase-task') {
-      await teamMutation('purchase-task',context.purchaseTask);
+      const request={...context.purchaseTask};
+      if (context.claimIds) {
+        request.allocations=context.claimIds.map(lineId=>({lineId,qty:Number(field('claim-'+lineId))})).filter(row=>row.qty);
+        if (!request.allocations.length) throw Error(tr('Select at least one unit.'));
+      }
+      if (request.action==='ask' && field('target')) request.buyer=field('target');
+      await teamMutation('purchase-task',request);
       if (context.purchaseTask.action==='claim') restoreTaskStop(context.purchaseTask);
       finish(tr({claim:'Purchase claimed.',ask:'Handover requested.',accept:'Remaining quantity handed over.',decline:'Handover declined.',cancel:'Handover withdrawal confirmed.',release:'Assignment released.'}[context.purchaseTask.action]));
     } else if (type==='settlement') {
@@ -5923,8 +5989,9 @@ dialog.addEventListener('submit',async event=>{
       circleForm(c); flash((tr('Added')+' ')+selected.length+(' '+tr('items.')));
     } else if (type==='purchase-batch') {
       const {circle,product}=findTask(context.key,context.day) || {};
-      if (!product || product.buyer!==me()) throw Error(tr('The buyer for this item has changed.'));
+      if (!product || !assignedHere(product,me())) throw Error(tr('The buyer for this item has changed.'));
       const rows=purchaseBatchRows(product);
+      if (context.taskRevision!==product.task?.revision || rows.some(r=>!fields.has('allocation-'+r.line.id))) throw Error(tr('The remaining quantity changed. Check it before recording.'));
       const total=Number(field('total'));
       const max=rows.reduce((sum,row)=>sum+row.max,0);
       const allocations=rows.map(row=>({...row,qty:Number(field('allocation-'+row.line.id))}));

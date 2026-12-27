@@ -111,11 +111,12 @@ export function backupGroup(event,state) {
           bought+=line.bought;
         } else {
           for (const receipt of line.receipts) if (receipt.buyer===id) helped+=receipt.qty;
-          if (product.explicit && product.buyer===id) remaining+=line.qty-line.bought;
+          if (line.parts) remaining+=line.parts.find(part=>part.buyer===id)?.qty || 0;
+          else if (product.explicit && product.buyer===id) remaining+=line.qty-line.bought;
         }
       }
       if (wanted || helped || remaining) items.push({day,circle:group.name,item:product.name,wanted,bought,
-        assigned:product.explicit,helped,remaining});
+        assigned:product.explicit || remaining>0,helped,remaining});
     }
   }
   return cleanGroup({at:Date.now(),name:mine?snapshot.team.name:'',members:members.length,

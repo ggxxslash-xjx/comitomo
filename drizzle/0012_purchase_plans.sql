@@ -1,0 +1,1 @@
+ALTER TABLE purchase_tasks ADD COLUMN plans TEXT NOT NULL DEFAULT '';

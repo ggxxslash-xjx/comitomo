@@ -4,7 +4,7 @@ import {readFile,readdir} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {api} from '../worker/api.js';
 import {queueLifetime} from '../web/day-plans.js';
-import {buildBoard,makeRoute,proportionalPurchase,purchaseTaskKey,purchaseTotals} from '../web/core.js';
+import {buildBoard,ledger,makeRoute,proportionalPurchase,purchaseTaskKey,purchaseTotals} from '../web/core.js';
 
 async function fixture(t,config={}) {
   const sqlite=new DatabaseSync(':memory:');
@@ -417,4 +417,71 @@ test('day room rate limits apply across channels and retries are idempotent',asy
   const saved=await call('team/chat',owner,last);
   await call('team/chat',owner,{...msg(),kind:'route'},429);
   assert.deepEqual(await call('team/chat',owner,last),saved);
+});
+
+test('six copies can be shared by recipient, purchased, handed over and released independently',async t=>{
+  const {call}=await fixture(t);
+  const a=await call('team',null,{event:'C109',team:'Group',name:'Alpha'},201);
+  const b=await call('join',null,{event:'C109',invite:a.invite,name:'Beta'},201);
+  const doc=(name,qty)=>({name,activeDays:[2],circles:[{id:crypto.randomUUID(),day:2,shared:true,name:'Shared',
+    hall:'东1',booth:'ア-14a',products:[{id:crypto.randomUUID(),name:'Book',qty,price:500}]}]});
+  const da=doc('Alpha',4),db=doc('Beta',2);
+  await call('member',a,{revision:0,doc:da},200,'PUT');
+  await call('member',b,{revision:0,doc:db},200,'PUT');
+  const first=a.myId+':'+da.circles[0].products[0].id,second=b.myId+':'+db.circles[0].products[0].id;
+  const read=async()=>{
+    const state=await call('team',a);
+    const board=buildBoard(state.members.find(m=>m.id===a.myId),state.members,a.myId,2,{},state.tasks);
+    const circle=board.groups[0],p=circle.products[0];
+    return {board,p,key:purchaseTaskKey(circle,p)};
+  };
+  const {key,p}=await read();
+  assert.equal(purchaseTotals(p.lines).remaining,6);
+  const claim=(who,revision,allocations,status)=>call('purchase-task',who,{key,day:2,revision,buyer:'',action:'claim',allocations},status);
+  const one={lineId:first,qty:1},two={lineId:second,qty:1};
+  await claim(a,0,[one,one],400);
+  await claim(a,0,[{...one,qty:0}],400);
+  await claim(a,0,[one,two]);
+  assert.equal((await read()).p.openQty,4);
+  await claim(b,0,[two],409);
+  await claim(b,1,[{...two,qty:2}],409);
+  await claim(b,1,[{...one,qty:3},two]);
+  const full=await read();
+  assert.equal(full.p.openQty,0);
+  assert.equal(full.p.explicit,true);
+  for (const who of [a,b]) assert.equal(makeRoute(full.board,who.myId,{},new Set()).length,1);
+  const receipt={qty:1,paid:500,part:true,at:Date.now()};
+  await call('member',a,{revision:1,doc:{...da,claims:{[second]:receipt}}},200,'PUT');
+  const partial=await read();
+  assert.equal(ledger(partial.board).offsets[0].amount,500);
+  assert.equal(purchaseTotals(partial.p.lines).remaining,5);
+  assert.deepEqual(partial.p.routeLines.filter(l=>l.buyer===a.myId).map(l=>l.id),[first]);
+  const update=(who,revision,action,status)=>call('purchase-task',who,{day:2,key,revision,action,buyer:b.myId},status);
+  await update(a,2,'ask');
+  await update(a,3,'accept',403);
+  await update(b,3,'accept');
+  const moved=await read();
+  assert.equal(moved.p.buyer,a.myId);
+  assert.equal(moved.p.routeLines.reduce((n,l)=>n+l.qty,0),5);
+  assert.equal(makeRoute(moved.board,b.myId,{},new Set()).length,0);
+  await update(a,4,'release');
+  assert.equal((await read()).p.openQty,5);
+  await claim(a,5,[one]);
+  await claim(b,6,[two]);
+  await update(a,7,'release');
+  const last=await read();
+  assert.equal(last.p.openQty,4);
+  assert.equal(last.p.routeLines.find(l=>l.buyer)?.buyer,b.myId);
+  assert.equal(ledger(last.board).offsets[0].amount,500);
+  await claim(a,8,[one]);
+  await call('member',a,{revision:2,doc:{...da,claims:{[second]:receipt},shortfalls:[
+    {id:crypto.randomUUID(),lineId:first,day:2,reason:'limited',at:Date.now(),taskRevision:9}
+  ]}},200,'PUT');
+  const gap=await read();
+  assert.equal(gap.p.openQty,4);
+  assert.equal(gap.p.routeLines.find(l=>l.buyer)?.buyer,b.myId);
+  await claim(b,9,[one]);
+  const recovered=await read();
+  assert.equal(recovered.p.openQty,3);
+  assert.deepEqual(recovered.p.routeLines.filter(l=>l.buyer).map(l=>l.buyer),[b.myId,b.myId]);
 });

@@ -1,5 +1,12 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Available by member": ["メンバー別の未担当数","每人可领份数","每人可領份數","Available by member","멤버별 미배정 수량"],
+  "Clear quantities": ["数量をクリア","全部清零","全部清零","Clear quantities","수량 초기화"],
+  "Claim all": ["すべて選択","全部领取","全部領取","Claim all","모두 선택"],
+  "I will buy \u00d7 {count}": ["引き受ける数 · {count} 点","我领取 × {count}","我領取 × {count}","I will buy × {count}","내가 맡을 수량 × {count}"],
+  "Select at least one unit.": ["1 点以上選んでください。","请至少领取一份。","請至少領取一份。","Select at least one unit.","한 개 이상 선택해 주세요."],
+  "Choose how many to buy for each member. These quantities go on your route and are filled in first when recording purchases.": ["誰の分をいくつ買うか選びます。選んだ分だけルートに追加され、購入記録で優先して割り振られます。","按成员填写领取份数。只把你领取的份数加入路线，记购买时优先按此分配。","依成員填寫領取份數。只把你領取的份數加入路線，記錄購買時優先依此分配。","Choose how many to buy for each member. These quantities go on your route and are filled in first when recording purchases.","멤버별로 맡을 수량을 선택하세요. 선택한 수량만 경로에 추가되고 구매 기록 시 우선 배분됩니다."],
+  "Choose how many to buy for each member and prefill the allocation when recording purchases.": ["誰の分をいくつ買うか選べるようになりました。購入記録にも自動で反映されます。","领取代买时可选帮谁买、各买几份，记购买时自动预填分配。","領取代買時可選幫誰買、各買幾份，記錄購買時自動預填分配。","Choose how many to buy for each member and prefill the allocation when recording purchases.","멤버별로 맡을 수량을 선택하면 구매 기록 시 배분 수량이 자동 입력됩니다."],
   "Unassigned": ["担当未定","待分工","待分工","Unassigned","담당 미정"],
   "Handover pending": ["引き継ぎ待ち","待交接","待交接","Handover pending","인계 대기"],
   "{count} pending items": ["要対応 {count} 点","待处理 {count} 项","待處理 {count} 項","Pending · {count}","처리 대기 {count}건"],

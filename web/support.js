@@ -57,7 +57,7 @@ function routesAndSignals(board, reports, day, now) {
         completedKeys.add(group.key);
         for (const entry of explicit) remember(group,entry.at);
       }
-      const pending = group.products.some(p=>p.stock!=='sold' && p.lines.some(line=>line.buyer===member.id && line.bought<line.qty));
+      const pending = group.products.some(p=>p.stock!=='sold' && (p.routeLines || p.lines).some(line=>line.buyer===member.id && line.bought<line.qty));
       if (!pending) for (const product of group.products) for (const line of product.lines) {
         for (const receipt of line.receipts) if (receipt.buyer===member.id && receipt.qty) remember(group,receipt.at);
       }

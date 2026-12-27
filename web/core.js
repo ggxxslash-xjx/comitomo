@@ -694,6 +694,33 @@ export function sharedReceipts(members,lineId,qty) {
     return {...receipt,qty:count,rawQty:receipt.qty,id:receipt.part?lineId+':'+receipt.buyer:lineId};
   });
 }
+// Keep receipts on the original demand lines. Only pending route quantities are split.
+function splitAssignments(product,attending,released) {
+  const routes=[], buyers=new Set();
+  product.openQty=0;
+  for (const line of product.lines) {
+    let free=line.qty-line.bought;
+    line.parts=[];
+    for (const plan of product.task.plans) {
+      if (!free || plan.lineId!==line.id || released.has(plan.buyer) || !attending.some(m=>m.id===plan.buyer)) continue;
+      const recorded=line.receipts.find(r=>r.buyer===plan.buyer)?.qty || 0;
+      const qty=Math.min(free,plan.qty-Math.max(0,recorded-plan.base));
+      if (qty<=0) continue;
+      line.parts.push({buyer:plan.buyer,qty});
+      buyers.add(plan.buyer);
+      free-=qty;
+    }
+    product.openQty+=free;
+    if (free) line.parts.push({buyer:'',qty:free});
+    line.buyer=line.parts.length===1?line.parts[0].buyer:'';
+    for (const part of line.parts) routes.push({...line,...part,claimed:!!part.buyer,bought:0,receipts:[]});
+  }
+  product.routeLines=routes;
+  product.explicit=!product.openQty && buyers.size>0;
+  product.buyer=product.explicit && buyers.size===1?[...buyers][0]:'';
+  product.suggested='';
+  return buyers;
+}
 export function buildBoard(local, members, myId, day, overrides = {}, tasks = []) {
   const people = members.length ? members.map(m => ({ id:m.id, name:m.name, starts:m.starts || {}, tickets:activeEntryTickets(m.tickets), activeDays:m.activeDays || [1,2,3], claims:m.claims || {}, completed:m.completed || [] })) : [{id:myId,name:local.name,starts:local.starts || {},tickets:activeEntryTickets(local.tickets),activeDays:local.activeDays || [1,2,3],claims:local.claims || {},completed:local.completed || []}];
   const remote = members.filter(m => m.id !== myId);
@@ -818,6 +845,16 @@ export function buildBoard(local, members, myId, day, overrides = {}, tasks = []
         if (report && p.lines.some(line=>line.bought<line.qty)) {
           p.shortfall=report;
         }
+        if (task?.plans) {
+          const released=new Set([local,...remote].filter(person=>person.shortfalls?.some(r=>
+            r.day===day && r.taskRevision===task.revision && p.lines.some(l=>l.id===r.lineId))).map(m=>m===local?myId:m.id));
+          const buyers=splitAssignments(p,attending,released);
+          if (needed(p) && position(c)) for (const id of buyers) {
+            if (!anchors.has(id)) anchors.set(id,new Set());
+            anchors.get(id).add(c);
+          }
+          continue;
+        }
         if (p.explicit && needed(p) && !p.shortfall && position(c)) {
           if (!anchors.has(p.buyer)) anchors.set(p.buyer,new Set());
           anchors.get(p.buyer).add(c);
@@ -844,6 +881,13 @@ export function buildBoard(local, members, myId, day, overrides = {}, tasks = []
     const cost=m=>counts[m.id]*4+hallDistance(m.starts[day],c.hall)/4+ticketRank(m.tickets[day])*entryWeight;
     for (const p of c.products) {
       const task=p.task;
+      if (p.routeLines) {
+        if (needed(p)) for (const line of p.routeLines) if (line.buyer) {
+          assignedBuyers.add(line.buyer);
+          c.buyer ||= line.buyer;
+        }
+        continue;
+      }
       if (c.shared && !fixed && !p.explicit && needed(p)) {
         const wants=new Set(p.lines.filter(pending).map(l=>l.owner));
         let candidates=pool.filter(m=>wants.has(m.id));
@@ -901,13 +945,13 @@ function distance(a, b) {
   return 3 + Math.min(14, Math.abs(m[1].codePointAt(0)-n[1].codePointAt(0))/4);
 }
 export function routeRisk(circle,buyer) {
-  const products=circle.products.filter(p=>p.lines.some(line=>line.buyer===buyer && line.bought<line.qty));
+  const products=circle.products.filter(p=>(p.routeLines || p.lines).some(line=>line.buyer===buyer && line.bought<line.qty));
   return ['low','limited'].find(stock=>products.some(p=>p.stock===stock)) || '';
 }
 
 export function makeRoute(board, buyer, start, visited, mapDistance, visits, nextKey) {
   const pending = board.groups.filter(c => !c.reviewBooth && !(c.inheritedFrom && !(c.day && c.hall && c.booth)) && !visited.has(c.key) && !visits?.get(c.key)?.blocked &&
-    (visits?.get(c.key)?.browse || visits?.get(c.key)?.extra || c.products.some(p => p.stock !== 'sold' && p.lines.some(l => l.buyer === buyer && l.bought < l.qty))));
+    (visits?.get(c.key)?.browse || visits?.get(c.key)?.extra || c.products.some(p => p.stock !== 'sold' && (p.routeLines || p.lines).some(l => l.buyer === buyer && l.bought < l.qty))));
   const route = [];
   const urgency={low:48,limited:16};
   const labelWeight={must:32,want:12,optional:0,hold:-14};
