@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Sync the group once when you first open it after an update.": ["アップデート後、初めてグループを開いたときに一度だけ自動で同期します。", "版本更新后首次进入拼团页时，自动同步一次。", "版本更新後首次進入拼團頁時，自動同步一次。", "Sync the group once when you first open it after an update.", "업데이트 후 그룹을 처음 열면 한 번 자동으로 동기화합니다."],
   "Circle name unconfirmed": ["サークル名未確認", "社团名待确认", "社團名待確認", "Circle name unconfirmed", "서클명 미확인"],
   "Fill missing names and show creators in shared circles.": ["共有サークルの名前を補い、作家名も表示します。", "补全拼团共享社团的缺失名称，并显示主宰笔名。", "補全拼團共享社團的缺失名稱，並顯示主宰筆名。", "Fill missing names and show creators in shared circles.", "공유 서클의 누락된 이름을 보완하고 작가명도 표시합니다."],
   "Update paused": ["更新を一時停止", "更新暂停", "更新暫停", "Update paused", "업데이트 일시 중지"],

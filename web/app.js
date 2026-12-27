@@ -721,15 +721,37 @@ function applySnapshot(next) {
   }
   persist();
 }
+// Separate from the planner and backups. Each membership gets one successful
+// entry sync per release on this device, including a manual sync or a reconnect.
+let teamVisit='', syncedMembership='';
+const teamSyncKey=()=>localKey+':team-sync:'+memberId;
+function rememberTeamSync() {
+  if (!memberId || !token || conflict || needsSync() || localDemo || liveEdition()) return;
+  const key=teamSyncKey();
+  if (syncedMembership===key) return;
+  syncedMembership=key;
+  try { localStorage.setItem(key,JSON.stringify(releases[0].version)); } catch {}
+}
+function syncOnTeamEntry() {
+  if (ui.tab!=='team' || !token || localDemo || liveEdition()) { teamVisit=''; return; }
+  if (!memberId || conflict || backupRestoring || teamMutationBusy || !navigator.onLine) return;
+  const key=teamSyncKey();
+  if (teamVisit===key || syncedMembership===key) return;
+  teamVisit=key;
+  if (read(key)===releases[0].version || syncPromise || refreshPromise) return;
+  // Use the same write-or-refresh path as the button. Never accept a conflict here.
+  reconnect();
+}
 async function refresh() {
   if (backupRestoring || !token || !navigator.onLine || refreshPromise) return refreshPromise;
   lastRefresh=Date.now();
-  const active=token;
+  const active=token,fromTeam=ui.tab==='team';
   refreshPromise=(async()=>{
     try {
       const data=await request('team',undefined,{using:active});
       if (active===token && !syncPromise && !teamMutationBusy && (!needsSync() || conflict)) {
         status=tr('Synced'); applySnapshot(data);
+        if (fromTeam || ui.tab==='team') rememberTeamSync();
       }
     } catch(error) {
       if (active===token) {
@@ -749,7 +771,7 @@ function setConflict(current) {
 async function sync() {
   if (backupRestoring || !token || conflict || !navigator.onLine || !needsSync()) return;
   if (syncPromise) return syncPromise;
-  const active=token;
+  const active=token,fromTeam=ui.tab==='team';
   lastRefresh=Date.now();
   syncPromise=(async()=>{
     try {
@@ -783,6 +805,7 @@ async function sync() {
         applySnapshot(next);
       }
       status=tr('Synced');
+      if (active===token && (fromTeam || ui.tab==='team')) rememberTeamSync();
     } catch(error) {
       if (active!==token) return;
       networkDown=!error.code;
@@ -2234,6 +2257,7 @@ function render() {
       current.replaceChildren(...replacement.childNodes);
     } else current.replaceWith(replacement);
   });
+  syncOnTeamEntry();
   if (ui.tab==='circles') updateBatchIndicator();
   if (routeQuery && root.querySelector('#route-query')) filterRoute(routeQuery);
   const nextViewport=root.querySelector('.venue-viewport');
@@ -4391,7 +4415,7 @@ async function resumeTeam() {
   local.activeDays=mine.activeDays || local.activeDays;
   token=restored; memberId=mine.id; status=tr('Synced');
   writePending=false; pendingSave=null; queuedRevision=null; conflict=false;
-  applySnapshot(next); render();
+  applySnapshot(next); rememberTeamSync(); render();
 }
 let watchIndex=0;
 async function runWatch(force=false) {
@@ -5693,7 +5717,7 @@ function clearViewer() {
   viewer=null;
   token=''; memberId=''; snapshot=null;
   local=blank(); saved={local,token:''};
-  localKey=''; priorKey=''; snapshotKey='';
+  localKey=''; priorKey=''; snapshotKey=''; teamVisit=''; syncedMembership='';
   foldedItems.clear();
   if (coverPreview.open) coverPreview.close();
   if (dialog.open) dialog.close();
