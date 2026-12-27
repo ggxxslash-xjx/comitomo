@@ -1,5 +1,7 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Update paused": ["更新を一時停止", "更新暂停", "更新暫停", "Update paused", "업데이트 일시 중지"],
+  "Track cover and menu updates directly on the update button.": ["更新ボタンでカット・お品書きの進み具合を確認できます。", "在更新按钮上直接查看封面和品书的更新进度。", "在更新按鈕上直接查看封面和品書的更新進度。", "Track cover and menu updates directly on the update button.", "업데이트 버튼에서 표지와 품목표 업데이트 진행 상황을 확인할 수 있습니다."],
   "Recognize dates and booths when a dash follows the hall number.": ["ホール番号の後にハイフンがある場合も参加日とスペースを読み取れます。", "馆号后带短横线时也能识别参展日和摊位。", "館號後帶短橫線時也能辨識參展日和攤位。", "Recognize dates and booths when a dash follows the hall number.", "홀 번호 뒤에 하이픈이 있어도 참가일과 부스를 인식합니다."],
   "Separate multi-day booths and menus by date and restore collapsed item lists.": ["複数日参加のサークルは日ごとにスペースと商品を分け、商品一覧の折りたたみ状態を復元します。", "多日参展的社团按日期分开记录摊位和品书项，重新打开时恢复商品折叠状态。", "多日參展的社團按日期分開記錄攤位和品書項，重新開啟時恢復商品摺疊狀態。", "Separate multi-day booths and menus by date and restore collapsed item lists.", "여러 날 참가하는 서클은 날짜별로 부스와 상품을 구분하고 상품 목록의 접힘 상태를 복원합니다."],
   "Collapsed item lists stay collapsed when you reopen the app on this device.": ["サークルごとに商品の開閉状態をこの端末に保存します。", "本机会记住每个社团的商品列表是展开还是收起。", "本機會記住每個社團的商品清單是展開還是收起。", "Collapsed item lists stay collapsed when you reopen the app on this device.", "이 기기에서 서클별 상품 목록의 펼침·접힘 상태를 기억합니다."],

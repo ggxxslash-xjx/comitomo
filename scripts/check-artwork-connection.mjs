@@ -5,7 +5,7 @@ const base='http://127.0.0.1:'+(process.env.COMIKE_PORT || 4173);
 for (const engine of [webkit,chromium]) {
   const browser=await engine.launch();
   try {
-    const page=await browser.newPage({serviceWorkers:'block'});
+    const page=await browser.newPage({serviceWorkers:'block',viewport:{width:360,height:800}});
     const errors=[];
     page.on('pageerror',error=>errors.push(error.message));
     await page.route('**/api/capabilities',r=>r.fulfill({json:{viewer:{id:'local',local:true,paid:true},x:true,sync:true}}));
@@ -18,6 +18,8 @@ for (const engine of [webkit,chromium]) {
       localStorage.setItem(key,JSON.stringify({local,token:''}));
     });
     const calls=[];
+    let resume;
+    const hold=new Promise(resolve=>{resume=resolve;});
     let mode='interrupted';
     const limit=Date.now()+3600000;
     await page.route('**/api/personal/artwork',async route=>{
@@ -27,7 +29,10 @@ for (const engine of [webkit,chromium]) {
       if (mode==='quota') assert.equal(after,1797777700000);
       calls.push(account);
       if (mode==='interrupted') {
-        if (account==='qa_second') return route.abort('failed');
+        if (account==='qa_second') {
+          await hold;
+          return route.abort('failed');
+        }
       }
       if (mode==='server') return route.fulfill({status:500,json:{error:'The service is temporarily unavailable. Try again later.'}});
       if (mode==='quota') return route.fulfill({status:429,json:{error:'This account has reached the site’s daily X allowance.',retryAt:limit}});
@@ -38,6 +43,19 @@ for (const engine of [webkit,chromium]) {
     const status=page.locator('[data-artwork-progress]');
     await status.filter({hasText:'connection was interrupted'}).waitFor();
     await button.click();
+    await button.locator('.batch-current').filter({hasText:'qa_second'}).waitFor();
+    assert.equal(await button.getAttribute('aria-busy'),'true');
+    assert.equal(await button.locator('.batch-count').textContent(),'Checked 1/2 circles');
+    assert.equal(await button.locator('.batch-percent').textContent(),'50%');
+    assert.equal(await button.locator('progress').evaluate(p=>p.position),0.5);
+    assert.ok(await button.locator('progress').isVisible());
+    assert.equal(await status.textContent(),'');
+    assert.ok(await button.evaluate(b=>b.scrollWidth<=b.clientWidth));
+    await button.evaluate(b=>b.click());
+    resume();
+    await status.filter({hasText:'connection was interrupted'}).waitFor();
+    assert.equal(await button.getAttribute('data-state'),'paused');
+    assert.equal(await button.locator('progress').evaluate(p=>p.position),0.5);
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem('comike-together-v1')).local.mediaInterruptedSince);
     const state=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('comike-together-v1')).local);
     const paused=await state();
@@ -53,6 +71,9 @@ for (const engine of [webkit,chromium]) {
     await status.filter({hasText:'connection was interrupted'}).waitFor();
     await button.click();
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem('comike-together-v1')).local.circles.every(c=>c.artworkCheckedAt));
+    await button.locator('.batch-current').filter({hasText:'Finished checking'}).waitFor();
+    assert.equal(await button.locator('progress').evaluate(p=>p.position),1);
+    assert.equal(await button.locator('.batch-percent').textContent(),'100%');
     assert.deepEqual(calls.slice(2),['qa_second']);
     assert.ok(!(await state()).mediaRetryAt);
     mode='quota';

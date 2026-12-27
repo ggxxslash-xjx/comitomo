@@ -118,7 +118,27 @@ svg.icon{width:19px;height:19px;flex:none}
   box-shadow:0 3px 8px #2539ac29;margin-block:2px 4px
 }
 .batch-update strong{display:block;font-size:1.04rem;font-weight:750}
-#batch-hint{display:block;margin-top:2px;color:#f1f3ff;font-size:.82rem}
+.batch-copy{min-width:0}
+.batch-heading,#batch-hint{display:flex;align-items:baseline;gap:8px}
+.batch-heading{justify-content:space-between}
+.batch-percent{font-size:1.04rem;white-space:nowrap;font-variant-numeric:tabular-nums}
+#batch-hint{margin-top:2px;color:#f1f3ff;font-size:.82rem;font-variant-numeric:tabular-nums}
+.batch-current{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.batch-current:not(:empty)::before{content:"·";margin-right:8px}
+.batch-current:empty,.batch-percent:empty,.batch-update:not([data-state]) progress,.batch-update[data-state=idle] progress{display:none}
+.batch-update:is([data-state=running],[data-state=paused],[data-state=done]){grid-template-columns:auto minmax(0,1fr)}
+.batch-update:not([data-state=idle])>.icon{display:none}
+.batch-update:not([data-state=idle]) .batch-count{flex-shrink:0}
+.batch-update progress{
+  display:block;appearance:none;width:100%;height:6px;border:0;border-radius:8px;
+  background:#ffffff42;overflow:hidden;margin-top:8px;--fill:#fff
+}
+.batch-update progress::-webkit-progress-bar{background:transparent}
+.batch-update progress::-webkit-progress-value{background:var(--fill);border-radius:8px}
+.batch-update progress::-moz-progress-bar{background:var(--fill);border-radius:8px}
+.batch-update[data-state=done] progress{--fill:#93ffdb}
+.batch-update[data-state=paused] progress{--fill:#ffda86}
+
 .batch-symbol{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:#ffffff24}
 .batch-symbol .icon{width:26px;height:26px;stroke-width:2}
 .batch-update[aria-busy=true]{cursor:progress}
@@ -139,7 +159,9 @@ svg.icon{width:19px;height:19px;flex:none}
   .batch-symbol{width:35px;height:35px}
   .batch-update strong{font-size:1rem}
 }
-.edition-circle-tools .artwork-progress{flex-basis:100%;padding:0}
+.edition-circle-tools .artwork-progress{flex-basis:100%;padding:0;overflow-wrap:anywhere}
+.batch-update[data-state=paused]{order:-2}
+.batch-update[data-state=paused]~.artwork-progress{order:-1;color:var(--orange)}
 .edition-circle-tools .artwork-progress:empty{display:none}
 .page > .sync-state{margin:4px 0 10px}
 .sync-state{display:flex;align-items:center;gap:6px;font-size:.81rem;color:var(--muted);white-space:nowrap}
