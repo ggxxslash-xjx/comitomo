@@ -4589,7 +4589,7 @@ function transferForm(line,product,circle,board) {
     ('<p class="form-note">'+tr('Enter zero to undo this purchase.')+'</p>'),tr('Save purchase')),{lineId:line.id,day:circle.day});
 }
 function purchaseBatchButton(circle,product) {
-  return hasPlanningGroup() && circle.shared && assignedHere(product,me()) && purchaseTotals(product.lines).remaining>0 ?
+  return hasPlanningGroup() && circle.shared && product.stock!=='sold' && assignedHere(product,me()) && purchaseTotals(product.lines).remaining>0 ?
     '<div class="actions">'+mini(tr('Record and allocate purchases'),'purchase-batch',purchaseTaskKey(circle,product),circle.day)+'</div>':'';
 }
 function purchaseBatchRows(product) {
@@ -4599,9 +4599,13 @@ function purchaseBatchRows(product) {
     return {line,current,receipt,max:current+myOutstanding(line)};
   }).filter(row=>row.max>0);
 }
+function allocationState(rows) {
+  return JSON.stringify(rows.map(r=>[r.line.id,r.current,r.max,r.receipt?.paid]).sort(([a],[b])=>a.localeCompare(b)));
+}
 function purchaseBatchForm(key,day) {
   const {circle,product,board}=findTask(key,day) || {};
   if (!product || !assignedHere(product,me())) throw Error(tr('The buyer for this item has changed.'));
+  if (product.stock==='sold') throw Error(tr('Sold out'));
   const rows=purchaseBatchRows(product);
   const max=rows.reduce((sum,row)=>sum+row.max,0);
   const recorded=rows.reduce((sum,row)=>sum+row.current,0);
@@ -4618,7 +4622,7 @@ function purchaseBatchForm(key,day) {
       input(esc(person(board.people,line.owner))+' · '+tr('Up to {qty}',{qty:capacity}),'allocation-'+line.id,current,
         'required type="number" inputmode="numeric" min="0" max="'+capacity+'"')).join('')+'</div>'+
     select(tr('Reason for shortfall'),'reason',reasonOptions),
-    tr(localDemo?'Save purchase':'Save and sync allocation')),{key,day,taskRevision:product.task?.revision});
+    tr(localDemo?'Save purchase':'Save and sync allocation')),{key,day,taskRevision:product.task?.revision,allocationState:allocationState(rows)});
   if (product.routeLines) {
     const total=dialog.querySelector('[name="total"]');
     total.addEventListener('input',()=>{ if (total.validity.valid) fillProportionalPurchase(); });
@@ -5994,8 +5998,9 @@ dialog.addEventListener('submit',async event=>{
     } else if (type==='purchase-batch') {
       const {circle,product}=findTask(context.key,context.day) || {};
       if (!product || !assignedHere(product,me())) throw Error(tr('The buyer for this item has changed.'));
+      if (product.stock==='sold') throw Error(tr('Sold out'));
       const rows=purchaseBatchRows(product);
-      if (context.taskRevision!==product.task?.revision || rows.some(r=>!fields.has('allocation-'+r.line.id))) throw Error(tr('The remaining quantity changed. Check it before recording.'));
+      if (context.taskRevision!==product.task?.revision || context.allocationState!==allocationState(rows) || rows.some(r=>!fields.has('allocation-'+r.line.id))) throw Error(tr('The remaining quantity changed. Check it before recording.'));
       const total=Number(field('total'));
       const max=rows.reduce((sum,row)=>sum+row.max,0);
       const allocations=rows.map(row=>({...row,qty:Number(field('allocation-'+row.line.id))}));

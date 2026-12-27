@@ -1,6 +1,7 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
   "Confirm before skipping a stop.": ["巡回先をスキップする前に確認します。","跳过此站前会先确认社团名称。","跳過此站前會先確認社團名稱。","Confirm before skipping a stop.","방문할 부스를 건너뛰기 전에 확인합니다."],
+  "Keep group assignments and balances up to date when attendance or purchases change.": ["参加予定や購入数の変更をグループの分担と精算に反映します。", "成员出席或购买情况变化时，及时更新拼团分工和结算金额。", "成員出席或購買情況變更時，即時更新團購分工和結算金額。", "Keep group assignments and balances up to date when attendance or purchases change.", "참석 여부나 구매 내역이 바뀌면 그룹 분담과 정산 금액에 반영합니다."],
   "Choose only the quantities still available for each group member.": ["メンバーごとの未担当数を上限に、引き受ける数を選べます。","领取代买时，只能选择每位成员剩余可领的份数，避免合计超出需求。","領取代買時，只能選擇每位成員剩餘可領的份數，避免合計超出需求。","Choose only the quantities still available for each group member.","멤버별로 아직 배정되지 않은 수량까지만 선택할 수 있습니다."],
   "Member · Unclaimed": ["メンバー・未担当数","成员 · 待认领份数","成員 · 待認領份數","Member · Unclaimed","멤버 · 미배정 수량"],
   "I will buy": ["引き受ける数","我帮买几份","我幫買幾份","I will buy","내가 살 수량"],

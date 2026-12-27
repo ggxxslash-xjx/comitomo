@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:169, date:'2026-12-28', notes:['Keep group assignments and balances up to date when attendance or purchases change.']},
   {version:168, date:'2026-12-28', notes:['Choose only the quantities still available for each group member.', 'Confirm before skipping a stop.']},
   {version:167, date:'2026-12-28', notes:['Choose how many to buy for each member and prefill the allocation when recording purchases.']},
   {version:166, date:'2026-12-28', notes:['Spot unassigned items and pending handovers in group assignments.']},

@@ -323,15 +323,26 @@ async function snapshot(db, member, env) {
     .bind(team.id,member.id,member.id).all();
   const {results:tasks}=await db.prepare('SELECT day,task_key AS key,plans,buyer,requester,target,outcome,notify,revision,updated_at AS updatedAt FROM purchase_tasks WHERE team_id=?')
     .bind(team.id).all();
-  const visibleTasks=tasks.length?new Map([...new Set(tasks.map(task=>task.day))].flatMap(day=>
-    buildBoard(docs.find(person=>person.id===member.id),docs,member.id,day).groups
-      .flatMap(circle=>circle.products.map(product=>[purchaseTaskKey(circle,product),new Set(product.lines.map(l=>l.id))])))):null;
   for (const task of tasks) {
     if (!task.plans) delete task.plans;
-    else task.plans=JSON.parse(task.plans).filter(p=>visibleTasks.get(task.key)?.has(p.lineId) && docs.some(m=>m.id===p.buyer));
+    else task.plans=JSON.parse(task.plans).filter(p=>docs.some(m=>m.id===p.buyer));
+  }
+  // The inbox and assignment controls must agree when a buyer finishes or stops attending.
+  const visibleTasks=[];
+  for (const day of new Set(tasks.map(task=>task.day))) {
+    const board=sharedBoard({members:docs,watches,tasks},member.id,day);
+    for (const circle of board.groups) for (const product of circle.products) {
+      const task=product.task;
+      if (!task) continue;
+      if (task.plans) {
+        const ids=new Set(product.lines.map(l=>l.id));
+        task.plans=task.plans.filter(p=>ids.has(p.lineId));
+      }
+      visibleTasks.push(task);
+    }
   }
   const coordination=await coordinationSnapshot(db,member,scope,stamp);
-  return {team,myId:member.id,writeId,members:docs,watches,payments,tasks:tasks.filter(task=>visibleTasks?.has(task.key)),support:{reports,requests},coordination};
+  return {team,myId:member.id,writeId,members:docs,watches,payments,tasks:visibleTasks,support:{reports,requests},coordination};
 }
 
 // Keep conversation data out of member documents, backups and normal snapshots.
@@ -601,8 +612,9 @@ async function settlementMutation(db,member,input) {
       SELECT ?,?,?,?,?,?,?,'pending',?,?
       WHERE (SELECT COUNT(*) FROM members WHERE team_id=? AND id IN (?,?))=2
         AND (SELECT COUNT(*) FROM settlement_payments WHERE team_id=? AND status='confirmed'
-          AND ((payer=? AND payee=?) OR (payer=? AND payee=?)))=?`)
-      .bind(paymentId,team,actor,to,payer.name,payee.name,amount,stamp,stamp,team,actor,to,team,actor,to,to,actor,confirmed).run();
+          AND ((payer=? AND payee=?) OR (payer=? AND payee=?)))=?
+        AND EXISTS(SELECT 1 FROM teams WHERE id=? AND board_rev=?)`)
+      .bind(paymentId,team,actor,to,payer.name,payee.name,amount,stamp,stamp,team,actor,to,team,actor,to,to,actor,confirmed,team,member.board_rev).run();
     if (!result.meta.changes && !await alreadySent()) throw bad('The amount due has changed. Check the balance and try again.',409);
     return;
   }

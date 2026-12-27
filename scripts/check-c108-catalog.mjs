@@ -6,7 +6,7 @@ import {act,dlg,form,field,submit,nav,day,close,importCircles} from './replay/ui
 const {webkit,chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 for(const engine of [webkit,chromium]){
   const server=await startReplay(), browser=await engine.launch();
-  const context=await browser.newContext({ignoreHTTPSErrors:true,extraHTTPHeaders:{'x-replay-identity':'owner'},
+  const context=await browser.newContext({serviceWorkers:'block',ignoreHTTPSErrors:true,extraHTTPHeaders:{'x-replay-identity':'owner'},
     viewport:{width:1024,height:768},permissions:['geolocation'],geolocation:{latitude:35.63138,longitude:139.79762,accuracy:15}});
   const page=await context.newPage();page.setDefaultTimeout(6000);
   await page.clock.setFixedTime(new Date('2026-08-15T03:00:00Z'));
@@ -22,7 +22,7 @@ for(const engine of [webkit,chromium]){
     await importCircles(page,[artist]);
     await fromList(artist);await act(dlg(page),'circle-media').click();
     const file=await readFile(new URL('../web/hinata-64.png',import.meta.url));
-    await context.route('https://pbs.twimg.com/media/replay-cover.png**',r=>r.fulfill({contentType:'image/png',body:file}));
+    await context.route('https://pbs.twimg.com/media/replay-cover.png**',r=>r.fulfill({contentType:'image/png',headers:{'Access-Control-Allow-Origin':'*'},body:file}));
     for(const name of ['cover','menu'])await field(page,name).setInputFiles({name:'local.png',mimeType:'image/png',buffer:file});
     await submit(page,'circle-media');await dlg(page).waitFor({state:'hidden'});
     await act(page.locator('#rows'),'cover-preview').click();
@@ -66,10 +66,16 @@ for(const engine of [webkit,chromium]){
     const qty=page.locator('#rows .gallery-product').filter({hasText:item}).locator('[data-plan-change=qty]');
     await qty.fill('1');await qty.press('Tab');
     await nav(page,'team');
+    await act(page,'profile').click();await field(page,'ticket1').selectOption('am');
+    await submit(page,'profile');await dlg(page).waitFor({state:'hidden'});
     const teamStop=page.locator('.team-stop').filter({hasText:artist.name});
     for (const thumb of [teamStop.locator('.cover-tile'),teamStop.locator('.team-product').filter({hasText:item}).locator('.team-product-thumb')]) {
       const src=await thumb.locator('img').getAttribute('src');
-      assert.match(src,/^blob:/);
+      if (await thumb.evaluate(el=>el.classList.contains('cover-tile')) && src.startsWith('https:')) {
+        assert.equal(src,'https://pbs.twimg.com/media/replay-cover.png');
+      } else assert.match(src,/^(blob:|data:image\/)/);
+      await thumb.scrollIntoViewIfNeeded();
+      await thumb.locator('img').evaluate(img=>{ img.loading='eager';return img.decode(); });
       await thumb.click();
       assert.equal(await zoom.locator('img').getAttribute('src'),src);
       await zoom.locator('img').evaluate(img=>img.decode());

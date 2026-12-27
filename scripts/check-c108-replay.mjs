@@ -216,12 +216,16 @@ for(const engine of engines){
       await close(page);
     }
     await teamDay(a,1,'day');
+    await task(a,'claim',stockItem);
     await poll(a,'low',stockItem,'low');
     await a.locator('#team-tasks').getByText('Low stock',{exact:true}).waitFor();
     await nav(a,'route');
     assert.match(await a.locator('[id^=route-stop-]').filter({hasText:stockItem}).innerText(),/Visit sooner/);
     await poll(a,'sold',stockItem,'sold');
     assert.ok(server.replay.analyzed>=2);
+    await nav(a,'team');
+    assert.equal(await act(a.locator('.team-product').filter({hasText:stockItem}),'purchase-batch').count(),0);
+    await nav(a,'route');
     assert.equal(await a.locator('[id^=route-stop-]').filter({hasText:stockItem}).count(),0);
     assert.match(await a.locator('.route-checklist-date').innerText(),/Removed from route when sold out/);
     await act(a,'notices').click();await act(dlg(a),'stock-day').click();

@@ -6,7 +6,7 @@ import {api} from '../worker/api.js';
 import {queueLifetime} from '../web/day-plans.js';
 import {buildBoard,ledger,makeRoute,proportionalPurchase,purchaseTaskKey,purchaseTotals} from '../web/core.js';
 
-async function fixture(t,config={}) {
+async function fixture(t,config={},beforeWrite) {
   const sqlite=new DatabaseSync(':memory:');
   t.after(()=>sqlite.close());
   sqlite.exec('PRAGMA foreign_keys=ON;');
@@ -17,7 +17,7 @@ async function fixture(t,config={}) {
   const db={
     prepare(sql) {
       const stmt=sqlite.prepare(sql);
-      return {bind:(...args)=>({first:()=>stmt.get(...args),all:()=>({results:stmt.all(...args)}),run:()=>({meta:stmt.run(...args)})})};
+      return {bind:(...args)=>({first:()=>stmt.get(...args),all:()=>({results:stmt.all(...args)}),run:()=>{beforeWrite?.(sql,sqlite);return {meta:stmt.run(...args)};}})};
     },
     batch:async commands=>commands.map(command=>command.run())
   };
@@ -484,4 +484,81 @@ test('six copies can be shared by recipient, purchased, handed over and released
   const recovered=await read();
   assert.equal(recovered.p.openQty,3);
   assert.deepEqual(recovered.p.routeLines.filter(l=>l.buyer).map(l=>l.buyer),[b.myId,b.myId]);
+});
+
+async function sharedBook(t,beforeWrite) {
+  const {call}=await fixture(t,{},beforeWrite);
+  const a=await call('team',null,{event:'C109',team:'Group',name:'Alpha'},201);
+  const b=await call('join',null,{event:'C109',invite:a.invite,name:'Beta'},201);
+  const item={id:crypto.randomUUID(),name:'Book',qty:3,price:500};
+  const doc={name:'Alpha',activeDays:[2],circles:[{id:crypto.randomUUID(),day:2,shared:true,name:'Shared',
+    hall:'东1',booth:'ア-14a',products:[item]}]};
+  await call('member',a,{revision:0,doc},200,'PUT');
+  const lineId=a.myId+':'+item.id;
+  const {members}=await call('team',a);
+  const circle=buildBoard(members.find(m=>m.id===a.myId),members,a.myId,2).groups[0];
+  const task={key:purchaseTaskKey(circle,circle.products[0]),day:2,buyer:''};
+  const claim={...task,action:'claim',allocations:[{lineId,qty:1}]};
+  const record=paid=>({name:'Beta',circles:[],activeDays:[2],claims:{[lineId]:{qty:1,paid,part:true,at:Date.now()}}});
+  return {call,a,b,claim,task,record,doc};
+}
+
+test('completing a split purchase during handover frees the rest for other volunteers',async t=>{
+  const {call,a,b,claim,task,record}=await sharedBook(t);
+  await call('purchase-task',b,{...claim,revision:0});
+  await call('purchase-task',a,{...task,action:'ask',buyer:b.myId,revision:1});
+  assert.equal((await call('team',b)).tasks[0].requester,a.myId);
+  await call('member',b,{revision:0,doc:record(500)},200,'PUT');
+  assert.equal((await call('team',a)).tasks[0].requester,'');
+  await call('purchase-task',a,{...claim,revision:2});
+  const state=await call('team',a);
+  const board=buildBoard(state.members.find(m=>m.id===a.myId),state.members,a.myId,2,{},state.tasks);
+  assert.equal(board.groups[0].products[0].openQty,1);
+  assert.equal(ledger(board).offsets[0].amount,500);
+});
+
+test('a legacy buyer cancelling attendance no longer blocks partial claims',async t=>{
+  const {call,a,b,claim,task}=await sharedBook(t);
+  await call('purchase-task',b,{...task,action:'claim',revision:0});
+  await call('member',b,{revision:0,doc:{name:'Beta',circles:[],activeDays:[1]}},200,'PUT');
+  await call('purchase-task',a,{...claim,revision:1});
+});
+
+test('a concurrent receipt correction invalidates a stale settlement before insertion',async t=>{
+  let corrected=false;
+  const {call,a,b,record}=await sharedBook(t,(sql,sqlite)=>{
+    if (!corrected && sql.includes('INSERT OR IGNORE INTO settlement_payments')) {
+      corrected=true;
+      sqlite.prepare('UPDATE members SET doc=?,revision=revision+1 WHERE id=?').run(JSON.stringify(record(600)),b.myId);
+    }
+  });
+  await call('member',b,{revision:0,doc:record(500)},200,'PUT');
+  const send={id:crypto.randomUUID(),action:'send',to:b.myId,amount:500};
+  await call('settlement',a,send,409);
+  assert.ok(corrected);
+  assert.equal((await call('team',a)).payments.length,0);
+  await call('settlement',a,{...send,amount:600});
+  await call('settlement',a,{...send,amount:600});
+  assert.deepEqual((await call('team',a)).payments.map(p=>p.amount),[600]);
+});
+
+test('a requester cancelling attendance cannot receive the task or keep the buyer locked',async t=>{
+  const {call,a,b,claim,task,doc}=await sharedBook(t);
+  await call('purchase-task',b,{...claim,revision:0});
+  await call('purchase-task',a,{...task,action:'ask',buyer:b.myId,revision:1});
+  await call('member',a,{revision:1,doc:{...doc,activeDays:[1]}},200,'PUT');
+  const {tasks}=await call('team',b);
+  assert.equal(tasks[0].target,'');
+  await call('purchase-task',b,{...task,action:'accept',revision:2},403);
+  await call('purchase-task',b,{...task,action:'release',revision:2});
+  assert.deepEqual((await call('team',b)).tasks[0].plans,[]);
+});
+
+test('missing prices count as unpriced and do not corrupt known budgets',()=>{
+  const a={id:'owner',name:'Alpha',circles:[{id:'a',name:'Circle',day:2,shared:true,products:[
+    {id:'a',name:'Known',qty:1,price:500},{id:'b',name:'Unknown',qty:2}
+  ]}]};
+  const {totals}=ledger(buildBoard(a,[a],a.id,2));
+  assert.equal(totals.owner.budget,500);
+  assert.equal(totals.owner.unknown,2);
 });

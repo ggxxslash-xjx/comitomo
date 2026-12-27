@@ -815,6 +815,12 @@ export function buildBoard(local, members, myId, day, overrides = {}, tasks = []
   const available=id=>pool.some(person=>person.id===id);
   const pending=line=>line.bought<line.qty;
   const needed=p=>p.stock!=='sold' && p.lines.some(pending);
+  const checkHandover=(p,held)=>{
+    const task=p.task;
+    if (task?.requester && (!held || !needed(p) || !attending.some(m=>m.id===task.requester))) {
+      p.task={...task,requester:'',target:''};
+    }
+  };
   const anchors=new Map();
   // Only confirmed shared tasks can establish proximity. A suggestion must never
   // become a reason for another suggestion, or depend on someone's private route.
@@ -831,7 +837,7 @@ export function buildBoard(local, members, myId, day, overrides = {}, tasks = []
       const claimed=task?.buyer && attending.some(person=>person.id===task.buyer);
       p.buyer=claimed?task.buyer:c.buyer;
       p.explicit=!!(claimed || assigned);
-      p.task=task;
+      p.task=task?.buyer && !claimed?{...task,buyer:'',requester:'',target:''}:task;
       for (const l of p.lines) {
         l.receipts=c.shared?sharedReceipts(people,l.id,l.qty):l.product.bought?
           [{id:l.id,buyer:myId,qty:Math.min(l.qty,l.product.bought),paid:l.product.paid}]:[];
@@ -849,6 +855,7 @@ export function buildBoard(local, members, myId, day, overrides = {}, tasks = []
           const released=new Set([local,...remote].filter(person=>person.shortfalls?.some(r=>
             r.day===day && r.taskRevision===task.revision && p.lines.some(l=>l.id===r.lineId))).map(m=>m===local?myId:m.id));
           const buyers=splitAssignments(p,attending,released);
+          checkHandover(p,buyers.has(task.target));
           if (needed(p) && position(c)) for (const id of buyers) {
             if (!anchors.has(id)) anchors.set(id,new Set());
             anchors.get(id).add(c);
@@ -907,6 +914,7 @@ export function buildBoard(local, members, myId, day, overrides = {}, tasks = []
         p.buyer=''; p.explicit=false;
         if (task) p.task={...task,buyer:'',requester:'',target:''};
       }
+      checkHandover(p,p.buyer && p.buyer===task?.target);
       if (needed(p)) c.buyer ||= p.buyer;
       p.suggested=!p.explicit && c.shared && priorityRank(c.priority)<2?p.buyer:'';
       for (const l of p.lines) {
@@ -980,7 +988,7 @@ export function ledger(board, supportRequests = []) {
   };
   for (const c of board.groups) for (const p of c.products) for (const l of p.lines) {
     const total = totals[l.owner];
-    const plannedPrice = l.product.price ?? p.price;
+    const plannedPrice = l.product.price ?? p.price ?? null;
     if (p.stock !== 'sold') {
       if (plannedPrice === null) total.unknown += l.qty;
       else total.budget += l.qty * plannedPrice;
