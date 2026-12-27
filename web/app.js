@@ -2922,16 +2922,20 @@ function artworkInventory(circles) {
     const coverRef=circle.personalCover || circle.cover;
     crops+=circle.products.filter(p=>!p.privateHistory && localArtwork('product',p.id)).length;
     if (savedCover) covers++;
-    if (savedMenu) menus++;
-    const missingCover=!savedCover && !!coverRef?.url, missingMenu=pendingMenu(circle);
-    pending+=Number(missingCover)+Number(missingMenu);
-    if (!savedCover && !savedMenu && !missingCover && !missingMenu) continue;
+    const pages=menuPages(circle);
+    if (!pages.length && (savedMenu || menuReference(circle)?.url)) pages.push({type:'menu'});
+    const sheets=pages.map(page=>localArtwork(page.type,circle.id));
+    const saved=sheets.filter(Boolean).length;
+    menus+=saved;
+    const missingCover=!savedCover && !!coverRef?.url;
+    pending+=Number(missingCover)+sheets.length-saved;
+    if (!savedCover && !missingCover && !sheets.length) continue;
     const image=(src,label,waiting)=>src || waiting?'<span class="inventory-image">'+
       (src?localImage(src,label):'')+'<small>'+esc(label+(waiting?' · '+tr('Download pending'):''))+'</small></span>':'';
     cards.push('<button class="inventory-card" type="button" data-action="circle-media" data-id="'+esc(circle.id)+'"><b>'+
       esc(circle.name)+'</b><small>'+esc(dateLabel(circle.day) || tr('Date unconfirmed'))+'</small><span class="inventory-images">'+
       image(savedCover,tr(circle.bookCover?'New book cover':circle.placementImage?'Booth announcement image':'Circle cover'),missingCover)+
-      image(savedMenu,tr(fullMenuLabel),missingMenu)+'</span></button>');
+      sheets.map((src,i)=>image(src,tr(fullMenuLabel)+(sheets.length>1?' · '+(i+1)+' / '+sheets.length:''),!src)).join('')+'</span></button>');
   }
   return '<section class="inventory"><p>'+esc(tr('On this device: {covers} covers, {menus} menus. Another {pending} image links are known but not yet saved.',{covers,menus,pending}))+'</p>'+
     '<p>'+esc(tr('Item crops saved: {count}',{count:crops}))+'</p>'+(cards.length?'<div class="inventory-grid">'+cards.join('')+'</div>':'')+'</section>';
@@ -3122,7 +3126,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
               // Older checkpoints still cover event posts. Only the recent-photo pass is new.
               checkpoint.recentCover=!!query.recentCover;
               // A swipe can recover a previously missed sheet. Do not reset a whole batch's cursors.
-              if (refreshCircle && need.menu && !circle.menuSource && !menuReference(circle) && prior?.menuTitles!==2) delete query.after;
+              if (refreshCircle && need.menu && !circle.menuSource && !menuReference(circle) && (prior?.menuTitles!==2 || circle.artworkMatch==='imageConflict')) delete query.after;
               // Revisit older multi-day announcements on the first explicit swipe only.
               if (refreshCircle && !prior?.multipleDays) delete query.after;
               if (refreshCircle && accountLabel(circle.name,account) && !prior?.identity) delete query.after;
@@ -3300,6 +3304,10 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
         if (!current()) break;
         reviewSource=postUrl(error.data?.reviewSource);
         if (reviewSource) {
+          const draft=error.data?.reviewMenu;
+          if (refreshCircle && lookupAccount && handle(draft?.account)===lookupAccount &&
+              postUrl(draft.source)===reviewSource && !differentPlacement(circle,draft) &&
+              menuPages(draft).length && Array.isArray(draft.items)) run.menuReview={circle,draft};
           circle.artworkMatch='imageConflict';
           circle.artworkCheckedAt=Date.now();
           artworkRedrawPending=true;
@@ -3353,6 +3361,23 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
       if (run.cost) dialog.querySelector('[data-batch-status]').textContent+=' · '+tr('Estimated analysis cost: US$')+run.cost.toFixed(4);
 // @endstandard
       dialog.querySelector('[data-action="batch-stop"]')?.remove();
+      if (run.menuReview) {
+        const {circle,draft}=run.menuReview;
+        const pages=menuPages(draft);
+        const panel=document.createElement('details');
+        panel.innerHTML='<summary>'+esc(tr('Review menu images'))+'</summary><p class="form-note">'+
+          esc(tr('Check that every page is for {event} before importing.',{event:EVENT}))+'</p><div class="menu-pages">'+
+          pages.map(({url},i)=>'<figure><figcaption>'+(i+1)+' / '+pages.length+'</figcaption><a class="menu-sheet" target="_blank" rel="noopener noreferrer" href="'+
+            esc(xPhotoSize(url))+'">'+localImage(xPhotoSize(url),tr(fullMenuLabel))+'</a></figure>').join('')+'</div>'+
+          '<button type="button" class="btn primary" data-confirm-menu>'+esc(tr('All pages are for {event}. Import',{event:EVENT}))+'</button>';
+        panel.querySelector('button').addEventListener('click',()=>{
+          if (artworkBatch || currentModal.batch!==run || scope!==local || viewer?.id!==profile ||
+              !local.circles.includes(circle) || handle(circle.x)!==handle(draft.account) || differentPlacement(circle,draft)) return;
+          const confirmed={...draft,items:dailyItems(draft.items,circle.day)};
+          runArtworkBatch([circle],{refresh:true,albums:new Map([[circle,confirmed]])});
+        });
+        dialog.querySelector('.batch-results').insertAdjacentElement('afterend',panel);
+      }
       if (refreshCircle && run.rows.length) {
         const circle=candidates[0];
         const summary=[circle.artist,circle.x && '@'+circle.x,dateLabel(circle.day),circle.hall && zoneLabel(circle.hall),circle.booth].filter(Boolean).join(' · ');

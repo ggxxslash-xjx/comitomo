@@ -1,5 +1,9 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Check menu dates by page and review conflicting images after swiping.": ["ページごとに開催日を確認し、左スワイプ後に判定が分かれた画像を確認できます。", "逐页核对品书日期，左滑更新遇到冲突时可查看原图再导入。", "逐頁核對品書日期，左滑更新遇到衝突時可查看原圖再匯入。", "Check menu dates by page and review conflicting images after swiping.", "페이지별로 행사 날짜를 확인하고 왼쪽으로 밀어 업데이트할 때 충돌한 이미지를 검토할 수 있습니다."],
+  "Review menu images": ["お品書きの画像を確認", "核对品书图片", "核對品書圖片", "Review menu images", "품목표 이미지 확인"],
+  "Check that every page is for {event} before importing.": ["すべてのページが {event} のものか確認してください。", "请逐页确认图片都属于 {event}，再导入。", "請逐頁確認圖片都屬於 {event}，再匯入。", "Check that every page is for {event} before importing.", "모든 페이지가 {event} 행사 자료인지 확인하세요."],
+  "All pages are for {event}. Import": ["すべて {event} の画像として取り込む", "确认全部属于 {event}，导入", "確認全部屬於 {event}，匯入", "All pages are for {event}. Import", "모두 {event} 자료로 확인하고 가져오기"],
   "Check multi-page menu headings separately from older releases.": ["複数ページのお品書きで、開催回と既刊の初出を区別します。", "多页品书按各页标题核对届次，区分本届品书和旧刊首发信息。", "多頁品書按各頁標題核對屆次，區分本屆品書和舊刊首發資訊。", "Check multi-page menu headings separately from older releases.", "여러 장의 품목표에서 행사 회차와 구간의 초판 발매 시기를 구분합니다."],
   "Choose which favorite colors to import from CSV.": ["CSVから取り込むお気に入りの色を選べるようになりました。", "CSV 导入支持按收藏颜色筛选，只导入勾选的颜色。", "CSV 匯入支援依收藏顏色篩選，只匯入勾選的顏色。", "Choose which favorite colors to import from CSV.", "CSV에서 가져올 즐겨찾기 색상을 선택할 수 있습니다."],
   "Colors to import": ["取り込む色", "要导入的颜色", "要匯入的顏色", "Colors to import", "가져올 색상"],

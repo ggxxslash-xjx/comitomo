@@ -469,35 +469,59 @@ test('two-page import distinguishes older books from conflicting poster headings
   let calls=0,result;
   const env={DB:db,COMITOMO_LOCAL_DEVELOPMENT:true,X_BEARER_TOKEN:'mock',OPENAI_API_KEY:'mock'};
   t.mock.method(globalThis,'fetch',async (target,init)=>{
-    if (new URL(target).hostname==='api.x.com') return Response.json({data,includes:{users:[{id:'42',username:account}],media}});
+    if (new URL(target).hostname==='api.x.com') {
+      const lookup=new URL(target).pathname.endsWith('/search/all');
+      return Response.json({data:lookup?[data]:data,includes:{users:[{id:'42',username:account,name:'架空C109参加します！【一日目南1ホールa-23ab 】'}],media:lookup?[]:media}});
+    }
     calls++;
     const req=JSON.parse(init.body);
     assert.match(req.instructions,/earlier releases/);
-    assert.deepEqual(req.text.format.schema.required.slice(0,1),['pageEvents']);
-    assert.equal(req.text.format.schema.properties.pageEvents.maxItems,2);
+    assert.deepEqual(req.text.format.schema.required,['header0','header1','items','newBookCover']);
+    assert.doesNotMatch(req.instructions,/conflictingEvent/);
     assert.equal(req.input[0].content.filter(c=>c.type==='input_image').length,2);
     return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({items,...result})}]}]});
   });
   for (const path of ['/api/public-catalog/discover','/api/personal/artwork']) {
     const call=()=>api(new Request('https://example.test'+path,{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({event:'C109',account,menu:true,source,refresh:true})}),env,path);
-    result={pageEvents:['current_with_backlist','current'],conflictingEvent:false};
+    const current={edition:109,year:2026,month:12,day:29,otherEvent:''};
+    const continuation={edition:null,year:null,month:null,day:null,otherEvent:''};
+    result={header0:current,header1:continuation};
     const success=await call();
     assert.equal(success.status,200);
     const menu=await success.json();
     assert.equal(menu.menuArt.pages.length,1);
     assert.equal(menu.items.length,2);
-    for (const bad of [{conflictingEvent:true},{pageEvents:['conflict','current']},{pageEvents:['current']}]) {
-      result={pageEvents:['current_with_backlist','current'],conflictingEvent:false,...bad};
+    assert.deepEqual(menu.items.map(i=>i.art.url),media.map(m=>m.url));
+    result={header0:current,header1:current};
+    assert.equal((await call()).status,200);
+    const mismatches=[{edition:108},{month:8,day:15},{year:2025},{day:28},{otherEvent:'COMITIA'},null];
+    for (const bad of mismatches) {
+      result={header0:current,header1:bad && {...continuation,...bad}};
       const blocked=await call();
       assert.equal(blocked.status,400);
       const body=await blocked.json();
       assert.match(body.error,/menu images/);
       assert.equal(body.items,undefined);
       assert.equal(body.menuArt,undefined);
-      if (path==='/api/personal/artwork') assert.equal(body.reviewSource,source);
+      if (path==='/api/personal/artwork') {
+        assert.equal(body.reviewSource,source);
+        assert.equal(body.reviewMenu.menuArt.pages.length,1);
+        assert.equal(body.reviewMenu.items.length,2);
+        assert.equal(body.reviewMenu.items[0].evidence,undefined);
+      } else assert.equal(body.reviewMenu,undefined);
     }
-    assert.equal(calls,4);
+    assert.equal(calls,2+mismatches.length);
     calls=0;
   }
+  const path='/api/personal/artwork';
+  result={header0:{edition:109,year:2026,month:12,day:29,otherEvent:''},
+    header1:{edition:null,year:null,month:null,day:null,otherEvent:''}};
+  const swipe=await api(new Request('https://example.test'+path,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({event:'C109',account,menu:true,refresh:true,refreshCircle:true,profile:true,incremental:true,manual:true})}),env,path);
+  assert.equal(swipe.status,200);
+  const body=await swipe.json();
+  assert.equal(body.items?.length,2);
+  assert.equal(body.menuArt?.pages?.length,1);
+  assert.equal(calls,1);
 });

@@ -13,11 +13,14 @@ for (const engine of [webkit,chromium]) {
     page.on('pageerror',e=>errors.push(e.message));
     await page.addInitScript(()=>{
       Object.defineProperty(navigator,'standalone',{value:true});
+      if (localStorage.getItem('comike-together-v1')) return;
       const circles=Array.from({length:8},(_,i)=>({id:'c'+i,name:i?'Fixture '+i:'@mock_swipe',x:i?'fixture_'+i:'mock_swipe',
         day:2,hall:'',booth:'',memo:'local only',mediaNextAt:Date.now()+86400000,
         products:i?[]:[{id:'old',name:'既刊',kind:'single',qty:2,memo:'private',bought:0},{id:'changed',name:'見本集',price:700,kind:'single',qty:1,bought:0}]}));
       circles[0].artworkSync={event:'C109',account:'mock_swipe',cover:true,menu:true,profile:true,swipe:true,through:Date.now()-600000};
       circles[1].artworkSync={...circles[0].artworkSync,account:'fixture_1',allocations:true,multipleDays:true,identity:true,menuTitles:true};
+      circles[3].artworkSync={...circles[1].artworkSync,account:'fixture_3',menuTitles:2};
+      circles[3].artworkMatch='imageConflict';
       const local={name:'QA',circles,activeDays:[1,2,3],notices:[],checks:{},claims:{},tickets:{},starts:{},completed:[],currentSpot:{},visited:{},shortfalls:[]};
       localStorage.setItem('comike-together-v1',JSON.stringify({local,token:''}));
     });
@@ -35,6 +38,10 @@ for (const engine of [webkit,chromium]) {
       const query=r.request().postDataJSON();
       queries.push(query);
       const source='https://x.com/i/web/status/1234567890',url='https://pbs.twimg.com/media/sample.png';
+      if (query.account==='fixture_3') return r.fulfill({status:400,json:{error:'Review',reviewSource:source,
+        reviewMenu:{account:query.account,source,menuDay:2,menuArt:{url,pages:['https://pbs.twimg.com/media/extra.png']},
+          items:[{name:'架空セット',kind:'set',price:500,art:{url,box:[0,0,600,600]}},
+            {name:'架空本',kind:'single',price:300,art:{url:'https://pbs.twimg.com/media/extra.png',box:[100,100,500,500]}}]}}});
       return r.fulfill({json:{account:query.account,artist:'青いペン',circleName:'架空文庫',placement:{day:2,hall:'东1',booth:'ア-01a'},
         placementImage:true,coverPlacement:{day:2,hall:'东1',booth:'ア-01a'},coverChoices:[{url},{url:'https://pbs.twimg.com/media/second.png'}],
         placementSource:source,menuArt:{url},source,menuDay:2,cover:{url},coverSource:source,
@@ -133,6 +140,30 @@ for (const engine of [webkit,chromium]) {
     await confirm.locator('button[type=submit]').tap();
     await confirm.waitFor({state:'hidden'});
     assert.equal((await saved())[0].personalCover.url,'https://pbs.twimg.com/media/next.png');
+    const disputed=page.locator('#rows .circle-row').nth(3);
+    await disputed.evaluate(el=>el.scrollIntoView({block:'center'}));
+    const pos=await disputed.boundingBox();
+    await mouse.move(a,pos.y+20);await mouse.down();await mouse.move(a-124,pos.y+20,{steps:8});await mouse.up();
+    const review=dialog.locator('details:has([data-confirm-menu])');
+    await review.locator('summary').tap();
+    assert.equal(queries[2].after,undefined);
+    assert.equal(await review.locator('img').count(),2);
+    assert.equal((await saved())[3].products.length,0);
+    assert.equal((await saved())[3].menuArt,undefined);
+    await review.locator('button').tap();
+    await dialog.locator('[data-action="batch-stop"]').waitFor({state:'detached'});
+    assert.equal(await dialog.locator('.inventory-image img').count(),2);
+    assert.match(await dialog.locator('.inventory').innerText(),/2 张品书/);
+    assert.match(await dialog.locator('.inventory').innerText(),/单品切图：2 张/);
+    await dialog.locator('[data-action=close]').tap();
+    await page.reload({waitUntil:'networkidle'});
+    const restored=(await saved())[3];
+    assert.equal(restored.menuArt.pages.length,1);
+    assert.deepEqual(restored.products.map(p=>p.price),[500,300]);
+    await disputed.locator('.circle-open').tap();
+    await dialog.locator('[data-action=circle-media]').tap();
+    assert.equal(await dialog.locator('.menu-pages img[src^="blob:"]').count(),2);
+    assert.equal(queries.length,3);
     assert.deepEqual(errors,[]);
     console.log(engine.name()+': swipe, cancel, update, tap, preserve quantities and review name passed');
   } finally { await browser.close(); }
