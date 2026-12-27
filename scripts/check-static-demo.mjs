@@ -415,6 +415,14 @@ try {
       assert.equal(await rows.count(),0);
       await action('demo-circles').click();
       assert.equal(await action('demo-clear').count(),1);
+      await page.locator('.mode-btn[data-id=day]').click();
+      await page.locator('[data-action=nav][data-id=team]:visible').first().click();
+      await page.locator('.room-bar [data-id=chat]').click();
+      await modal.locator('.room-compose textarea').fill('Demo hello');
+      await modal.locator('[data-send]').click();
+      await modal.locator('.room-log .mine').getByText('Demo hello').waitFor();
+      await modal.locator('[data-action=close]').click();
+      await page.locator('.mode-btn[data-id=prep]').click();
       // A real import may share a name and booth with a seeded circle.
       await page.locator('#event-selection').selectOption('C109');
       await page.waitForURL(site+'?event=C109&lang=en');

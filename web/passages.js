@@ -281,7 +281,13 @@ export function passageGuide(root,request,esc,persist) {
       } else view.scrollLeft=(view.scrollWidth-view.clientWidth)/2;
     }
   });
-  return {reset,html(owner,day,spot,targets,enabled,trial){
+  return {reset,updates(day) {
+    const feed=feeds.get(day);
+    if (!feed || Date.now()-feed.checked>=240000) return [];
+    return feed.notices.filter(n=>['closed','oneway','busy'].includes(n.kind)).map(n=>({
+      at:n.at,expires:feed.checked+240000,text:'@comiketofficial · '+n.sections.filter(k=>labels[k]).map(title).join(' / ')+' · '+t(status[n.kind])
+    }));
+  },html(owner,day,spot,targets,enabled,trial){
     if (state?.day!==day||state.owner!==owner) {
       reset();
       const start=passageOrigin('',spot);

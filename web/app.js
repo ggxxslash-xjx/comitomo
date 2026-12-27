@@ -1,3 +1,4 @@
+import {groupChat} from './group-chat.js';
 import {passageGuide} from './passages.js';
 // @standard imports
 import {vaultName,hasSavedKeys,keyHeaders,keyStatus,lockKeys,forgetKeys,saveKeys,unlockKeys} from './provider-keys.js';
@@ -588,11 +589,11 @@ function sanitizeForTeam() {
   const shortfalls=(local.shortfalls || []).filter(report=>valid.has(report.lineId)).slice(0,100);
   return {name:local.name,circles,claims:filter(local.claims),checks:Object.fromEntries(Object.entries(local.checks).filter(([key])=>valid.has(key.split(':').slice(0,2).join(':')))),starts:local.starts,tickets:activeEntryTickets(local.tickets),activeDays:local.activeDays,completed,shortfalls};
 }
-async function request(path, data, {using=token,method=data===undefined?'GET':'POST'}={}) {
+async function request(path, data, {using=token,headers={},method=data===undefined?'GET':'POST'}={}) {
   if (liveEdition()) return trialService.request(path,data);
   if (localDemo) throw Error(tr(demoApiHelp));
   const profile=viewer?.id;
-  const res = await fetch('/api/'+path,{method,redirect:'error',headers:{...providerHeaders(path,data),...(using?{Authorization:'Bearer '+using}:{}),...(data!==undefined?{'Content-Type':'application/json'}:{})},...(data===undefined?{}:{body:JSON.stringify(data)}),cache:'no-store',signal:AbortSignal.timeout(path==='capabilities'?6500:path==='team' || path==='member'?10000:85000)});
+  const res = await fetch('/api/'+path,{method,redirect:'error',headers:{...headers,...providerHeaders(path,data),...(using?{Authorization:'Bearer '+using}:{}),...(data!==undefined?{'Content-Type':'application/json'}:{})},...(data===undefined?{}:{body:JSON.stringify(data)}),cache:'no-store',signal:AbortSignal.timeout(path==='capabilities'?6500:path==='team' || path==='member' || path==='team/chat'?10000:85000)});
   const payload = await res.json().catch(error=>{
     // A truncated successful lookup must not mark a circle as checked for the day.
     if (res.ok && (path==='personal/artwork' || path==='public-catalog/discover')) throw error;
@@ -732,9 +733,18 @@ function rememberTeamSync() {
   syncedMembership=key;
   try { localStorage.setItem(key,JSON.stringify(releases[0].version)); } catch {}
 }
+const rooms=groupChat({root,dialog,esc,modal,request,board:stateBoard,refresh,
+  alerts:day=>EVENT==='C109'?guide.updates(day):[],
+  context:()=>({key:viewer && hasPlanningGroup() && snapshot?.team?.id?EVENT+':'+snapshot.team.id+':'+me():'',
+    day:ui.day,me:me(),show:ui.mode==='day' && ui.tab==='team',date:dateLabel(),demo:localDemo,
+    queues:snapshot?.coordination?.queues || []})
+});
+let boardChecked=0;
 function syncOnTeamEntry() {
   if (ui.tab!=='team' || !token || localDemo || liveEdition()) { teamVisit=''; return; }
   if (!memberId || conflict || backupRestoring || teamMutationBusy || !navigator.onLine) return;
+  if (ui.mode==='day' && !syncPromise && !refreshPromise && !needsSync() &&
+      Date.now()-(rooms.state()?.checked || 0)>3500 && Date.now()-lastRefresh>500) refresh(true);
   const key=teamSyncKey();
   if (teamVisit===key || syncedMembership===key) return;
   teamVisit=key;
@@ -742,23 +752,32 @@ function syncOnTeamEntry() {
   // Use the same write-or-refresh path as the button. Never accept a conflict here.
   reconnect();
 }
-async function refresh() {
+async function refresh(conditional=false) {
   if (backupRestoring || !token || !navigator.onLine || refreshPromise) return refreshPromise;
   lastRefresh=Date.now();
   const active=token,fromTeam=ui.tab==='team';
+  let redraw=false;
   refreshPromise=(async()=>{
     try {
-      const data=await request('team',undefined,{using:active});
+      const feed=rooms.poll(),headers={...feed?.headers};
+      if (conditional===true && snapshot?.version && Date.now()-boardChecked<60000 && !networkDown && status===tr('Synced'))
+        headers['X-Team-Version']=snapshot.version;
+      const {room,unchanged,...data}=await request('team',undefined,{using:active,headers});
+      if (active===token && feed?.apply(room)) {
+        redraw=true;
+        rooms.update();
+      }
+      if (unchanged) return;
       if (active===token && !syncPromise && !teamMutationBusy && (!needsSync() || conflict)) {
-        status=tr('Synced'); applySnapshot(data);
+        redraw=true; boardChecked=Date.now(); status=tr('Synced'); applySnapshot(data); rooms.update();
         if (fromTeam || ui.tab==='team') rememberTeamSync();
       }
     } catch(error) {
       if (active===token) {
-        networkDown=!error.code;
+        redraw=true; networkDown=!error.code;
         status=error.code===401?tr('Group access expired'):tr('Connection unstable');
       }
-    } finally { if (!dialog.open && !typing()) render(); }
+    } finally { if (redraw && !dialog.open && !typing()) render(); }
   })();
   try { await refreshPromise; } finally { refreshPromise=null; }
 }
@@ -1994,7 +2013,7 @@ function sharedCircleRow(circle) {
   const own=purchaseTotals(lines.filter(l=>l.owner===me())).wanted;
   const place=[circle.hall?zoneLabel(circle.hall):'',circle.booth].filter(Boolean).join(' · ');
   const summary=total?'<p>'+esc(tr('Group total {total} · My requests {mine}',{total,mine:own}))+'</p>':'';
-  return '<div class="payment team-circle-row">'+teamCover(circle)+'<div class="grow">'+teamHeading(circle)+'<p>'+esc(place)+'</p>'+summary+'</div>'+
+  return '<div class="payment team-circle-row">'+teamCover(circle)+'<div class="grow">'+teamHeading(circle)+'<p>'+esc(place)+'</p>'+summary+rooms.circleButton(circle)+'</div>'+
     mini(tr('View circle'),'circle-open',(mine[0] || circle.variants[0]).circle.id,circle.day)+'</div>'+
     mine.map(v=>requestButton(local.circles.find(item=>item.id===v.circle.id))).join('');
 }
@@ -2085,7 +2104,7 @@ function teamView(board) {
   const rows=shared.filter(c=>c.products.some(p=>p.lines.length || p.task?.requester)).map(c=>{
     const place=locateBooth(c,EVENT)?.hall || c.hall;
     const pending=pendingTeamItems(c);
-    return '<article class="stop team-stop"><div class="stop-content">'+teamCover(c)+'<div class="grow">'+teamHeading(c)+'<p>'+esc([place?zoneLabel(place):'',c.booth].filter(Boolean).join(' · '))+'</p></div>'+priorityBadge(c.priority)+'</div>'+outings.queueInTeam(c,board,ui.day,publicVisits.get(c.key))+
+    return '<article class="stop team-stop"><div class="stop-content">'+teamCover(c)+'<div class="grow">'+teamHeading(c)+'<p>'+esc([place?zoneLabel(place):'',c.booth].filter(Boolean).join(' · '))+'</p>'+rooms.circleButton(c)+'</div>'+priorityBadge(c.priority)+'</div>'+outings.queueInTeam(c,board,ui.day,publicVisits.get(c.key))+
       c.products.filter(p=>p.lines.length || p.task?.requester).map(p=>{
         const {wanted,bought,remaining}=purchaseTotals(p.lines);
         const close=ui.mode==='day' && p.buyer!==me() && p.stock!=='sold' && remaining && nearby.has(place);
@@ -2317,6 +2336,7 @@ function renderLocked() {
 // @endstandard
 let artworkRedrawPending=false;
 function render() {
+  rooms.state();
   if (!token || previewTeam!==snapshot?.team?.id) resetPreviews();
   artworkRedrawPending=false;
   if (!viewer || ui.tab!=='route') { mapReturn=null; guide.reset(); routeQuery=''; routeScope=''; }
@@ -2334,7 +2354,7 @@ function render() {
   const view = {circles:()=>circlesView(board),route:()=>routeView(board),team:()=>teamView(board),ledger:()=>ledgers.day}[ui.tab];
   const label = ui.mode==='prep'?tr('Shopping planner'):tr('Event-day shopping');
   const dayContent=summary(board,books)+'<div class="layout">'+view()+sides(board)+'</div>';
-  const editionTools=ui.tab==='circles'?editionCircleTools():ui.tab==='team'?teamManagementView()+archivedGroupView():'';
+  const editionTools=ui.tab==='circles'?editionCircleTools():ui.tab==='team'?rooms.header(board)+teamManagementView()+archivedGroupView():'';
   const afterDay=ledgers?ledgers.event:ui.tab==='circles'?inheritedView():'';
   const next=document.createElement('template');
   next.innerHTML = heading()+'<main class="page">'+(localDemo?demoNotice():'')+'<section class="hero"><div class="hero-copy"><div class="hero-meta">'+icon('pin')+(tr('Tokyo Big Sight ·')+' ')+edition.range+'</div><h1>'+label+'</h1><p>'+(ui.mode==='prep'?tr('Organize circles, budget, and group purchases.'):tr('See the next stop, shopping list, and stock updates.'))+'</p></div><div class="ticket" aria-hidden="true"><strong>'+EVENT+'</strong><span>COMIC MARKET</span></div></section>'+editionBar()+'<div class="sync-state" role="status">'+icon(token?'wifi':'shield')+'<span>'+esc(connectionStatus())+'</span></div>'+editionTools+dayWorkspace(dayContent)+afterDay+('<footer class="footer"><span>'+tr('コミとも · Unofficial tool')+'</span><nav><a href="')+editionInfo(EVENT)+'" target="_blank" rel="noopener noreferrer">'+EVENT+(' '+tr('Official information')+'</a><a href="https://docs.circle.ms/webcatalog/ctn/reader/012_02.html" target="_blank" rel="noopener noreferrer">'+tr('Web Catalog export')+'</a></nav></footer></main><nav class="mobile-nav" aria-label="'+tr('Main navigation')+'">')+nav()+'</nav>';
@@ -4748,6 +4768,7 @@ function jumpRouteStop(key,toMap,returning=false) {
   if (back && back.getBoundingClientRect().top<85) back.scrollIntoView({block:'start'});
 }
 async function act(action,target,day=ui.day) {
+  if (action==='room') return rooms.open(target);
   if (action==='route-search'||action==='route-clear') return focusRouteSearch(action==='route-clear');
 // @standard
   if (action==='owner-reads' && viewer?.managesBeta && !viewer.local) {
@@ -4882,8 +4903,8 @@ async function act(action,target,day=ui.day) {
   else if (action==='manage-group' || (action==='nav' && target==='team')) {
     ui.tab='team';
     render();
-    const panel=root.querySelector('.team-management');
-    panel?.querySelector('h2')?.focus({preventScroll:true});
+    const panel=(action==='nav' && root.querySelector('.room-bar')) || root.querySelector('.team-management');
+    panel?.querySelector('h2,.room-news')?.focus({preventScroll:true});
     panel?.scrollIntoView({block:'start'});
   }
   else if (action==='nav') {
@@ -5959,6 +5980,7 @@ function redrawSavedArtwork() {
   if (artworkRedrawPending && !dialog.open && !coverPreview.open && !typing()) render();
 }
 dialog.addEventListener('close',()=>{
+  if (!dialog.open && currentModal.groupRoom) { rooms.close();render(); }
   if (!dialog.open) { if (currentModal.providerSettings || currentModal.invitePanel) dialog.replaceChildren(); currentModal={}; redrawSavedArtwork(); }
 });
 coverPreview.addEventListener('close',redrawSavedArtwork);
@@ -6159,7 +6181,7 @@ function reconnect() {
 setInterval(()=>{
   if (!token || !navigator.onLine || document.visibilityState!=='visible') return;
   if (teamMutationBusy || Date.now()-lastRefresh < (ui.mode==='day' || ['route','team'].includes(ui.tab) ? 3800 : 11500)) return;
-  reconnect();
+  if (needsSync() && !conflict) quietlySync(); else refresh(true);
 },4000);
 setInterval(()=>{
   refreshDayHint();

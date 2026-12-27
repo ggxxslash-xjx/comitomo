@@ -24,10 +24,10 @@ async function fixture(t,config={}) {
   const files=new Map();
   const BUCKET={put:async(k,v)=>files.set(k,v),get:async k=>files.has(k)?{text:()=>files.get(k)}:null,
     delete:async keys=>keys.forEach(k=>files.delete(k))};
-  async function call(path,who,input,expected=200,method=input?'POST':'GET') {
+  async function call(path,who,input,expected=200,method=input?'POST':'GET',extra={}) {
     const route='/api/'+path;
     const request=new Request('https://test.example'+route,{method,
-      headers:{...(who?{Authorization:'Bearer '+who.token}:{}),...(input?{'Content-Type':'application/json'}:{})},
+      headers:{...extra,...(who?{Authorization:'Bearer '+who.token}:{}),...(input?{'Content-Type':'application/json'}:{})},
       body:input?JSON.stringify(input):undefined});
     const res=await api(request,{COMITOMO_LOCAL_DEVELOPMENT:true,DB:db,BUCKET,...config},route);
     const data=await res.json();
@@ -356,4 +356,65 @@ test('group names recover old account labels only for matching event, day, hall,
   assert.equal(board([rows.at(-1)],{...member,circles:[legacy]}).name,'Manual');
   assert.equal(board([rows.at(-1)],{...member,circles:[{...legacy,name:'First'}]}).name,'First');
   assert.equal(board([{...rows.at(-1),x:'other'}],{...member,circles:[legacy]}).name,legacy.name);
+});
+
+test('day room deltas, private photos, note ownership and group changes',async t=>{
+  const {call,files}=await fixture(t);
+  const create=()=>call('team',null,{event:'C109',team:'Group',name:'Owner'},201);
+  const owner=await create(),other=await create();
+  const peer=await call('join',null,{event:'C109',invite:owner.invite,name:'Peer'},201);
+  const circle=crypto.randomUUID(),day=2;
+  const doc={name:'Owner',activeDays:[day],circles:[{id:circle,day,shared:true,name:'Circle',hall:'东1',booth:'ア-14a',products:[]}]};
+  await call('member',owner,{revision:0,doc},200,'PUT');
+  const read=(actor,last={},date=day)=>call('team',actor,undefined,200,'GET',{
+    'X-Room-Day':String(date),'X-Room-Epoch':String(last.room?.epoch ?? -1),
+    'X-Room-Since':String(last.room?.cursor || 0),'X-Team-Version':last.version || ''
+  });
+  const start=await read(peer);
+  assert.ok(start.version && start.room.reset);
+  const photo=btoa('\xff\xd8\xff'+'a'.repeat(99995)+'\xff\xd9');
+  const post={kind:'circle',circle,day,photo,text:'hello',id:crypto.randomUUID()};
+  await call('team/chat',other,post,403);
+  await call('team/chat',owner,{...post,day:1},403);
+  await call('team/chat',owner,{...post,photo:btoa(atob(photo)+'x')},400);
+  await call('team/chat',owner,{...post,photo:'bad'},400);
+  const first=await call('team/chat',owner,post);
+  assert.deepEqual(await call('team/chat',owner,post),first);
+  assert.equal(files.size,1);
+  const delta=await read(peer,start);
+  assert.ok(delta.unchanged && !delta.members);
+  assert.deepEqual(delta.room.rows,[first.row]);
+  assert.ok(!JSON.stringify(delta).includes(photo));
+  assert.equal((await call('team',peer)).room,undefined);
+  assert.deepEqual((await read(peer,delta)).room.rows,[]);
+  assert.deepEqual((await read(peer,{},1)).room.rows,[]);
+  assert.deepEqual((await read(other)).room.rows,[]);
+  await call('team/chat',other,{day,read:post.id},404);
+  assert.equal((await call('team/chat',peer,{day,read:post.id})).photo,photo);
+  await call('day-coordination',peer,{action:'queue',day,circleId:circle,status:'outside'});
+  const changed=await read(peer,start);
+  assert.notEqual(changed.version,start.version);
+  assert.equal(changed.coordination.queues.length,1);
+  const note={id:crypto.randomUUID(),kind:'note',day,photo};
+  await call('team/chat',peer,note);
+  await call('team/chat',owner,{day,remove:note.id},404);
+  await call('team/chat',peer,{day,remove:note.id});
+  assert.ok((await read(owner,changed)).room.reset);
+  assert.equal(files.size,1);
+  await call('member',owner,{revision:1,doc:{...doc,circles:[]}},200,'PUT');
+  assert.deepEqual((await read(peer)).room.rows,[]);
+  await call('team/chat',peer,{day,read:post.id},404);
+  await call('leave',owner,{});
+  assert.equal(files.size,0);
+});
+
+test('day room rate limits apply across channels and retries are idempotent',async t=>{
+  const {call}=await fixture(t);
+  const owner=await call('team',null,{event:'C109',team:'Group',name:'Owner'},201);
+  const msg=()=>({id:crypto.randomUUID(),kind:'chat',day:2,text:'Hi'});
+  const last=msg();
+  for (let i=0;i<19;i++) await call('team/chat',owner,msg());
+  const saved=await call('team/chat',owner,last);
+  await call('team/chat',owner,{...msg(),kind:'route'},429);
+  assert.deepEqual(await call('team/chat',owner,last),saved);
 });

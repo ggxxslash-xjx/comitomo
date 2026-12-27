@@ -123,7 +123,7 @@ const inviteLifetime=7*86400000;
 const membershipError=()=>bad('This account is already in a group. Leave your current group first.',409);
 async function accountMembership(db,viewer,memberId='') {
   if (!db || !viewer || viewer.local) return null;
-  return db.prepare(`SELECT members.*,teams.event,teams.name AS team_name
+  return db.prepare(`SELECT members.*,teams.board_rev,teams.room_seq,teams.room_epoch,teams.event,teams.name AS team_name
     FROM team_member_viewers JOIN members ON members.id=team_member_viewers.member_id
     JOIN teams ON teams.id=members.team_id WHERE viewer_id=? AND (?='' OR members.id=?)
     ORDER BY teams.created_at,members.id LIMIT 1`).bind(viewer.id,memberId,memberId).first();
@@ -138,7 +138,7 @@ async function auth(request, db, viewer) {
   }
   const token = header?.match(/^Bearer ([a-f\d]{64})$/)?.[1];
   if (!token) throw bad('Join a group first.',401);
-  const member = await db.prepare('SELECT members.*, teams.event FROM members JOIN teams ON teams.id=members.team_id WHERE members.token_hash = ?').bind(await hash(token)).first();
+  const member = await db.prepare('SELECT members.*,teams.board_rev,teams.room_seq,teams.room_epoch, teams.event FROM members JOIN teams ON teams.id=members.team_id WHERE members.token_hash = ?').bind(await hash(token)).first();
   if (!member) throw bad('Group access is invalid or has been revoked.',401);
   if (viewer.local) return member;
   let access=await db.prepare('SELECT viewer_id FROM team_member_viewers WHERE member_id=?').bind(member.id).first();
@@ -328,6 +328,82 @@ async function snapshot(db, member, env) {
       .flatMap(circle=>circle.products.map(product=>purchaseTaskKey(circle,product))))):null;
   const coordination=await coordinationSnapshot(db,member,scope,stamp);
   return {team,myId:member.id,writeId,members:docs,watches,payments,tasks:tasks.filter(task=>visibleTasks?.has(task.key)),support:{reports,requests},coordination};
+}
+
+// Keep conversation data out of member documents, backups and normal snapshots.
+const roomFields='seq,id,author,kind,circle_id AS circle,text,at,(photo IS NOT NULL) AS photo';
+async function roomChanges(db,member,day,cursor,epoch) {
+  const reset=epoch!==member.room_epoch;
+  const after=reset?0:cursor;
+  const rows=after>=member.room_seq?[]:(await db.prepare(`SELECT ${roomFields} FROM room_posts
+    WHERE team_id=? AND day=? AND seq>? AND seq<=? ORDER BY seq`)
+    .bind(member.team_id,day,after,member.room_seq).all()).results;
+  if (rows.some(row=>row.circle)) {
+    const {results}=await db.prepare('SELECT doc FROM members WHERE team_id=?').bind(member.team_id).all();
+    const visible=new Set(results.flatMap(row=>JSON.parse(row.doc).circles.filter(c=>c.shared && c.day===day).map(c=>c.id)));
+    return {reset,epoch:member.room_epoch,cursor:member.room_seq,rows:rows.filter(r=>!r.circle || visible.has(r.circle))};
+  }
+  return {reset,epoch:member.room_epoch,cursor:member.room_seq,rows};
+}
+async function roomAction(db,bucket,member,input) {
+  const team=member.team_id,actor=member.id,stamp=now();
+  const {day,read,remove,id,kind,circle='',text='',photo=''}=input || {};
+  if (!eventDays(member.event).includes(day)) throw bad('Invalid day.');
+  if (read!==undefined) {
+    if (!uuid(read)) throw bad('Invalid image request.');
+    const row=await db.prepare('SELECT circle_id,photo FROM room_posts WHERE team_id=? AND day=? AND id=?')
+      .bind(team,day,read).first();
+    const c=row?.circle_id && await findCircle(db,team,row.circle_id);
+    if (!row?.photo || (row.circle_id && (!c?.shared || c.day!==day))) throw bad('Image unavailable.',404);
+    const file=await bucket?.get(previewKey(row.photo));
+    if (!file) throw bad('Image unavailable.',404);
+    return {photo:await file.text()};
+  }
+  if (remove!==undefined) {
+    if (!uuid(remove)) throw bad('Invalid note.');
+    const row=await db.prepare("DELETE FROM room_posts WHERE team_id=? AND day=? AND id=? AND author=? AND kind='note' RETURNING photo")
+      .bind(team,day,remove,actor).first();
+    if (!row) throw bad('Note unavailable.',404);
+    await discardPreviews(bucket,[row.photo]);
+    return {removed:remove};
+  }
+  if (!uuid(id) || !['chat','note','route','circle'].includes(kind) || (kind==='circle'?!uuid(circle):circle!=='') ||
+      typeof text!=='string' || text.length>300 || typeof photo!=='string' || (!text.trim() && !photo)) throw bad('Invalid message.');
+  if (circle) {
+    const c=await findCircle(db,team,circle);
+    if (!c?.shared || c.day!==day) throw bad('Circle unavailable.',403);
+  }
+  if (photo) {
+    if (!bucket || photo.length>133336 || photo.length%4 || !/^\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(photo)) throw bad('Invalid photo.');
+    const bytes=atob(photo);
+    if (bytes.length>100000 || !bytes.endsWith('\xff\xd9')) throw bad('Invalid photo.');
+  }
+  const lookup=()=>db.prepare(`SELECT ${roomFields} FROM room_posts WHERE team_id=? AND day=? AND author=? AND id=?`)
+    .bind(team,day,actor,id).first();
+  const prior=await lookup();
+  if (prior) return {row:prior};
+  const tag=photo?uid():null;
+  if (tag) await bucket.put(previewKey(tag),photo);
+  let row;
+  try {
+    row=await db.prepare(`INSERT OR IGNORE INTO room_posts(team_id,day,id,author,kind,circle_id,text,at,photo)
+      SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT count(*) FROM room_posts WHERE author=? AND at>?)<20
+      AND EXISTS (SELECT 1 FROM members WHERE id=? AND team_id=?)
+      RETURNING ${roomFields}`).bind(team,day,id,actor,kind,circle,text.trim(),stamp,tag,actor,stamp-60000,actor,team).first();
+  } finally {
+    if (!row && tag) await discardPreviews(bucket,[tag]);
+  }
+  if (!row) {
+    const duplicate=await lookup();
+    if (duplicate) return {row:duplicate};
+    throw bad('Too many messages.',429);
+  }
+  const note=kind==='note';
+  const {results:expired}=await db.prepare(`DELETE FROM room_posts WHERE seq IN (
+    SELECT seq FROM room_posts WHERE team_id=? AND day=? AND (kind='note')=? ORDER BY seq DESC LIMIT -1 OFFSET ?)
+    RETURNING photo`).bind(team,day,Number(note),note?32:300).all();
+  await discardPreviews(bucket,expired.map(r=>r.photo));
+  return {row};
 }
 
 async function coordinationSnapshot(db,member,scope,stamp) {
@@ -2058,7 +2134,16 @@ async function handleApi(request, env, pathname, context) {
       return json(await cachedPublicResource(db,'shared-placement:v1:'+event+':'+circle.x,boothLookupLifetime,
         ()=>discoverBooth(db,env,{account:circle.x,event},viewer.id)));
     }
-    if (pathname === '/api/team' && request.method === 'GET') return json(await snapshot(db,member,env));
+    if (pathname==='/api/team/chat' && request.method==='POST') return json(await roomAction(db,env.BUCKET,member,await body(request)));
+    if (pathname === '/api/team' && request.method === 'GET') {
+      const day=Number(request.headers.get('X-Room-Day'));
+      const cursor=int(Number(request.headers.get('X-Room-Since')),Number.MAX_SAFE_INTEGER) || 0;
+      const epoch=Number(request.headers.get('X-Room-Epoch') ?? -1);
+      const room=eventDays(member.event).includes(day)?await roomChanges(db,member,day,cursor,epoch):undefined;
+      const version=member.team_id+':'+member.board_rev;
+      if (request.headers.get('X-Team-Version')===version) return json({unchanged:true,room});
+      return json({...await snapshot(db,member,env),version,room});
+    }
     if (pathname === '/api/day-coordination' && request.method === 'POST') {
       await coordinateDay(db,member,await body(request));
       return json(await snapshot(db,member,env));
@@ -2120,6 +2205,8 @@ async function handleApi(request, env, pathname, context) {
         ? await db.prepare("SELECT id FROM cash_requests WHERE team_id=? AND status IN ('accepted','handed') LIMIT 1").bind(member.team_id).first()
         : await db.prepare("SELECT id FROM cash_requests WHERE team_id=? AND (requester=? OR supporter=?) AND status IN ('accepted','handed') LIMIT 1").bind(member.team_id,member.id,member.id).first();
       if (outstanding) throw bad('Complete any active cash handoffs or withdraw any that have not been handed over.',409);
+      const {results:photos}=await db.prepare('SELECT photo FROM room_posts WHERE team_id=? AND (? OR author=?) AND photo IS NOT NULL')
+        .bind(member.team_id,Number(member.role==='owner'),member.id).all();
       const departing=member.role==='owner'?(await db.prepare('SELECT doc FROM members WHERE team_id=?').bind(member.team_id).all()).results:[member];
       if (member.role === 'owner') {
         await db.batch([
@@ -2139,6 +2226,7 @@ async function handleApi(request, env, pathname, context) {
           .bind(member.id,member.id,member.id,member.id,member.id,member.team_id,member.id,member.id,member.id),
         db.prepare('DELETE FROM members WHERE id=?').bind(member.id)
       ]);
+      await discardPreviews(env.BUCKET,photos.map(row=>row.photo));
       await discardPreviews(env.BUCKET,departing.flatMap(row=>[...previewSlots(JSON.parse(row.doc)).values()].map(item=>item.preview)));
       return json({ok:true});
     }
