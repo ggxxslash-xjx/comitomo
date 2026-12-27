@@ -1037,3 +1037,11 @@ html.standalone-app{
 .room-compose input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
 .room-compose img{width:26px;height:26px;vertical-align:middle;object-fit:cover}
 .room-compose span{flex:1;min-width:45px;font-size:.78rem;color:var(--muted)}
+
+#team-tasks .card-head{flex-wrap:wrap}
+.assignment-tag{display:inline-block;font-size:.75rem;line-height:1.6;font-weight:700;border-radius:6px;padding:1px 7px;margin-inline-end:7px;vertical-align:middle}
+.assignment-tag.open{background:#ffedc6;color:#853e00}
+.assignment-tag.transfer{background:#ece8ff;color:#5233a3}
+.assignment-count{color:#914600}
+.assignment-filter{border:1px solid #ced5fb;border-radius:9px;padding:7px 10px;min-height:38px;background:#f3f5ff;color:var(--blue-dark);font-size:.84rem;font-weight:650}
+.assignment-filter[aria-pressed=true]{background:var(--blue-dark);color:#fff}

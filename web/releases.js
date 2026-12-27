@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:166, date:'2026-12-28', notes:['Spot unassigned items and pending handovers in group assignments.']},
   {version:165, date:'2026-12-28', notes:['See group updates, share notes and chat about each circle in event-day mode.']},
   {version:164, date:'2026-12-28', notes:['Check the event badge and booth on menus with conflicting dates.']},
   {version:163, date:'2026-12-27', notes:['Finish bulk updates even when individual circles fail and retry those circles separately.']},

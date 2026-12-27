@@ -1742,7 +1742,8 @@ function taskControls(circle,product,board) {
   }
   if (task?.buyer===me()) return '<div class="task-controls">'+pill(tr('Assigned to me'),'green')+(available?control('Release assignment','release'):'')+'</div>';
   if (!available || !board.people.some(person=>person.id===me() && person.activeDays.includes(circle.day))) return '';
-  if (!product.buyer || ui.mode==='prep' && (!product.explicit || product.buyer===me())) {
+  const suggestedToMe=!product.explicit && product.buyer===me();
+  if (!product.buyer || suggestedToMe || (ui.mode==='prep' && (!product.explicit || product.buyer===me()))) {
     return '<div class="task-controls">'+control(product.shortfall?'Claim remaining purchase':'Claim purchase','claim')+'</div>';
   }
   return product.buyer===me()?'':'<div class="task-controls">'+control(ui.mode==='day'?'Offer to buy on the way':'Request handover','ask')+'</div>';
@@ -2091,6 +2092,8 @@ function changeGroupQuantity(key,day,delta) {
   if (dialog.open) dialog.close();
   modify(true);
 }
+let pendingAssignmentsFor='';
+const assignmentScope=()=>JSON.stringify([EVENT,snapshot?.team?.id,ui.day]);
 function teamView(board) {
   if (localDemo && !local.demoGroup) return '';
   const shared=board.groups.filter(c=>c.shared).sort((a,b)=>priorityRank(a.priority)-priorityRank(b.priority));
@@ -2101,16 +2104,29 @@ function teamView(board) {
   const mySpot=local.currentSpot?.[ui.day];
   if (mySpot?.hall) nearby.add(locateBooth({...mySpot,day:ui.day},EVENT)?.hall || mySpot.hall);
   const publicVisits=outings.visits(ui.day,board,'');
-  const rows=shared.filter(c=>c.products.some(p=>p.lines.length || p.task?.requester)).map(c=>{
+  const pendingItems=new Map();
+  for (const c of shared) for (const p of c.products) {
+    if (p.stock==='sold' || purchaseTotals(p.lines).remaining<=0) continue;
+    if (p.task?.requester) pendingItems.set(p,'Handover pending');
+    else if (!p.explicit || !p.buyer) pendingItems.set(p,'Unassigned');
+  }
+  if (!pendingItems.size || pendingAssignmentsFor!==assignmentScope()) pendingAssignmentsFor='';
+  const filtered=!!pendingAssignmentsFor;
+  const show=p=>filtered?pendingItems.has(p):p.lines.length || p.task?.requester;
+  const filter=pendingItems.size?'<button type="button" class="assignment-filter" data-action="filter-assignments" aria-pressed="'+filtered+'">'+
+    esc(tr(filtered?'Show all items':'Only pending items'))+'</button>':'';
+  const rows=shared.filter(c=>c.products.some(show)).map(c=>{
     const place=locateBooth(c,EVENT)?.hall || c.hall;
     const pending=pendingTeamItems(c);
     return '<article class="stop team-stop"><div class="stop-content">'+teamCover(c)+'<div class="grow">'+teamHeading(c)+'<p>'+esc([place?zoneLabel(place):'',c.booth].filter(Boolean).join(' · '))+'</p>'+rooms.circleButton(c)+'</div>'+priorityBadge(c.priority)+'</div>'+outings.queueInTeam(c,board,ui.day,publicVisits.get(c.key))+
-      c.products.filter(p=>p.lines.length || p.task?.requester).map(p=>{
+      c.products.filter(show).map(p=>{
+        const status=pendingItems.get(p);
+        const marker=status?'<span class="assignment-tag '+(status==='Unassigned'?'open':'transfer')+'">'+esc(tr(status))+'</span>':'';
         const {wanted,bought,remaining}=purchaseTotals(p.lines);
         const close=ui.mode==='day' && p.buyer!==me() && p.stock!=='sold' && remaining && nearby.has(place);
         const buyer=p.buyer?tr(p.explicit?'Buyer {name}':'Suggested buyer {name}',{name:person(board.people,p.buyer)}):tr('No buyer assigned');
         const draft=pending.get(p.key);
-        return '<div class="purchase team-product" data-team-product="'+esc(purchaseTaskKey(c,p))+'">'+teamProductThumb(c,p)+'<div class="grow"><strong>'+esc(p.name)+' × '+wanted+'</strong>'+
+        return '<div class="purchase team-product" data-team-product="'+esc(purchaseTaskKey(c,p))+'">'+teamProductThumb(c,p)+'<div class="grow">'+marker+'<strong>'+esc(p.name)+' × '+wanted+'</strong>'+
           '<p>'+esc(buyer)+'</p>'+
           '<p>'+esc(tr('Group total')+' · '+tr('To buy')+' × '+remaining)+(bought?' · '+esc(tr('Bought')+' × '+bought):'')+'</p>'+
           teamDemand(p,board.people)+
@@ -2121,7 +2137,7 @@ function teamView(board) {
       }).join('')+'</article>';
   }).join('');
   return '<div class="stack">'+outings.meetingsCard(board,ui.day)+'<section class="card" id="team-tasks"><div class="card-head"><div><h2>'+tr('Group assignments')+'</h2><p>'+
-    esc(dateLabel())+'</p></div></div><div class="panel">'+
+    esc(dateLabel())+(pendingItems.size?' · <b class="assignment-count">'+esc(tr('{count} pending items',{count:pendingItems.size}))+'</b>':'')+'</p></div>'+filter+'</div><div class="panel">'+
     '<p class="panel-text">'+tr(ui.mode==='prep'?'Claim purchases by item. Quantities for the same item are combined.':'Offer to buy a group item on your route. The remaining quantity moves after the current buyer approves.')+'</p>'+
     (rows?'<p class="form-note">'+tr('Add mine +1 saves the circle and shares your quantity. Claiming a purchase is separate.')+'</p>':'')+
     (rows || '<p class="empty">'+tr('No shared requests yet. Select items and share your requests from the circle list.')+'</p>')+'</div></section>'+catalog+'</div>';
@@ -4768,6 +4784,12 @@ function jumpRouteStop(key,toMap,returning=false) {
   if (back && back.getBoundingClientRect().top<85) back.scrollIntoView({block:'start'});
 }
 async function act(action,target,day=ui.day) {
+  if (action==='filter-assignments') {
+    pendingAssignmentsFor=pendingAssignmentsFor?'':assignmentScope();
+    render();
+    root.querySelector('.assignment-filter')?.focus({preventScroll:true});
+    return;
+  }
   if (action==='room') return rooms.open(target);
   if (action==='route-search'||action==='route-clear') return focusRouteSearch(action==='route-clear');
 // @standard

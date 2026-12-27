@@ -1,6 +1,6 @@
 // Run with an isolated scripts/dev.mjs database.
 import assert from 'node:assert/strict';
-import {act,nav,close} from './replay/ui.mjs';
+import {act,nav,close,submit} from './replay/ui.mjs';
 const {chromium,webkit}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const origin='http://127.0.0.1:'+Number(process.env.COMIKE_PORT);
 const id=()=>crypto.randomUUID();
@@ -16,9 +16,10 @@ for (const engine of [chromium,webkit]) {
   const browser=await engine.launch();
   try {
     const peer=await call('join',{event:'C109',invite:owner.invite,name:'Peer'});
-    const day=2,circle=id(),product=id();
-    await call('member',{revision:0,doc:{name:'Peer',activeDays:[day],claims:{[peer.myId+':'+product]:{qty:1,paid:500,at:Date.now()}},circles:[{id:circle,shared:true,day,hall:'东1',booth:'ア-14a',name:'架空社团',
-      products:[{id:product,name:'Sample',qty:2,price:500}]}]}},peer,'PUT');
+    const day=2,circle=id(),product=id(),done=id();
+    await call('member',{revision:0,doc:{name:'Peer',activeDays:[day],claims:{[peer.myId+':'+done]:{qty:1,paid:500,at:Date.now()},[peer.myId+':'+product]:{qty:1,paid:500,at:Date.now()}},circles:[{id:circle,shared:true,day,hall:'东1',booth:'ア-14a',name:'架空社团',
+      products:[{id:product,name:'Sample',qty:2,price:500},
+        {id:done,name:'Complete',qty:1,price:500},{id:id(),name:'Sold',qty:1,stock:'sold',stockAt:Date.now()}]}]}},peer,'PUT');
     await call('day-coordination',{action:'queue',circleId:circle,day,status:'queued',note:'West door'},peer);
     const sendPeer=(text,kind='circle')=>call('team/chat',{id:id(),kind,circle:kind==='circle'?circle:'',day,text},peer);
     await sendPeer('<img> hello');
@@ -29,7 +30,7 @@ for (const engine of [chromium,webkit]) {
     await page.route('**/*',r=>{
       const req=r.request(),url=new URL(req.url());
       if (url.protocol==='blob:' || url.protocol==='data:') return r.continue();
-      if (url.origin!==origin || (url.pathname.startsWith('/api/') && !['/api/team','/api/team/chat','/api/capabilities','/api/member'].includes(url.pathname))) return r.abort();
+      if (url.origin!==origin || (url.pathname.startsWith('/api/') && !['/api/team','/api/team/chat','/api/purchase-task','/api/capabilities','/api/member'].includes(url.pathname))) return r.abort();
       if (url.pathname==='/api/team/chat') sent.push(req.postDataJSON());
       return r.continue();
     });
@@ -107,6 +108,35 @@ for (const engine of [chromium,webkit]) {
     await open('history');
     await log.getByText(/Test note/).click();
     await page.locator('.room-remove').waitFor();
+    await close(page);
+    const rows=page.locator('#team-tasks .team-product'),partial=rows.filter({hasText:'Sample'});
+    const filter=page.locator('.assignment-filter'),tag=partial.locator('.assignment-tag');
+    assert.equal(await rows.count(),3);
+    assert.equal(await rows.locator('.assignment-tag').count(),1);
+    assert.equal(await tag.innerText(),'待分工');
+    assert.match(await page.locator('.assignment-count').innerText(),/1/);
+    await filter.click();
+    assert.equal(await rows.count(),1);
+    await snap('filter');
+    await filter.click();
+    assert.equal(await rows.count(),3);
+    const mutate=async action=>{
+      await act(partial,'task-'+action).click();
+      await submit(page,'purchase-task');
+      await page.locator('#dialog[open]').waitFor({state:'hidden'});
+    };
+    await mutate('claim');
+    assert.equal(await tag.count(),0);
+    const key=await partial.getAttribute('data-team-product');
+    await call('purchase-task',{action:'ask',day,key,revision:1,buyer:owner.myId},peer);
+    await act(page,'sync').click();
+    assert.equal(await tag.innerText(),'待交接');
+    await mutate('decline');
+    assert.equal(await tag.count(),0);
+    await mutate('release');
+    assert.equal(await tag.innerText(),'待分工');
+    await act(page,'mode','prep').click();await nav(page,'team');
+    assert.equal(await tag.innerText(),'待分工');
     assert.deepEqual(errors,[]);
     console.log(engine.name(),'OK, synthetic PNG',original,'to',bytes,'bytes');
   } finally { await browser.close();await call('leave',{},owner); }

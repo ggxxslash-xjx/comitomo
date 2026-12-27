@@ -1,5 +1,11 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Unassigned": ["担当未定","待分工","待分工","Unassigned","담당 미정"],
+  "Handover pending": ["引き継ぎ待ち","待交接","待交接","Handover pending","인계 대기"],
+  "{count} pending items": ["要対応 {count} 点","待处理 {count} 项","待處理 {count} 項","Pending · {count}","처리 대기 {count}건"],
+  "Only pending items": ["要対応のみ","只看待处理","只看待處理","Pending only","대기만 보기"],
+  "Show all items": ["すべて表示","显示全部","顯示全部","Show all","전체 보기"],
+  "Spot unassigned items and pending handovers in group assignments.": ["グループの分担で担当未定・引き継ぎ待ちの品物を絞り込めます。","拼团分工标出待分工和待交接的品项，可只看待处理项。","拼團分工標出待分工和待交接的品項，可只看待處理項。","Spot unassigned items and pending handovers in group assignments.","그룹 분담에서 담당 미정 및 인계 대기 상품만 볼 수 있습니다."],
   "Group updates": ["グループ速報", "拼团动态", "拼團動態", "Group updates", "그룹 소식"],
   "Group chat": ["みんなのチャット", "公共聊天", "公共聊天", "Group chat", "단체 채팅"],
   "Circle chat": ["サークル別チャット", "社团聊天", "社團聊天", "Circle chat", "서클 채팅"],
