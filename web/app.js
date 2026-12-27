@@ -1693,6 +1693,8 @@ function changeRoute(action,key,day) {
       (route.next || route.revisits.length?choice('Restore automatic order','route-auto'):'')+
       '<p class="form-note">'+esc(tr('Only this day on this device. Revisit reminders appear on the route screen. Automatic order clears reminders but keeps skipped stops.'))+'</p></div>');
   }
+  const skipping=action==='visit' && route.open.includes(stop);
+  if (skipping && !confirm(tr('Skip “{name}”? You can restore this stop later.',{name:stop.name}))) return;
   const orders=local.routeOrder ||= {};
   if (action==='route-auto') delete orders[day];
   else {
@@ -1703,7 +1705,7 @@ function changeRoute(action,key,day) {
     if (order.next===key) delete order.next;
     if (action==='route-next') order.next=key;
     if (action==='route-later') order.later.push({key,at:Date.now()+20*60000});
-    if (action==='visit' && route.open.includes(stop)) skipped.add(key);
+    if (skipping) skipped.add(key);
     local.visited[day]=[...skipped];
   }
   if (dialog.open) dialog.close();
@@ -1713,7 +1715,7 @@ function changeRoute(action,key,day) {
     row?.focus({preventScroll:true});
     row?.scrollIntoView({block:'start'});
   } else if (action==='route-later') flash(tr('Revisit in 20 minutes')+' · '+stop.name);
-  else if (action==='visit' && route.open.includes(stop)) flash(tr('Skipped stops')+' · '+stop.name);
+  else if (skipping) flash(tr('Skipped stops')+' · '+stop.name);
 }
 function restoreStock(id,day,confirmed) {
   const circle=local.circles.find(c=>c.day===day && c.products.some(p=>p.id===id));
@@ -4269,37 +4271,39 @@ function purchaseTaskForm(action,key,day) {
   for (const l of product.routeLines || []) if (l.buyer && l.buyer!==me()) others.set(l.buyer,(others.get(l.buyer)||0)+l.qty);
   const choose=action==='ask' && others.size;
   const detail='<p class="panel-text">'+esc(dateLabel(day)+' · '+circle.name+' · '+product.name)+'</p>'+
-    '<div class="payment"><strong>'+tr('Group total')+' · '+tr('To buy')+' × '+remaining+'</strong></div>'+
+    '<div class="claim-head"><strong>'+tr('Group total')+' · '+tr('To buy')+' × '+remaining+'</strong>'+
+    (claim?'<button type="button" class="mini-btn" data-claim-toggle>'+tr('Clear quantities')+'</button>':'')+'</div>'+
     (product.routeLines?.length && !claim?'<p>'+esc(assignmentSummary(product,board.people))+'</p>':'')+
     (choose?select(tr('Request handover'), 'target',[...others].map(([id,n])=>option(id,person(board.people,id)+' × '+n,'')).join('')):'')+
     (!claim && !product.routeLines && product.buyer?'<p>'+esc(tr(product.explicit?'Buyer {name}':'Suggested buyer {name}',{name:person(board.people,product.buyer)}))+'</p>':'')+
     (task?.requester?'<p>'+esc(person(board.people,task.target)+' → '+person(board.people,task.requester))+'</p>':'')+
     stockInfo(product,remaining);
-  const picker=claim?'<div class="claim-head"><strong>'+tr('Available by member')+'</strong>'+
-    '<button type="button" class="mini-btn" data-claim-toggle>'+tr('Clear quantities')+'</button></div>'+
-    '<div class="allocation-list claim-list">'+available.map(l=>{
+  const picker=claim?'<div class="allocation-list claim-list">'+
+    '<div class="claim-columns"><span>'+tr('Member · Unclaimed')+'</span><span>'+tr('I will buy')+'</span></div>'+
+    available.map(l=>{
       const n=l.qty-l.bought;
-      return input(esc(person(board.people,l.owner))+' × '+n,'claim-'+l.id,n,
-        'required type="number" inputmode="numeric" min="0" max="'+n+'"');
+      const name=person(board.people,l.owner)+(l.owner===me()?' ('+tr('You')+')':'');
+      return select(esc(name)+' × '+n,'claim-'+l.id,
+        Array.from({length:n+1},(_,qty)=>option(qty,qty,n)).join(''));
     }).join('')+'</div><output class="claim-count" aria-live="polite"></output>':'';
   modal(label,form('purchase-task',detail+picker+'<p class="form-note">'+note+'</p>',label),
     {purchaseTask:{action,key,day,revision:task?.revision || 0,buyer:product.buyer || ''},claimIds:claim?available.map(l=>l.id):null});
   if (!claim) return;
   const node=dialog.querySelector('[data-form="purchase-task"]');
-  const inputs=[...node.querySelectorAll('.claim-list input')];
+  const quantities=[...node.querySelectorAll('.claim-list select')];
   const toggle=node.querySelector('[data-claim-toggle]');
   const refresh=()=>{
-    const total=inputs.reduce((sum,f)=>sum+Number(f.value),0);
+    const total=quantities.reduce((sum,f)=>sum+Number(f.value),0);
     node.querySelector('output').textContent=tr('I will buy × {count}',{count:total});
-    node.querySelector('[type="submit"]').disabled=!total || inputs.some(f=>!f.validity.valid);
+    node.querySelector('[type="submit"]').disabled=!total || quantities.some(f=>f.selectedIndex<0);
     toggle.textContent=tr(total?'Clear quantities':'Claim all');
   };
   toggle.onclick=()=>{
-    const clear=inputs.some(f=>Number(f.value)>0);
-    for (const f of inputs) f.value=clear?'0':f.max;
+    const clear=quantities.some(f=>Number(f.value)>0);
+    for (const f of quantities) f.selectedIndex=clear?0:f.options.length-1;
     refresh();
   };
-  node.addEventListener('input',refresh);
+  node.addEventListener('change',refresh);
   refresh();
 }
 function settlementForm(action,target) {

@@ -1047,5 +1047,7 @@ html.standalone-app{
 .assignment-filter[aria-pressed=true]{background:var(--blue-dark);color:#fff}
 
 .claim-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap }
-.claim-list label { overflow-wrap:anywhere; padding-block:3px }
+.claim-list label,.claim-columns { grid-template-columns:minmax(0,1fr) 94px; overflow-wrap:anywhere; padding-block:3px }
+.claim-columns { display:grid; gap:6px; align-items:end; font-size:.84rem; font-weight:700; color:var(--muted); border-bottom:1px solid var(--line) }
+.claim-columns span:last-child { text-align:center }
 .claim-count { display:block; padding:10px 12px; border-radius:10px; font-weight:700; color:var(--blue-dark); background:var(--pale) }

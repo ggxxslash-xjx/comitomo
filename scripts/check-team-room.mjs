@@ -135,18 +135,36 @@ for (const engine of [chromium,webkit]) {
     assert.equal(await tag.count(),0);
     await mutate('release');
     assert.equal(await tag.innerText(),'待分工');
-    const guest=await call('join',{event:'C109',invite:owner.invite,name:'Guest'});
-    await call('member',{revision:0,doc:{name:'Guest',activeDays:[day],circles:[{id:id(),shared:true,day,hall:'东1',booth:'ア-14a',name:'架空社团',
-      products:[{id:id(),name:'Sample',qty:3,price:500}]}]}},guest,'PUT');
+    for (const name of ['Guest','GuestB']) {
+      const guest=await call('join',{event:'C109',invite:owner.invite,name});
+      await call('member',{revision:0,doc:{name,activeDays:[day],circles:[{id:id(),shared:true,day,hall:'东1',booth:'ア-14a',name:'架空社团',
+        products:[{id:id(),name:'Sample',qty:1,price:500}]}]}},guest,'PUT');
+    }
+    await act(page,'sync').click();
+    await act(partial,'team-plus').click();
     await act(page,'sync').click();
     await act(partial,'task-claim').click();
     const picker=page.locator('[data-form="purchase-task"]');
     assert.match(await picker.innerText(),/Peer × 3/);
-    await picker.locator('[data-claim-toggle]').click();
-    assert.ok(await picker.locator('button[type=submit]').isDisabled());
-    assert.match(await picker.innerText(),/Guest × 3/);
+    assert.match(await picker.innerText(),/Owner \(自己\) × 1/);
+    assert.deepEqual(await picker.locator('.claim-columns span').allTextContents(),['成员 · 待认领份数','我帮买几份']);
     assert.match(await picker.innerText(),/待买 × 6/);
-    await picker.locator('label').filter({hasText:'Peer'}).locator('input').fill('2');
+    const qty=name=>picker.locator('label').filter({hasText:name}).locator('select');
+    const total=()=>picker.locator('output').innerText();
+    const toggle=picker.locator('[data-claim-toggle]');
+    assert.equal(await total(),'我领取 × 6');
+    assert.deepEqual(await qty('Owner').locator('option').allTextContents(),['0','1']);
+    assert.deepEqual(await qty('Peer').locator('option').allTextContents(),['0','1','2','3']);
+    await qty('Owner').selectOption('0');
+    assert.equal(await total(),'我领取 × 5');
+    await toggle.click();
+    assert.ok(await picker.locator('button[type=submit]').isDisabled());
+    await toggle.click();
+    assert.equal(await total(),'我领取 × 6');
+    assert.equal(await qty('Owner').inputValue(),'1');
+    await snap('full');
+    await toggle.click();
+    await qty('Peer').selectOption('2');
     assert.equal(await picker.locator('output').innerText(),'我领取 × 2');
     assert.ok(await picker.evaluate(node=>node.scrollWidth<=node.clientWidth+1));
     await snap('split');
