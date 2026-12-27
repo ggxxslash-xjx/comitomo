@@ -1,5 +1,10 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Choose which favorite colors to import from CSV.": ["CSVから取り込むお気に入りの色を選べるようになりました。", "CSV 导入支持按收藏颜色筛选，只导入勾选的颜色。", "CSV 匯入支援依收藏顏色篩選，只匯入勾選的顏色。", "Choose which favorite colors to import from CSV.", "CSV에서 가져올 즐겨찾기 색상을 선택할 수 있습니다."],
+  "Colors to import": ["取り込む色", "要导入的颜色", "要匯入的顏色", "Colors to import", "가져올 색상"],
+  "Only checked colors will be imported. Choosing a priority also checks that color.": ["チェックした色だけを取り込みます。優先度を選ぶと、その色にもチェックが入ります。", "只导入勾选的颜色。设置光顾标签时会同时勾选该颜色。", "只匯入勾選的顏色。設定造訪優先度時會一併勾選該顏色。", "Only checked colors will be imported. Choosing a priority also checks that color.", "체크한 색상만 가져옵니다. 우선순위를 선택하면 해당 색상도 체크됩니다."],
+  "Select all colors": ["すべての色を選択", "全选颜色", "全選顏色", "Select all colors", "모든 색상 선택"],
+  "No color": ["色なし", "未标色", "未標色", "No color", "색상 없음"],
   "Back up large lists and image collections and print the offline sheet.": ["大きなリストや多数の画像を含むバックアップと、オフラインシートの印刷に対応しました。", "取消 ZIP 备份的大小和文件数限制，修复离线一页纸打印空白的问题。", "取消 ZIP 備份的大小和檔案數量限制，修正離線一頁紙列印空白的問題。", "Back up large lists and image collections and print the offline sheet.", "대용량 목록과 이미지 백업을 지원하고 오프라인 시트가 빈 페이지로 인쇄되는 문제를 수정했습니다."],
   "Sync the group once when you first open it after an update.": ["アップデート後、初めてグループを開いたときに一度だけ自動で同期します。", "版本更新后首次进入拼团页时，自动同步一次。", "版本更新後首次進入拼團頁時，自動同步一次。", "Sync the group once when you first open it after an update.", "업데이트 후 그룹을 처음 열면 한 번 자동으로 동기화합니다."],
   "Circle name unconfirmed": ["サークル名未確認", "社团名待确认", "社團名待確認", "Circle name unconfirmed", "서클명 미확인"],
@@ -582,8 +587,6 @@ export const translations = {
   "Official entry information": ["公式の入場案内を見る","查看官方入场说明","查看官方入場說明","Official entry information","공식 입장 안내 보기"],
   "Color code {id}": ["色番号 {id}","颜色编号 {id}","色號 {id}","Color code {id}","색상 번호 {id}"],
   "Keep existing priority": ["既存の優先度を使う","沿用现有标签","沿用現有標籤","Keep existing priority","기존 우선순위 유지"],
-  "Map favorite colors to priorities": ["お気に入り色と優先度の対応","收藏颜色对应的光顾标签","收藏顏色對應的造訪優先度","Map favorite colors to priorities","즐겨찾기 색상별 우선순위"],
-  "Choose a priority for each favorite color.": ["お気に入りの色ごとに優先度を選んでください。","为每种收藏颜色选择优先级。","為每種收藏顏色選擇優先順序。","Choose a priority for each favorite color.","즐겨찾기 색상별로 우선순위를 선택하세요."],
   "Override local priorities": ["端末の優先度を上書きする","覆盖本地优先级","覆寫本機優先順序","Override local priorities","기기에 저장된 우선순위 덮어쓰기"],
   "By default, priorities you set manually for this event are kept. Select this to update them using the colors you assigned above.": ["通常は今回の開催分で手動設定した優先度を保持します。チェックすると、上で選んだ色ごとの優先度に更新します。","默认保留你为本届社团手动设置的优先级。勾选后，按上方选定的颜色规则更新。","預設保留你為本屆社團手動設定的優先順序。勾選後，依上方選定的顏色規則更新。","By default, priorities you set manually for this event are kept. Select this to update them using the colors you assigned above.","기본적으로 이번 행사에서 직접 정한 우선순위를 유지합니다. 선택하면 위에서 색상별로 지정한 우선순위로 변경합니다."],
   "Added {added}, updated {updated}, already registered {unchanged}.": ["{added}件追加、{updated}件更新、{unchanged}件は登録済みです。","新增 {added} 个，更新 {updated} 个，已有 {unchanged} 个无需导入。","新增 {added} 個，更新 {updated} 個，已有 {unchanged} 個無需匯入。","Added {added}, updated {updated}, already registered {unchanged}.","추가 {added}개, 업데이트 {updated}개, 이미 등록된 서클 {unchanged}개."],

@@ -653,10 +653,11 @@ html:not([lang=zh-CN]) .mode-btn{padding-inline:7px;font-size:.76rem}
 }
 .catalog-colors{margin:0;border:1px solid var(--line);border-radius:8px;padding:9px;min-width:0}
 .catalog-colors legend{font-weight:700;padding-inline:4px;font-size:.84rem}
-.catalog-color{padding:8px 0;border-bottom:1px solid var(--line)}
-.catalog-color label{display:flex;justify-content:space-between;align-items:center;gap:7px;flex-wrap:wrap}
-.catalog-color label span{display:flex;align-items:center;gap:5px}
-.catalog-color small{display:block;margin-top:4px}
+.catalog-color{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);align-items:center;gap:3px 8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.catalog-color .check{min-height:40px;overflow-wrap:anywhere}
+.catalog-color .check svg{vertical-align:middle;margin-inline-end:5px}
+.catalog-color small{grid-column:1/-1}
+.catalog-colors input:indeterminate:after{content:'';width:10px;height:2px;background:var(--blue)}
 .catalog-colors>.check{margin-top:8px}
 
 .outing-card .panel { padding-top: 12px; }

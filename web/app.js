@@ -1141,35 +1141,68 @@ function profileForm() {
     tr('Save')));
 }
 
+// Preview and commit use the same subset, before merging, clearing samples or scheduling lookups.
+function catalogSelection({circles,colors},fields) {
+  const mapping=new Map();
+  if (!colors.length) return {selected:circles,mapping};
+  colors.forEach((color,i)=>{
+    if (fields.has('include'+i)) mapping.set(color,fields.get('color'+i) || '');
+  });
+  const selected=circles.filter(c=>mapping.has(c.color || ''));
+  return {selected,mapping};
+}
 function catalogPreview(parsed) {
   const grouped=new Map();
   for (const circle of parsed.circles) {
-    if (!circle.color) continue;
-    const group=grouped.get(circle.color) || [];
-    group.push(circle.name);
-    grouped.set(circle.color,group);
+    const key=circle.color || '';
+    if (!grouped.has(key)) grouped.set(key,[]);
+    grouped.get(key).push(circle.name);
   }
-  const colors=[...grouped.keys()].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+  const colors=[...grouped.keys()].filter(Boolean).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+  if (colors.length && grouped.has('')) colors.push('');
   const choose=colors.map((color,i)=>{
-    const stored=local.catalogColors?.[color];
+    const stored=color && local.catalogColors?.[color];
     const names=grouped.get(color);
-    const hex=/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/.test(color);
-    const identifier=/^\d+$/.test(color)?tr('Color code {id}',{id:color}):color;
-    const swatch=hex?'<svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="'+color+'"/></svg>':'';
-    return '<div class="catalog-color"><label><span>'+swatch+esc(identifier)+'</span><select name="color'+i+'">'+
-      option('',tr('Keep existing priority'),typeof stored==='string'?stored:'')+priorityOptions(stored)+'</select></label><small>'+
+    const hex=parsed.palette?.get(color) || color;
+    const identifier=!color?tr('No color'):/^\d+$/.test(color)?tr('Color code {id}',{id:color}):color;
+    const swatch=/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/.test(hex)?
+      '<svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="'+hex+'"/></svg>':'';
+    return '<div class="catalog-color">'+check('<span>'+swatch+esc(identifier)+' ('+names.length+')</span>','include'+i,colors.length===1)+
+      '<select name="color'+i+'" aria-label="'+esc(identifier+' · '+tr('Visit priority'))+'">'+
+      option('',tr('Keep existing priority'),typeof stored==='string'?stored:'')+priorityOptions(stored)+'</select><small>'+
       esc(names.slice(0,4).join('、')+(names.length>4?' …':''))+'</small></div>';
   }).join('');
   const skipped=parsed.skipped.length?'<details class="book-details"><summary>'+esc(tr('{count} unrecognized rows',{count:parsed.skipped.length}))+'</summary><p>'+esc(parsed.skipped.join('、'))+'</p></details>':'';
   const row=c=>'<div class="payment"><strong>'+esc(c.name)+'</strong><span>'+esc([dateLabel(c.day) || tr('Date unconfirmed'),c.hall?zoneLabel(c.hall):'',c.booth].filter(Boolean).join(' · '))+'</span></div>';
-  const rest=parsed.circles.slice(12);
+  const context={circles:parsed.circles,colors};
   modal(tr('Confirm favorites import'),form('catalog-confirm','<p class="form-note">'+tr('Found')+' '+parsed.circles.length+' '+tr('Circle count suffix with period')+'</p>'+(canCheckImports()?'<p class="form-note">'+esc(tr(csvMediaNote))+'</p>':'')+cleanupPreview()+skipped+
-    (choose?'<fieldset class="catalog-colors"><legend>'+tr('Map favorite colors to priorities')+'</legend><p class="form-note">'+
-      tr('Choose a priority for each favorite color.')+'</p>'+choose+
+    (choose?'<fieldset class="catalog-colors"><legend>'+tr('Colors to import')+'</legend><p class="form-note">'+
+      tr('Only checked colors will be imported. Choosing a priority also checks that color.')+'</p>'+
+      (colors.length>1?check(tr('Select all colors'),'all-colors',false):'')+choose+
       check(tr('Override local priorities'),'overwrite-labels')+'<p class="form-note">'+tr('By default, priorities you set manually for this event are kept. Select this to update them using the colors you assigned above.')+'</p></fieldset>':'')+
-    parsed.circles.slice(0,12).map(row).join('')+
-    (rest.length?'<details class="book-details"><summary>'+esc(tr('Show {count} more circles',{count:rest.length}))+'</summary>'+rest.map(row).join('')+'</details>':''),
-    tr('Import to this device')),{circles:parsed.circles,colors});
+    '<div class="catalog-preview"></div>',tr('Import to this device')),context);
+  const node=dialog.querySelector('[data-form=catalog-confirm]');
+  const all=node.elements.namedItem('all-colors');
+  const boxes=[...node.querySelectorAll('.catalog-color input')];
+  function refresh() {
+    const {selected}=catalogSelection(context,new FormData(node));
+    if (all) {
+      all.checked=selected.length===context.circles.length;
+      all.indeterminate=!!selected.length && !all.checked;
+    }
+    const rest=selected.slice(12);
+    node.querySelector('.catalog-preview').innerHTML=selected.slice(0,12).map(row).join('')+
+      (rest.length?'<details class="book-details"><summary>'+esc(tr('Show {count} more circles',{count:rest.length}))+'</summary>'+rest.map(row).join('')+'</details>':'');
+    const submit=node.querySelector('[type=submit]');
+    submit.disabled=!selected.length;
+    submit.textContent=tr('Import to this device')+' ('+selected.length+'/'+context.circles.length+')';
+  }
+  node.addEventListener('change',({target})=>{
+    if (target===all) for (const box of boxes) box.checked=all.checked;
+    if (target.matches('.catalog-color select')) target.closest('.catalog-color').querySelector('input').checked=true;
+    refresh();
+  });
+  refresh();
 }
 
 function circleListProducts(circle,scope=ui.visibility) {
@@ -5409,12 +5442,13 @@ dialog.addEventListener('submit',async event=>{
       if (!parsed.circles.length) throw Error(tr('No circles found. Check the headers or ensure each row contains a hall, booth, and circle name.'));
       catalogPreview(parsed);
     } else if (type==='catalog-confirm') {
-      const mapping=new Map(context.colors.map((color,i)=>[color,field('color'+i)]));
-      for (const c of context.circles) tidyCircleNames(c);
+      const {selected,mapping}=catalogSelection(context,fields);
+      if (!selected.length) throw Error(tr('Select at least one circle.'));
+      for (const c of selected) tidyCircleNames(c);
       const touched=new Set();
       const apply=planner=>{
-        planner.catalogColors={...planner.catalogColors,...Object.fromEntries(mapping)};
-        return mergeCatalogCircles(planner.circles,context.circles,mapping,fields.has('overwrite-labels'),touched);
+        planner.catalogColors={...planner.catalogColors,...Object.fromEntries([...mapping].filter(([color])=>color))};
+        return mergeCatalogCircles(planner.circles,selected,mapping,fields.has('overwrite-labels'),touched);
       };
       let changes,removed=false;
       const nextDay=days=>days.length && !days.includes(ui.day)?days[0]:ui.day;

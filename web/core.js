@@ -480,7 +480,7 @@ function checklistDay(value,event,verified) {
   return dayNumber(value,0,event);
 }
 function officialChecklist(records,event) {
-  const circles=[], skipped=[];
+  const circles=[], skipped=[], palette=new Map();
   let verified=false;
   for (const {row,line} of records) {
     const type=titleKey(row[0]);
@@ -488,7 +488,12 @@ function officialChecklist(records,event) {
       verified=checkCatalogEdition(row[2],event);
       continue;
     }
-    if (['color','lastselect','macprintinfo'].includes(type)) continue;
+    if (type==='color') {
+      const key=catalogColor(row[1]), rgb=norm(row[2]).replace(/^#/,'');
+      if (key && /^[a-f0-9]{6}$/i.test(rgb)) palette.set(key,'#'+rgb.toLowerCase());
+      continue;
+    }
+    if (['lastselect','macprintinfo'].includes(type)) continue;
     const unmatched=type==='unknown';
     const name=cleanName(unmatched?row[1]:type==='circle'?row[10]:'');
     if (!name) { skipped.push(line); continue; }
@@ -503,7 +508,7 @@ function officialChecklist(records,event) {
     circles.push({id:id(),name,artist:cleanName(row[unmatched?3:12]),day,hall:day?hallName(row[6]):'',booth:day?space:'',x:handle(profile?.[1]),
       memo:(row[unmatched?4:17] || '').slice(0,1000),catalog:day?catalog:'',...(verified && day && space?{placementEdition:event}:{}),...(color?{color}:{}),priority:'want',shared:false,products:[]});
   }
-  return {circles,skipped};
+  return {circles,skipped,palette};
 }
 export function parseCatalog(input, fallback = 2, event = defaultEdition) {
   const text = input.replace(/^\uFEFF/, '');
@@ -613,7 +618,7 @@ export function mergeCatalogCircles(current,imported,mapping,overwrite=false,tou
     const existing=onDay.find(circle=>sameCircle(circle,draft)) ||
       matches.find(circle=>!circle.day) ||
       (onDay.length===1 && inputCounts.get(circleKey(draft))===1?onDay[0]:undefined);
-    const mapped=mapping.get(color);
+    const mapped=mapping.get(color || '');
     const changesPriority=circlePriorities.includes(mapped);
     if (existing) {
       if (processed.has(existing.id)) continue;
