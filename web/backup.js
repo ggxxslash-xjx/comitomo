@@ -4,7 +4,6 @@ import {editions,editionExists} from './events.js';
 import {readZip,writeZip} from './zip.js';
 
 const manifestPath='comitomo-backup.json';
-const manifestLimit=5*1024*1024;
 const mediaTypes={jpg:'image/jpeg',png:'image/png',webp:'image/webp'};
 const imagePath=/^artwork\/(circle|product|menu(?:_[\w-]+)?)\/([a-z0-9][a-z0-9_-]{0,79})\.(jpg|png|webp)$/i;
 const idPattern=/^[a-z0-9][a-z0-9_-]{0,79}$/i;
@@ -166,7 +165,6 @@ export async function exportBackup(source,artwork,{includeGroup=true}={}) {
   const manifest={format:'comitomo-personal',version:1,createdAt:new Date().toISOString(),editions:chapters};
   if (!Object.keys(chapters).length) throw invalid();
   const serialized=new TextEncoder().encode(JSON.stringify(manifest));
-  if (serialized.length>manifestLimit) throw Error('The lists in this backup exceed 5 MB.');
   const entries=new Map([[manifestPath,serialized]]);
   for (const [key,blob] of artwork) {
     const type=Object.keys(mediaTypes).find(ext=>mediaTypes[ext]===blob.type);
@@ -175,7 +173,7 @@ export async function exportBackup(source,artwork,{includeGroup=true}={}) {
   return writeZip(entries);
 }
 function verifyImage(bytes,ext) {
-  if (!bytes.length || bytes.length>20_000_000) return false;
+  if (!bytes.length) return false;
   const signature=start=>String.fromCharCode(...bytes.subarray(start,start+4));
   if (ext==='jpg') return bytes[0]===255 && bytes[1]===216 && bytes[2]===255;
   if (ext==='png') return bytes[0]===137 && signature(1)==='PNG\r' && bytes[5]===10 && bytes[6]===26 && bytes[7]===10;
@@ -183,25 +181,25 @@ function verifyImage(bytes,ext) {
 }
 export async function importBackup(file) {
   let entries;
-  try { entries=await readZip(file); }
+  try { entries=await readZip(file,{asBlobs:true}); }
   catch(error) { throw error instanceof TypeError?invalid():error; }
   const content=entries.get(manifestPath);
-  if (!content || content.length>manifestLimit) throw invalid();
+  if (!content) throw invalid();
   let meta;
-  try { meta=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(content)); }
+  try { meta=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await content.arrayBuffer())); }
   catch { throw invalid(); }
   if (meta?.format!=='comitomo-personal' || meta.version!==1 || !object(meta.editions)) throw invalid();
   const chapters=Object.fromEntries(pairs(meta.editions).map(([event,entry])=>[event,backupEdition(event,entry)]));
   if (!Object.keys(chapters).length) throw invalid();
   const known=new Set(backupArtworkKeys(chapters)), artwork=new Map();
-  for (const [path,bytes] of entries) {
+  for (const [path,blob] of entries) {
     if (path===manifestPath) continue;
     const found=path.match(imagePath);
     if (!found) throw invalid();
     const [,kind,id,ext]=found;
     const key=kind+':'+id;
-    if (!known.has(key) || artwork.has(key) || !verifyImage(bytes,ext)) throw invalid();
-    artwork.set(key,new Blob([bytes],{type:mediaTypes[ext]}));
+    if (!known.has(key) || artwork.has(key) || !verifyImage(new Uint8Array(await blob.slice(0,12).arrayBuffer()),ext)) throw invalid();
+    artwork.set(key,blob.slice(0,blob.size,mediaTypes[ext]));
   }
   return {editions:chapters,artwork};
 }

@@ -354,14 +354,19 @@ export function createOutings(app,markup) {
       try { await exportPlanImage(plan,'comitomo-'+app.event+'-day-'+date+'.png'); }
       catch { throw Error(t('Couldn’t export the image. Use Print or Save as PDF.')); }
     } else if (action==='outing-print') {
-      const node=document.createElement('main');
-      node.id='printed-day-plan';
-      node.innerHTML=sheetMarkup(app.context().outing.plan);
-      document.body.append(node);
-      try {
-        await Promise.all([...node.querySelectorAll('img')].map(img=>img.decode()));
-        window.print();
-      } finally { node.remove(); }
+      // Some print dialogs capture the page after print() returns. Keep one
+      // copy for this preview, including retries, until the user closes it.
+      const context=app.context();
+      let node=context.outing.paper;
+      if (!node) {
+        node=context.outing.paper=document.createElement('main');
+        node.id='printed-day-plan';
+        node.innerHTML=sheetMarkup(context.outing.plan);
+        document.body.append(node);
+        document.querySelector('#dialog').addEventListener('close',()=>node.remove(),{once:true});
+      }
+      await Promise.all([...node.querySelectorAll('img')].map(img=>img.decode()));
+      if (app.dialogOpen() && app.context()===context) window.print();
     } else if (action==='outing-later') laterCard();
     else if (action==='outing-later-edit') laterForm(target==='new'?id():target,day);
     else if (action==='outing-later-done' || action==='outing-later-remove') {

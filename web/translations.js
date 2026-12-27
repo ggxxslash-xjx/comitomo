@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Back up large lists and image collections and print the offline sheet.": ["大きなリストや多数の画像を含むバックアップと、オフラインシートの印刷に対応しました。", "取消 ZIP 备份的大小和文件数限制，修复离线一页纸打印空白的问题。", "取消 ZIP 備份的大小和檔案數量限制，修正離線一頁紙列印空白的問題。", "Back up large lists and image collections and print the offline sheet.", "대용량 목록과 이미지 백업을 지원하고 오프라인 시트가 빈 페이지로 인쇄되는 문제를 수정했습니다."],
   "Sync the group once when you first open it after an update.": ["アップデート後、初めてグループを開いたときに一度だけ自動で同期します。", "版本更新后首次进入拼团页时，自动同步一次。", "版本更新後首次進入拼團頁時，自動同步一次。", "Sync the group once when you first open it after an update.", "업데이트 후 그룹을 처음 열면 한 번 자동으로 동기화합니다."],
   "Circle name unconfirmed": ["サークル名未確認", "社团名待确认", "社團名待確認", "Circle name unconfirmed", "서클명 미확인"],
   "Fill missing names and show creators in shared circles.": ["共有サークルの名前を補い、作家名も表示します。", "补全拼团共享社团的缺失名称，并显示主宰笔名。", "補全拼團共享社團的缺失名稱，並顯示主宰筆名。", "Fill missing names and show creators in shared circles.", "공유 서클의 누락된 이름을 보완하고 작가명도 표시합니다."],
@@ -1440,9 +1441,7 @@ export const translations = {
   "Add beta email": ["テスト用アドレスを追加","添加内测邮箱","新增內測信箱","Add beta email","베타 이메일 추가"],
   "Beta email added.": ["テスト用のメールアドレスを追加しました。","内测邮箱已添加。","已新增內測信箱。","Beta email added.","베타 이메일을 추가했습니다."],
   "The ZIP format is invalid or the file is damaged.": ["ZIPの形式が無効か、ファイルが破損しています。","ZIP 格式无效或已损坏。","ZIP 格式無效或已損壞。","The ZIP format is invalid or the file is damaged.","ZIP 형식이 잘못되었거나 파일이 손상되었습니다."],
-  "The ZIP exceeds 100 MB or contains too many files.": ["ZIPバックアップが100 MBを超えているか、ファイル数が多すぎます。","ZIP 备份超过 100 MB 或文件过多。","ZIP 備份超過 100 MB 或檔案過多。","The ZIP exceeds 100 MB or contains too many files.","ZIP 백업이 100MB를 초과하거나 파일이 너무 많습니다."],
   "Choose a valid コミとも backup.": ["有効なコミともバックアップを選んでください。","这不是有效的コミとも备份。","請選擇有效的コミとも備份。","Choose a valid コミとも backup.","올바른 コミとも 백업을 선택하세요."],
-  "The lists in this backup exceed 5 MB.": ["バックアップ内のリストが5 MBを超えています。","备份中的清单超过 5 MB。","備份中的清單超過 5 MB。","The lists in this backup exceed 5 MB.","백업의 목록이 5MB를 초과합니다."],
   "Could not read the images on this device.": ["端末に保存した画像を読み込めません。","无法读取本机图片。","無法讀取此裝置的圖片。","Could not read the images on this device.","기기에 저장한 이미지를 읽을 수 없습니다."],
   "ZIP backup": ["ZIPバックアップ","ZIP 备份","ZIP 備份","ZIP backup","ZIP 백업"],
   "Back up your local lists, purchases, reminders, and images. Store the ZIP securely because it contains personal data.": ["購入リスト、購入記録、リマインダー、端末の画像を保存します。個人のデータが含まれるため、ZIPは安全な場所に保管してください。","备份包含本机清单、购买记录、提醒和图片。ZIP 内有私人资料，请妥善保存。","備份包含此裝置的清單、購買記錄、提醒和圖片。ZIP 內含私人資料，請妥善儲存。","Back up your local lists, purchases, reminders, and images. Store the ZIP securely because it contains personal data.","기기의 목록, 구매 기록, 알림과 이미지를 백업합니다. ZIP에는 개인 데이터가 있으니 안전한 곳에 보관하세요."],

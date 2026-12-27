@@ -160,3 +160,18 @@ test('old ZIP files and untrusted archive fields cannot restore credentials or l
   const current={local:{circles:[],groupArchive:{at:9}}};
   assert.equal(mergeBackup(current,result.C109).local.groupArchive.at,9);
 });
+
+test('large ZIP round trip with over 5000 images, a 5 MiB+ list and 100 MiB+ of artwork',async()=>{
+  const products=Array.from({length:5001},(_,i)=>({...goods,id:'p'+i,memo:'絵'.repeat(400)}));
+  const pictures=new Map(products.map(p=>['product:'+p.id,cover]));
+  const sheet=new Blob([cover,new Uint8Array(21*1024*1024)],{type:'image/jpeg'});
+  for (let i=0;i<5;i++) pictures.set('product:p'+i,sheet);
+  const backup=await exportBackup({C109:{local:{circles:[{...circle,products}]}}},pictures);
+  assert.ok(backup.size>100*1024*1024);
+  backup.arrayBuffer=()=>assert.fail('must not read the whole archive into memory');
+  const result=await importBackup(backup);
+  assert.equal(result.artwork.size,5001);
+  assert.equal(result.artwork.get('product:p4').size,sheet.size);
+  assert.equal(result.artwork.get('product:p5000').type,'image/jpeg');
+  assert.equal(result.editions.C109.local.circles[0].products.at(-1).memo,products.at(-1).memo);
+});

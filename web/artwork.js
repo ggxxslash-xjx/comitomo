@@ -232,7 +232,7 @@ export async function restoreBackupArtwork(viewer,files,commit,deletions=new Set
     };
     for (const key of deletions) store.delete(prefix+key).onsuccess=settled;
     for (const {key,blob,value} of entries) {
-      const request=store.get(prefix+key);
+      const request=store.getKey(prefix+key);
       request.onsuccess=()=>{
         if (request.result!==undefined && !replace) { settled(); return; }
         const write=replace?store.put(value,prefix+key):store.add(value,prefix+key);

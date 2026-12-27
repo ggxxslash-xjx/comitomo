@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:155, date:'2026-12-27', notes:['Back up large lists and image collections and print the offline sheet.']},
   {version:154, date:'2026-12-27', notes:['Sync the group once when you first open it after an update.']},
   {version:153, date:'2026-12-27', notes:['Fill missing names and show creators in shared circles.']},
   {version:152, date:'2026-12-27', notes:['Track cover and menu updates directly on the update button.']},
