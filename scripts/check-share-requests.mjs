@@ -27,6 +27,7 @@ for (const engine of [webkit,chromium]) {
     await field(b,'name').fill('Peer');await submit(b,'join');await act(b,'leave').waitFor();
     await nav(a,'circles');await day(a,3);
     await act(a,'circle-new').click();await field(a,'name').fill('Fixture Studio');
+    await field(a,'artist').fill('Fixture Artist');await field(a,'x').fill('fixture_03');
     await field(a,'memo').fill('secret-circle-note');await submit(a,'circle');
     const row=a.locator('#rows .circle-entry').filter({hasText:'Fixture Studio'});
     const edit=()=>act(row,'circle-open').click();
@@ -66,6 +67,7 @@ for (const engine of [webkit,chromium]) {
       assert.equal(await team(p).count(),n);
     };
     await check(a,4);await check(b,4);
+    assert.match(await b.locator('#team-tasks .team-stop').first().innerText(),/Fixture Artist · @fixture_03/);
     const uploads=[];
     const reloadAt=a.url();await a.goto('about:blank');
     await a.unroute('**/api/team/previews');

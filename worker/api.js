@@ -4,7 +4,7 @@ import {conflictsWithComitia,menuEditions,menuScore,menuSources,menuWords,menuPr
 import {sendSiteEmail,emailAuthRoute,emailLoginConfigured,findEmailInvite,emailInviteViewer,activeEmailViewer} from './email-auth.js';
 import {c108Artwork,c108Samples} from '../web/c108-samples.js';
 import {passageDay,defaultEdition,editions,mentionsComitia,editionExists,editionEnded} from '../web/events.js';
-import {corporateHalls,corporateHall,xPhotoSize,buildBoard,ledger,settlement,stockState,stockLimit,observedStock,purchaseTaskKey,purchaseTotals,circlePriority,entryTicket,activeEntryTickets,announcedPlacement,datedBooths,announcedCircleName,compatiblePlacement,xDisplayName,shortageReasons} from '../web/core.js';
+import {accountLabel,boothName,corporateHalls,corporateHall,xPhotoSize,buildBoard,ledger,settlement,stockState,stockLimit,observedStock,purchaseTaskKey,purchaseTotals,circlePriority,entryTicket,activeEntryTickets,announcedPlacement,datedBooths,announcedCircleName,compatiblePlacement,xDisplayName,shortageReasons} from '../web/core.js';
 import {queueStates,queueLifetime,meetingPoints,scheduleStates,clockMinutes} from '../web/day-plans.js';
 
 const json = (data, status = 200) => Response.json(data, {status, headers:{'Cache-Control':'no-store'}});
@@ -91,7 +91,7 @@ function cleanDoc(raw,event) {
     const timing=c.schedule;
     const schedule=timing && scheduleStates.includes(timing.status) && (!['opens','closes'].includes(timing.status) || clockMinutes(timing.time)!==null)
       ? {status:timing.status,time:clockMinutes(timing.time)!==null?timing.time:'',source:url(timing.source),at:int(timing.at,now()+60000) || now()} : null;
-    doc.circles.push({id:c.id,shared:true,name:str(c.name),day:c.day,hall:hall(c.hall),booth:str(c.booth,16),x:username(c.x),priority:circlePriority(c.priority),assignee:uuid(c.assignee)?c.assignee:'',products,...(cover?{cover,coverSource:url(c.coverSource)}:{}),...(schedule?{schedule}:{})});
+    doc.circles.push({id:c.id,shared:true,name:str(c.name),...(str(c.artist)?{artist:str(c.artist)}:{}),day:c.day,hall:hall(c.hall),booth:str(c.booth,16),x:username(c.x),priority:circlePriority(c.priority),assignee:uuid(c.assignee)?c.assignee:'',products,...(cover?{cover,coverSource:url(c.coverSource)}:{}),...(schedule?{schedule}:{})});
   }
   for (const [key,value] of Object.entries(raw.claims || {}).slice(0,1500)) {
     if (keyPattern.test(key) && value && int(value.qty,99) != null) doc.claims[key] = {qty:value.qty,paid:int(value.paid),at:int(value.at,now()+60000) || now(),...(value.part===true?{part:true}:{})};
@@ -191,6 +191,30 @@ async function discardPreviews(bucket,tags) {
   const keys=tags.filter(uuid).map(previewKey);
   for (let i=0;i<keys.length;i+=500) await bucket.delete(keys.slice(i,i+500)).catch(()=>{});
 }
+// A legacy device may have a better name or pen name. Patch only missing public
+// labels on that member's matching rows, without resubmitting purchases or images.
+async function fillTeamLabels(db,member,input) {
+  if (!Array.isArray(input?.labels) || input.labels.length>100) throw bad('Invalid shared labels.');
+  if (input.revision!==member.revision) throw bad('Refresh the group.',409);
+  const doc=JSON.parse(member.doc),updated=[];
+  for (const label of input.labels) {
+    const c=doc.circles.find(row=>row.shared && row.id===label?.id);
+    if (!c?.x || c.x!==label.x || c.day!==label.day || c.hall!==label.hall || c.booth!==label.booth) continue;
+    const fields={};
+    if (c.hall && /[ab]$/i.test(c.booth) && accountLabel(c.name,c.x) &&
+        typeof label.name==='string' && str(label.name) && !accountLabel(label.name,c.x)) fields.name=str(label.name);
+    if (!c.artist && typeof label.artist==='string' && str(label.artist) && !accountLabel(label.artist,c.x)) fields.artist=str(label.artist);
+    if (!Object.keys(fields).length) continue;
+    Object.assign(c,fields);
+    updated.push({id:c.id,...fields});
+  }
+  if (updated.length) {
+    const out=await db.prepare('UPDATE members SET doc=? WHERE id=? AND revision=? AND doc=?')
+      .bind(JSON.stringify(doc),member.id,member.revision,member.doc).run();
+    if (!out.meta.changes) throw bad('Refresh the group.',409);
+  }
+  return {updated};
+}
 async function teamPreviews(db,bucket,member,input) {
   if (!bucket) throw bad('Image storage unavailable.',503);
   if (input?.read) {
@@ -257,7 +281,20 @@ async function saveSharedDoc(db,bucket,member,revision,doc) {
   }
 }
 
-async function snapshot(db, member) {
+// Optional public directory for legacy account-only rows. Never persist client-supplied hints.
+function circleDirectory(raw) {
+  if (!raw) return {};
+  try { return JSON.parse(raw) || {}; } catch { return {}; }
+}
+function directoryHint(directory,event,circle) {
+  const x=username(circle.x), zone=hall(circle.hall), booth=boothName(circle.booth);
+  if (!x || !zone || !booth || !accountLabel(circle.name,x)) return {};
+  const row=directory[[event,circle.day,zone[0],booth,x].join(':')];
+  if (!row || !hall(row.hall) || !row.hall.startsWith(zone) || typeof row.name!=='string' || !str(row.name)) return {};
+  return {directory:{name:str(row.name),artist:typeof row.artist==='string'?str(row.artist):''}};
+}
+async function snapshot(db, member, env) {
+  const directory=circleDirectory(env?.COMITOMO_CIRCLE_DIRECTORY);
   const team = await db.prepare('SELECT id,name,event FROM teams WHERE id = ?').bind(member.team_id).first();
   const {results:members} = await db.prepare('SELECT id,role,doc,revision,row_number() OVER (ORDER BY rowid) AS joined FROM members WHERE team_id = ? ORDER BY id').bind(team.id).all();
   let writeId = '';
@@ -270,7 +307,7 @@ async function snapshot(db, member) {
   const stamp = now();
   for (const doc of docs) {
     doc.circles=doc.circles.filter(circle=>circle.shared===true).map(circle=>({
-      ...circle,products:circle.products.filter(product=>product.shared!==false && !product.privateHistory)
+      ...circle,...directoryHint(directory,team.event,circle),products:circle.products.filter(product=>product.shared!==false && !product.privateHistory)
     }));
     restrictSharedActivity(doc,scope,stamp);
   }
@@ -1886,6 +1923,9 @@ async function handleApi(request, env, pathname, context) {
       return json({token,myId:memberId},201);
     }
     const member = await auth(request,db,viewer);
+    if (pathname==='/api/team/labels' && request.method==='POST') {
+      return json(await fillTeamLabels(db,member,await body(request)));
+    }
     if (pathname==='/api/team/previews' && request.method==='POST') {
       return json(await teamPreviews(db,env.BUCKET,member,await body(request)));
     }
@@ -1898,22 +1938,22 @@ async function handleApi(request, env, pathname, context) {
       return json(await cachedPublicResource(db,'shared-placement:v1:'+event+':'+circle.x,boothLookupLifetime,
         ()=>discoverBooth(db,env,{account:circle.x,event},viewer.id)));
     }
-    if (pathname === '/api/team' && request.method === 'GET') return json(await snapshot(db,member));
+    if (pathname === '/api/team' && request.method === 'GET') return json(await snapshot(db,member,env));
     if (pathname === '/api/day-coordination' && request.method === 'POST') {
       await coordinateDay(db,member,await body(request));
-      return json(await snapshot(db,member));
+      return json(await snapshot(db,member,env));
     }
     if (pathname === '/api/support' && request.method === 'POST') {
       await cashSupport(db,member,await body(request));
-      return json(await snapshot(db,member));
+      return json(await snapshot(db,member,env));
     }
     if (pathname === '/api/purchase-task' && request.method === 'POST') {
       await purchaseTaskMutation(db,member,await body(request));
-      return json(await snapshot(db,member));
+      return json(await snapshot(db,member,env));
     }
     if (pathname === '/api/settlement' && request.method === 'POST') {
       await settlementMutation(db,member,await body(request));
-      return json(await snapshot(db,member));
+      return json(await snapshot(db,member,env));
     }
     if (pathname === '/api/invite' && ['GET','POST'].includes(request.method)) {
       if (member.role !== 'owner') throw bad('Only the group owner can create invitations.',403);
@@ -1993,11 +2033,11 @@ async function handleApi(request, env, pathname, context) {
       if (uuid(input.writeId)) doc._writeId=input.writeId;
       const out=await saveSharedDoc(db,env.BUCKET,member,int(input.revision,Number.MAX_SAFE_INTEGER) ?? -1,doc);
       if (!out.meta.changes) {
-        const current=await snapshot(db,member);
+        const current=await snapshot(db,member,env);
         if (uuid(input.writeId) && current.writeId===input.writeId) return json(current);
         return json({error:'This member\'s shared list has already been updated.',current},409);
       }
-      return json(await snapshot(db,member));
+      return json(await snapshot(db,member,env));
     }
     if (pathname === '/api/public-catalog/lookup' && request.method==='POST') {
       const event=member.event || defaultEdition;

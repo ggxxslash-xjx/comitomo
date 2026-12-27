@@ -1,5 +1,7 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Circle name unconfirmed": ["サークル名未確認", "社团名待确认", "社團名待確認", "Circle name unconfirmed", "서클명 미확인"],
+  "Fill missing names and show creators in shared circles.": ["共有サークルの名前を補い、作家名も表示します。", "补全拼团共享社团的缺失名称，并显示主宰笔名。", "補全拼團共享社團的缺失名稱，並顯示主宰筆名。", "Fill missing names and show creators in shared circles.", "공유 서클의 누락된 이름을 보완하고 작가명도 표시합니다."],
   "Update paused": ["更新を一時停止", "更新暂停", "更新暫停", "Update paused", "업데이트 일시 중지"],
   "Track cover and menu updates directly on the update button.": ["更新ボタンでカット・お品書きの進み具合を確認できます。", "在更新按钮上直接查看封面和品书的更新进度。", "在更新按鈕上直接查看封面和品書的更新進度。", "Track cover and menu updates directly on the update button.", "업데이트 버튼에서 표지와 품목표 업데이트 진행 상황을 확인할 수 있습니다."],
   "Recognize dates and booths when a dash follows the hall number.": ["ホール番号の後にハイフンがある場合も参加日とスペースを読み取れます。", "馆号后带短横线时也能识别参展日和摊位。", "館號後帶短橫線時也能辨識參展日和攤位。", "Recognize dates and booths when a dash follows the hall number.", "홀 번호 뒤에 하이픈이 있어도 참가일과 부스를 인식합니다."],

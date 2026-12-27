@@ -23,6 +23,7 @@ export const norm = value => String(value ?? '').normalize('NFKC').trim();
 export const titleKey = value => norm(value).toLowerCase().replace(/\s+/g, '');
 export const cleanName = value => String(value ?? '').trim().slice(0, 160);
 export const handle = value => norm(value).replace(/^https?:\/\/(?:www\.)?(?:x|twitter)\.com\//i, '').replace(/^@/, '').split(/[/?#]/)[0].match(/^[a-z0-9_]{1,15}$/i)?.[0]?.toLowerCase() || '';
+export const accountLabel = (name,x) => !!handle(x) && titleKey(name)==='@'+handle(x);
 // Keep stable source URLs in backups and shared records. Select the rendition only at read time.
 export function xPhotoSize(url,size='orig') {
   const match=typeof url==='string' && url.match(/^(https:\/\/pbs\.twimg\.com\/media\/[\w-]+)(?:\.(jpe?g|png|webp))?$/);
@@ -738,7 +739,17 @@ export function buildBoard(local, members, myId, day, overrides = {}, tasks = []
       (memberIndex.get(a.owner)?.joined || 0)-(memberIndex.get(b.owner)?.joined || 0) || a.owner.localeCompare(b.owner);
     const sources=c.variants.map(v=>({...v,record:v.owner===myId?sharedRows.get(v.circle.id):v.circle})).sort(compare);
     c.variants=sources.map(({circle,owner})=>({circle,owner}));
-    c.name=sources[0].circle.name;
+    // Resolve labels after grouping so a better name never changes an existing task key.
+    const first=sources[0].circle;
+    c.x=first.x;
+    const identities=sources.filter(s=>handle(s.circle.x)===handle(first.x));
+    const labels=identities.map(s=>s.circle);
+    const directory=identities.find(({circle,record})=>record?.directory && record.day===circle.day &&
+      handle(record.x)===handle(circle.x) && boothName(record.booth)===boothName(circle.booth) &&
+      circle.hall && record.hall && compatiblePlacement(circle,record))?.record.directory;
+    const pick=key=>labels.find(row=>cleanName(row[key]) && !accountLabel(row[key],row.x))?.[key];
+    c.name=pick('name') || directory?.name || first.name;
+    c.artist=pick('artist') || directory?.artist || '';
     const cover=sources.find(s=>s.record?.preview || s.circle.cover);
     c.preview=cover?.record?.preview;
     c.cover=cover?.circle.cover;

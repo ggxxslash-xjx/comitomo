@@ -13,7 +13,7 @@ import {circleInitial,dailyXMessages,clearXCreditAlert,hasCreditPause,xCreditNot
 import {eventClock} from './day-plans.js';
 import {aislePoint,aisleLifetime,activeAisles,floorDistance,floorView,locateBooth} from './venue.js';
 import {venuePanel,pinPosition,pinLabel,estimateDistrict,districtMessage} from './venue-view.js';
-import {menuPages,xPhotoSize,HALLS,corporateHalls,corporateHall,id,yen,integer,price,norm,titleKey,cleanName,xDisplayName,compatiblePlacement,placementSource,handle,postUrl,hallName,boothName,parseCatalog,decodeCatalog,localItems,putProducts,buildBoard,makeRoute,ledger,settlement,person,plannedPurchases,productKey,purchaseTotals,sameCircle,sharedProduct,pendingRequests,shareRequests,splitPrivateReceipt,observedStock,stockLimit,routeRisk,purchaseTaskKey,sharedReceipts,circlePriorities,circlePriority,priorityRank,ticketTypes,entryTickets,entryTicket,activeEntryTickets,sameCircleIdentity,inheritedEdition,inheritCircles,mergeCatalogCircles} from './core.js';
+import {accountLabel,menuPages,xPhotoSize,HALLS,corporateHalls,corporateHall,id,yen,integer,price,norm,titleKey,cleanName,xDisplayName,compatiblePlacement,placementSource,handle,postUrl,hallName,boothName,parseCatalog,decodeCatalog,localItems,putProducts,buildBoard,makeRoute,ledger,settlement,person,plannedPurchases,productKey,purchaseTotals,sameCircle,sharedProduct,pendingRequests,shareRequests,splitPrivateReceipt,observedStock,stockLimit,routeRisk,purchaseTaskKey,sharedReceipts,circlePriorities,circlePriority,priorityRank,ticketTypes,entryTickets,entryTicket,activeEntryTickets,sameCircleIdentity,inheritedEdition,inheritCircles,mergeCatalogCircles} from './core.js';
 import {createOutings,outingNoticeText} from './outings.js';
 import {backupGroup,hasEntryPlan,backupArtworkKeys,exportBackup,importBackup,mergeBackup} from './backup.js';
 import {downloadFile} from './day-export.js';
@@ -518,7 +518,7 @@ async function uploadTeamImages() {
   if (!active || !mine || !current() || !artworkReady) return;
   await artworkReady;
   if (!current()) return;
-  const jobs=[];
+  const jobs=[],labels=[];
   function offer(type,item,remote) {
     const blob=localArtworkBlob(type,item.id);
     const change=item.previewChange;
@@ -532,6 +532,13 @@ async function uploadTeamImages() {
     if (!c.shared || placementPending(c) || isDemoCircle(c)) continue;
     const remote=mine.circles.find(row=>row.id===c.id && row.day===c.day && row.shared);
     if (!remote) continue;
+    if (remote.x && remote.x===handle(c.x) && remote.hall===c.hall && remote.booth===c.booth) {
+      const name=remote.hall && /[ab]$/i.test(remote.booth) && accountLabel(remote.name,remote.x) &&
+        !accountLabel(c.name,c.x) && cleanName(c.name);
+      const artist=!remote.artist && !accountLabel(c.artist,c.x) && cleanName(c.artist);
+      if (name || artist) labels.push({id:c.id,x:remote.x,day:c.day,hall:c.hall,booth:c.booth,
+        ...(name?{name}:{}),...(artist?{artist}:{})});
+    }
     if (!c.bookCover) offer('circle',c,remote);
     for (const p of c.products) if (sharedProduct(c,p) && !p.keepPrivate) {
       offer('product',p,remote.products.find(item=>item.id===p.id && productKey(item)===productKey(p)));
@@ -554,7 +561,13 @@ async function uploadTeamImages() {
     }
     persist();
   }
-  if (jobs.length && current()) {
+  if (labels.length && current()) {
+    const {updated}=await request('team/labels',{revision:mine.rev,labels},{using:active});
+    if (!current()) return;
+    for (const {id,...fields} of updated) Object.assign(mine.circles.find(c=>c.id===id),fields);
+    persist();
+  }
+  if ((jobs.length || labels.length) && current()) {
     resetPreviews();
     if (!dialog.open && !typing() && ui.tab==='team') render();
   }
@@ -562,7 +575,7 @@ async function uploadTeamImages() {
 
 function sanitizeForTeam() {
   const circles = local.circles.filter(c=>c.shared && eventDays.includes(c.day) && !placementPending(c)).map(c=>({
-    id:c.id,shared:true,name:c.name,day:c.day,hall:c.hall,booth:c.booth,x:c.x,priority:circlePriority(c.priority),assignee:c.assignee || '',
+    id:c.id,shared:true,name:c.name,...(cleanName(c.artist)?{artist:cleanName(c.artist)}:{}),day:c.day,hall:c.hall,booth:c.booth,x:c.x,priority:circlePriority(c.priority),assignee:c.assignee || '',
     ...(c.cover?{cover:c.cover,coverSource:c.coverSource}:{}),
     ...(c.schedule?{schedule:c.schedule}:{}),
     products:c.products.filter(p=>sharedProduct(c,p)).map(p=>({id:p.id,name:p.name,price:p.price,kind:p.kind,stock:p.stock,limit:stockLimit(p.limit),stockAt:p.stockAt||0,source:p.source,qty:p.qty,...(p.adult?{adult:true}:{}),...(p.art?{art:p.art}:{})}))
@@ -621,6 +634,16 @@ function applySnapshot(next) {
   resetPreviews(); queueTeamImages();
   networkDown=false;
   memberId=next.myId;
+  const ownRows=new Map((next.members.find(m=>m.id===next.myId)?.circles || []).map(c=>[c.id,c]));
+  for (const c of local.circles) {
+    const row=ownRows.get(c.id);
+    if (!c.shared || !row?.x || !row.hall || !/[ab]$/i.test(row.booth) || row.x!==handle(c.x) ||
+        row.day!==c.day || row.hall!==c.hall || boothName(row.booth)!==boothName(c.booth)) continue;
+    const name=accountLabel(row.name,row.x)?row.directory?.name:row.name;
+    const artist=row.artist || row.directory?.artist;
+    if (name && accountLabel(c.name,c.x)) c.name=name;
+    if (artist && (!c.artist || accountLabel(c.artist,c.x))) c.artist=artist;
+  }
   const all = next.members.flatMap(m=>m.circles);
   const known = new Set(local.notices.map(n=>n.id));
   const record=(entry,notify=true)=>{
@@ -1889,6 +1912,16 @@ function teamProductThumb(group,product) {
   const localId=(!product.artOwner || product.artOwner===me()) && !product.preview ? mine?.id : '';
   return zoomButton(productArtwork(product,localId,true,false),product.name,'team-product-thumb');
 }
+function teamIdentity(c) {
+  const account=handle(c.x)?'@'+handle(c.x):'';
+  const title=accountLabel(c.name,c.x)?tr('Circle name unconfirmed'):c.name;
+  const detail=[c.artist,account].filter(value=>value && titleKey(value)!==titleKey(title)).join(' · ');
+  return {title,meta:detail?'<p class="team-identity">'+esc(detail)+'</p>':''};
+}
+function teamHeading(c) {
+  const {title,meta}=teamIdentity(c);
+  return '<strong>'+esc(title)+'</strong>'+meta;
+}
 function sharedCircleRow(circle) {
   const mine=circle.variants.filter(v=>v.owner===me());
   const lines=circle.products.flatMap(p=>p.lines);
@@ -1896,7 +1929,7 @@ function sharedCircleRow(circle) {
   const own=purchaseTotals(lines.filter(l=>l.owner===me())).wanted;
   const place=[circle.hall?zoneLabel(circle.hall):'',circle.booth].filter(Boolean).join(' · ');
   const summary=total?'<p>'+esc(tr('Group total {total} · My requests {mine}',{total,mine:own}))+'</p>':'';
-  return '<div class="payment team-circle-row">'+teamCover(circle)+'<div class="grow"><strong>'+esc(circle.name)+'</strong><p>'+esc(place)+'</p>'+summary+'</div>'+
+  return '<div class="payment team-circle-row">'+teamCover(circle)+'<div class="grow">'+teamHeading(circle)+'<p>'+esc(place)+'</p>'+summary+'</div>'+
     mini(tr('View circle'),'circle-open',(mine[0] || circle.variants[0]).circle.id,circle.day)+'</div>'+
     mine.map(v=>requestButton(local.circles.find(item=>item.id===v.circle.id))).join('');
 }
@@ -1937,7 +1970,7 @@ function teamView(board) {
   const rows=shared.filter(c=>c.products.some(p=>p.lines.length || p.task?.requester)).map(c=>{
     const place=locateBooth(c,EVENT)?.hall || c.hall;
     const pending=pendingTeamItems(c);
-    return '<article class="stop team-stop"><div class="stop-content">'+teamCover(c)+'<div class="grow"><strong>'+esc(c.name)+'</strong><p>'+esc([place?zoneLabel(place):'',c.booth].filter(Boolean).join(' · '))+'</p></div>'+priorityBadge(c.priority)+'</div>'+outings.queueInTeam(c,board,ui.day,publicVisits.get(c.key))+
+    return '<article class="stop team-stop"><div class="stop-content">'+teamCover(c)+'<div class="grow">'+teamHeading(c)+'<p>'+esc([place?zoneLabel(place):'',c.booth].filter(Boolean).join(' · '))+'</p></div>'+priorityBadge(c.priority)+'</div>'+outings.queueInTeam(c,board,ui.day,publicVisits.get(c.key))+
       c.products.filter(p=>p.lines.length || p.task?.requester).map(p=>{
         const {wanted,bought,remaining}=purchaseTotals(p.lines);
         const close=ui.mode==='day' && p.buyer!==me() && p.stock!=='sold' && remaining && nearby.has(place);
@@ -3028,6 +3061,8 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
               if (refreshCircle && need.menu && !circle.menuSource && !menuReference(circle) && !prior?.menuTitles) delete query.after;
               // Revisit older multi-day announcements on the first explicit swipe only.
               if (refreshCircle && !prior?.multipleDays) delete query.after;
+              if (refreshCircle && accountLabel(circle.name,account) && !prior?.identity) delete query.after;
+              checkpoint.identity=!query.after || !!prior?.identity;
               checkpoint.multipleDays=!query.after || !!prior?.multipleDays;
               checkpoint.menuTitles=need.menu && (!query.after || !!prior?.menuTitles);
               if (checkDay && query.after) query.checkDay=true;
@@ -3110,7 +3145,10 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
               if (!conflict && result.catalogLink && !circle.catalog) circle.catalog=catalogPage(result.catalogLink);
               if (!note && !result.noUpdates && !result.cover && !result.menuArt && matchMessages[result.matchStatus]) note=tr(matchMessages[result.matchStatus]);
 
-              if (!conflict && result.artist && (!circle.artist || circle.artist==='@'+result.account)) circle.artist=xDisplayName(result.artist,EVENT).artist;
+              const beforeArtist=circle.artist;
+              const sameAccount=result.account && handle(circle.x)===result.account;
+              if (!conflict && result.artist && (!circle.shared || (sameAccount && !result.searchError)) &&
+                  (!circle.artist || accountLabel(circle.artist,result.account))) circle.artist=xDisplayName(result.artist,EVENT).artist;
               if (!conflict && !circle.shared && !lookupAccount && result.account) {
                 circle.x=result.account;
                 lookupAccount=handle(result.account);
@@ -3121,9 +3159,12 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
                 if (circle.shared && status==='found' && before!==[circle.day,circle.hall,circle.booth].join('/')) modify(true,false);
               }
               if (!conflict && !result.placementConflict && !circle.shared && !circle.day && eventDays.includes(result.menuDay)) circle.day=result.menuDay;
-              if (!conflict && !circle.shared && !result.placementConflict && result.circleName &&
-                  compatiblePlacement(circle,result.placement) && compatiblePlacement(circle,result.menuPlacement) &&
-                  circle.name.toLowerCase()==='@'+result.account) circle.name=cleanName(result.circleName);
+              const confirmed=[result.placement,result.menuPlacement].some(p=>p?.day===circle.day && p.hall && p.booth);
+              const fillName=!conflict && !result.searchError && cleanName(result.circleName) &&
+                accountLabel(circle.name,result.account) && !accountLabel(result.circleName,result.account) &&
+                (!circle.shared || (sameAccount && confirmed && /[ab]$/i.test(circle.booth) && circle.hall));
+              if (fillName) circle.name=cleanName(result.circleName);
+              if (circle.shared && (fillName || beforeArtist!==circle.artist)) modify(true,false);
               if (!conflict && !reused && !convert && !retryMenu) includeDays(circle,album);
               if (refreshCircle && !reused) {
                 if (run.correction) {
@@ -3539,6 +3580,12 @@ function mergeDiscoveredCircle(planner,draft,{cid,account,result,extra=false}) {
       if (!circle.hall || draft.hall.startsWith(circle.hall) && (!circle.booth || circle.booth===draft.booth)) circle.hall=draft.hall || circle.hall;
       if (!circle.booth || (/\d$/.test(circle.booth) && /[ab]$/i.test(draft.booth) && compatiblePlacement(circle,draft))) circle.booth=draft.booth;
     }
+  }
+  if (circle.shared && account && handle(circle.x)===account && accountLabel(circle.name,account) &&
+      !result.placementConflict && !result.searchError && result.placement?.day===circle.day &&
+      result.placement.hall && result.placement.booth && circle.hall && /[ab]$/i.test(circle.booth) &&
+      !differentPlacement(circle,result) && cleanName(result.circle.name) && !accountLabel(result.circle.name,account)) {
+    circle.name=cleanName(result.circle.name);
   }
   if (!result.menuArt || !stageMenuRevision(circle,result)) {
     const items=result.items.filter(item=>!circle.products.some(p=>sharedProduct(circle,p) && productKey(p)===productKey(item)));
@@ -4057,7 +4104,8 @@ function circleForm(c) {
   updateProfile();
 }
 function peerCircle(group) {
-  modal(group.name,teamCover(group,true)+'<p class="panel-text">'+esc([DAYS[group.day-1],group.hall?zoneLabel(group.hall):'',group.booth].filter(Boolean).join(' · '))+' · '+pill(tr('Shared'),'blue')+'</p>'+
+  const identity=teamIdentity(group);
+  modal(identity.title,teamCover(group,true)+identity.meta+'<p class="panel-text">'+esc([DAYS[group.day-1],group.hall?zoneLabel(group.hall):'',group.booth].filter(Boolean).join(' · '))+' · '+pill(tr('Shared'),'blue')+'</p>'+
     group.products.map(p=>'<div class="payment">'+teamProductThumb(group,p)+'<div class="grow"><strong>'+esc(p.name)+'</strong><p>'+[p.kind==='set'?tr('Set'):tr('Single'),p.price==null?tr('Unconfirmed price'):yen(p.price)].join(' · ')+'</p></div>'+stockBadge(p,true)+'</div>').join('')+
     '<div class="dialog-actions">'+outings.circleButton(group.variants[0].circle.id,group.day)+button(tr('Add to my shopping list'),'follow',{id:group.variants[0].circle.id,day:group.day,class:'primary'})+'</div>');
 }
@@ -4737,7 +4785,7 @@ async function act(action,target,day=ui.day) {
     if (!group) return;
     const existing=local.circles.find(c=>sameCircle(c,group));
     if (existing) { circleForm(existing); return; }
-    const circle={id:id(),name:group.name,day:group.day,hall:group.hall,booth:group.booth,priority:group.priority,shared:false,x:group.x,memo:'',products:[]};
+    const circle={id:id(),name:group.name,artist:group.artist,day:group.day,hall:group.hall,booth:group.booth,priority:group.priority,shared:false,x:group.x,memo:'',products:[]};
     putProducts(circle,group.products,'',false);
     local.circles.push(circle); modify(); circleForm(circle);
   } else if (action==='circle-delete') {
@@ -5510,6 +5558,7 @@ dialog.addEventListener('submit',async event=>{
       dialog.close();
       if (clearSamples) { render(); if (liveEdition()) trialService.saved(circle,result); }
       else if (!modify(false)) return;
+      if (circle.shared) queueTeamImages();
 
       const pending=!circle.day;
       const row=root.querySelector('#rows [data-action="circle-open"][data-id="'+CSS.escape(circle.id)+'"]');

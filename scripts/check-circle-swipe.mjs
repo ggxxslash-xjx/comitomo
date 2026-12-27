@@ -41,6 +41,8 @@ for (const engine of [webkit,chromium]) {
         items:[{name:'既刊',kind:'single',price:500},{name:'新刊',kind:'single',price:700},{name:'見本集',kind:'single',price:900}]}});
     });
     await page.goto(origin+'/?event=C109&lang=zh');
+    // Wait for startup hydration to finish replacing the rows before holding a pointer.
+    await page.waitForLoadState('networkidle');
     const row=page.locator('#rows .circle-row').first(),dialog=page.locator('#dialog[open]');
     await row.evaluate(el=>el.scrollIntoView({block:'center'}));
     const {x,y,width,height}=await row.boundingBox();

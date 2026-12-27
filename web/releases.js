@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:153, date:'2026-12-27', notes:['Fill missing names and show creators in shared circles.']},
   {version:152, date:'2026-12-27', notes:['Track cover and menu updates directly on the update button.']},
   {version:151, date:'2026-12-27', notes:['Recognize dates and booths when a dash follows the hall number.']},
   {version:150, date:'2026-12-26', notes:['Separate multi-day booths and menus by date and restore collapsed item lists.']},

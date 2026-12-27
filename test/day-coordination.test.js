@@ -6,7 +6,7 @@ import {api} from '../worker/api.js';
 import {queueLifetime} from '../web/day-plans.js';
 import {buildBoard,makeRoute,proportionalPurchase,purchaseTaskKey,purchaseTotals} from '../web/core.js';
 
-async function fixture(t) {
+async function fixture(t,config={}) {
   const sqlite=new DatabaseSync(':memory:');
   t.after(()=>sqlite.close());
   sqlite.exec('PRAGMA foreign_keys=ON;');
@@ -29,7 +29,7 @@ async function fixture(t) {
     const request=new Request('https://test.example'+route,{method,
       headers:{...(who?{Authorization:'Bearer '+who.token}:{}),...(input?{'Content-Type':'application/json'}:{})},
       body:input?JSON.stringify(input):undefined});
-    const res=await api(request,{COMITOMO_LOCAL_DEVELOPMENT:true,DB:db,BUCKET},route);
+    const res=await api(request,{COMITOMO_LOCAL_DEVELOPMENT:true,DB:db,BUCKET,...config},route);
     const data=await res.json();
     assert.equal(res.status,expected,data.error);
     return data;
@@ -312,4 +312,48 @@ test('team previews backfill only shared slots, preserve the first contribution 
   await call('leave',peer,{});
   await call(route,owner,{read:Object.values(secondUpdate.tags)},404);
   assert.equal(files.size,0);
+});
+
+test('group names recover old account labels only for matching event, day, hall, booth and account',async t=>{
+  const config={COMITOMO_CIRCLE_DIRECTORY:JSON.stringify({
+    'C109:1:东:ア-14a:qa_fiction':{name:'Studio',artist:'Creator',hall:'东1',memo:'not shared'},
+    'C108:1:东:ア-15a:qa_fiction':{name:'Old',hall:'东1'}
+  })};
+  const {call}=await fixture(t,config);
+  const owner=await call('team',null,{event:'C109',team:'Group',name:'Owner'},201);
+  const peer=await call('join',null,{event:'C109',invite:owner.invite,name:'Peer'},201);
+  const first={name:'@Qa_Fiction',x:'qa_fiction',day:1,hall:'东1',booth:'ア-14a',shared:true,products:[]};
+  const circles=[{},{day:2},{hall:'东2'},{booth:'ア-14b'},{booth:'ア-15a'},{name:'@other',x:'other'},
+    {name:'Manual',artist:'My Pen'}].map(row=>({...first,id:crypto.randomUUID(),...row,memo:'not shared',directory:{name:'not shared'}}));
+  await call('member',owner,{revision:0,doc:{name:'Guest',circles}},200,'PUT');
+  const read=async()=> (await call('team',peer)).members.find(m=>m.id===owner.myId).circles;
+  const rows=await read();
+  assert.doesNotMatch(JSON.stringify(rows),/not shared/);
+  assert.deepEqual(rows[0].directory,{name:'Studio',artist:'Creator'});
+  assert.ok(rows.slice(1).every(c=>!c.directory));
+  assert.equal(rows.at(-1).artist,'My Pen');
+  const member={id:owner.myId,circles:[rows[0]],joined:1,activeDays:[1]};
+  const board=(mine=[],source=member)=>buildBoard({name:'Peer',circles:mine},[source,{id:peer.myId,circles:mine,joined:2,activeDays:[1]}],peer.myId,1).groups[0];
+  assert.equal(board().name,'Studio');
+  assert.equal(board().artist,'Creator');
+  assert.equal(buildBoard({circles:[circles[0]]},[member],owner.myId,1).groups[0].name,'Studio');
+  assert.equal(board([rows.at(-1)]).name,'Manual');
+  assert.equal(board([rows.at(-1)]).artist,'My Pen');
+  assert.equal(board([rows.at(-1)]).key,board().key);
+  assert.equal(board([rows[5]]).name,'Studio');
+  config.COMITOMO_CIRCLE_DIRECTORY='invalid';
+  const [legacy]=await read();
+  assert.equal(legacy.directory,undefined);
+  const patch={...first,id:legacy.id,name:'Restored',artist:'Pen',memo:'not shared',products:[{name:'not shared'}]};
+  const update=(who,revision,labels,status=200)=>call('team/labels',who,{revision,labels},status);
+  assert.deepEqual((await update(peer,0,[patch])).updated,[]);
+  await update(owner,0,[patch],409);
+  assert.deepEqual((await update(owner,1,[{...patch,x:'other'},{...patch,day:2},{...patch,booth:'ア-14b'}])).updated,[]);
+  assert.deepEqual((await update(owner,1,[patch])).updated,[{id:legacy.id,name:'Restored',artist:'Pen'}]);
+  assert.deepEqual((await update(owner,1,[{...patch,name:'Overwrite',artist:'Overwrite'}])).updated,[]);
+  const [fixed]=await read();
+  assert.deepEqual(fixed,{...legacy,name:'Restored',artist:'Pen'});
+  assert.equal(board([rows.at(-1)],{...member,circles:[legacy]}).name,'Manual');
+  assert.equal(board([rows.at(-1)],{...member,circles:[{...legacy,name:'First'}]}).name,'First');
+  assert.equal(board([{...rows.at(-1),x:'other'}],{...member,circles:[legacy]}).name,legacy.name);
 });
