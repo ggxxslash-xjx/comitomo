@@ -680,6 +680,29 @@ function corroboratedMenu(post,event) {
     new RegExp(event+'\\s*(?:の\\s*)?(?:お?品書|おしながき|お品がき|頒布物)','i').test(text) &&
     !/別イベント|他イベント|兼用|併催|委託のみ|ゲスト参加|不参加|欠席/.test(text);
 }
+// A small legacy date can sit beside a new edition badge. Only resolve that
+// discrepancy when the printed badge and stall independently match the post.
+function menuStall(post,event) {
+  const {year,month,dates}=editions[event];
+  const text=post.text.normalize('NFKC');
+  if (Date.parse(post.at)<Date.UTC(year,month-1,dates[0],-9)-30*86400000 ||
+      !new RegExp(event+'\\s*(?:の\\s*)?(?:合同\\s*)?(?:お?品書|おしながき|お品がき|頒布物)','i').test(text) ||
+      /別イベント|他イベント|兼用|併催|委託のみ|ゲスト参加|不参加|欠席/.test(text)) return;
+  const place=announcedPlacement(text,event);
+  const profile=xDisplayName(post.authorName,event).placement;
+  if (place.day && place.hall && place.booth && compatiblePlacement(profile,place) &&
+      datedBooths(text,event).length<=1 && !menuEditions(post.authorName || '').some(id=>id!==event)) return place;
+}
+const stallSchema={type:'object',additionalProperties:false,required:['title','stall','secondary','separate'],
+  properties:{title:{type:'string'},stall:{type:'string'},secondary:{type:'boolean'},separate:{type:'boolean'}}};
+function stallMatches(h,event,place) {
+  if (h?.separate!==false || typeof h.stall!=='string' || !titleMatches(h.title,event)) return false;
+  const printed=announcedPlacement(event+' '+h.stall,event);
+  if (h.stall.trim() && (!printed.booth || !compatiblePlacement(printed,place))) return false;
+  if (h.secondary===false) return true;
+  return h.secondary===true && menuEditions(h.title).includes(event) &&
+    printed.booth===place.booth && printed.hall && compatiblePlacement(printed,place);
+}
 function titleMatches(title,event) {
   if (typeof title!=='string' || mentionsComitia(title)) return false;
   const text=title.normalize('NFKC').trim();
@@ -714,13 +737,16 @@ async function analyze(env, posts, description, mode, knownItems, event) {
   const records = posts.map(p => ({id:p.id,text:p.text,at:p.at}));
   const images = posts.flatMap(post => (post.images || []).map(image=>({...image,postId:post.id}))).slice(0,8);
   const multiPage=mode==='import' && posts.length===1 && images.length>1;
-  const headers=multiPage && explicitMenuPost(posts[0],event)?images.map((_,i)=>'header'+i):null;
-  const titlesOnly=headers && corroboratedMenu(posts[0],event);
-  const pageCheck=titlesOnly?' The original post and exhibitor profile identify this menu. For each headerN copy ONLY the printed event name and edition from the masthead of image N verbatim. Use an empty string if absent or unclear. Exclude dates, day numbers, booths, product names and earlier releases. Do not infer the event from individual books or copy from the caption. Extract items from every page.':
+  const explicit=mode==='import' && posts.length===1 && images.length && explicitMenuPost(posts[0],event);
+  const stall=explicit && menuStall(posts[0],event);
+  const headers=explicit && (multiPage || stall)?images.map((_,i)=>'header'+i):null;
+  const titlesOnly=headers && !stall && corroboratedMenu(posts[0],event);
+  const pageCheck=stall?' For each headerN read image N independently. Copy the main event badge beside the booth into title (event name and edition only), and its exact area and booth including a/b into stall, e.g. 東キ18ab. Use empty strings for absent fields. Set secondary true for a conflicting edition or date only in subordinate fine print in the same masthead. Keep the large booth badge separate from such fine print. Set separate true for a different named event, separate sales sections for other events, a conflicting main date or equally prominent or ambiguous headings. Ignore earlier releases on products. Never fill image fields from the caption. Extract all items even when uncertain.':
+    titlesOnly?' The original post and exhibitor profile identify this menu. For each headerN copy ONLY the printed event name and edition from the masthead of image N verbatim. Use an empty string if absent or unclear. Exclude dates, day numbers, booths, product names and earlier releases. Do not infer the event from individual books or copy from the caption. Extract items from every page.':
     headers?' For each headerN transcribe only the event masthead of image index N. edition is the printed Comiket number (Comic Market, コミックマーケット or C). year, month, day are the printed calendar date, never a booth number, weekday or day index. Use null for each missing or unreadable number. Use otherEvent only for a different named event in the masthead, otherwise an empty string. Never copy the caption, product panels, book covers, earlier releases or reprint labels into header fields. Extract merchandise from every page independently of the header check.':
     multiPage?' The requested edition is '+event+' ('+editions[event].year+', month '+editions[event].month+', days '+editions[event].dates.join(', ')+'). First classify each image in order in pageEvents. Use the event heading, venue/date and booth for the offer, separately from individual product descriptions. Use current for this edition, current_with_backlist for this edition offering earlier releases (e.g. 既刊, 再販 or a past edition on a product or cover), continuation for a clear additional page of this menu without its own event heading, and conflict for a different event heading or ambiguous mixed offers. An earlier release label alone is not a conflict. A conflicting poster heading always overrides the caption. Set conflictingEvent true for any conflict.':'';
   const pageSchema=headers?{...schema,required:[...headers,'items','newBookCover'],properties:{
-    ...Object.fromEntries(headers.map(key=>[key,titlesOnly?{type:'string'}:headingSchema])),
+    ...Object.fromEntries(headers.map(key=>[key,stall?stallSchema:titlesOnly?{type:'string'}:headingSchema])),
     items:schema.properties.items,newBookCover:schema.properties.newBookCover
   }}:multiPage?{...schema,required:['pageEvents',...schema.required],properties:{
     pageEvents:{type:'array',minItems:images.length,maxItems:images.length,
@@ -777,7 +803,7 @@ async function analyze(env, posts, description, mode, knownItems, event) {
     return {name:str(p.name),kind:p.kind,price:int(p.price),stock:stockState(p.stock),...(days.length?{days}:{}),...(mode==='import' && p.adult?{adult:true}:{}),...(mode==='watch'?{limit:stockLimit(p.limit),postId:str(p.postId,24)}:{}),evidence:str(p.evidence,240),...(art ? {art,postId:photo.postId} : {})};
   });
   const disputed=headers?.flatMap((key,i)=>{
-    const matches=titlesOnly?titleMatches(parsed[key],event):headingMatches(parsed[key],event);
+    const matches=stall?stallMatches(parsed[key],event,stall):titlesOnly?titleMatches(parsed[key],event):headingMatches(parsed[key],event);
     return matches?[]:[i+1];
   });
   if (disputed?.length) {
@@ -1788,7 +1814,7 @@ export async function editionArtwork(db,env,input) {
     if (error.menuConflict) {
       if (error.reviewItems && result.menuArt) {
         const items=publicAnalysisResult(error.reviewItems,[menu],result.source).items.map(({evidence,...item})=>item);
-        error.reviewMenu={account,disputed:error.disputed,source:result.source,menuDay:result.menuDay,menuPlacement:menuPlace,
+        error.reviewMenu={account,circleName:result.circleName,artist:result.artist,disputed:error.disputed,source:result.source,menuDay:result.menuDay,menuPlacement:menuPlace,
           menuArt:result.menuArt,items,...(result.cover && !result.bookCover?{
             cover:result.cover,coverSource:result.coverSource,coverChoices:result.coverChoices,
             placementImage:result.placementImage,coverPlacement:result.coverPlacement,

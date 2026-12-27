@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:164, date:'2026-12-28', notes:['Check the event badge and booth on menus with conflicting dates.']},
   {version:163, date:'2026-12-27', notes:['Finish bulk updates even when individual circles fail and retry those circles separately.']},
   {version:162, date:'2026-12-27', notes:['Resume cover and menu updates for unfinished circles, even after reopening.']},
   {version:161, date:'2026-12-27', notes:['Add group items to your own list with +1.', 'See prices and confirmed buyers on the offline sheet.', 'Only attending members with a ticket set for the day are suggested as buyers.']},

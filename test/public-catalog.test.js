@@ -542,3 +542,50 @@ test('two-page import distinguishes older books from conflicting poster headings
   data.created_at='2026-10-01T05:00:00Z';
   assert.equal((await update()).status,400);
 });
+
+test('a booth badge can disambiguate legacy fine print on a single menu',async t=>{
+  t.mock.method(Date,'now',()=>Date.UTC(2026,11,27));
+  const account='qa_joint',source='https://x.com/i/web/status/99003';
+  const data={id:'99003',author_id:'42',created_at:'2026-12-21T10:00:00Z',
+    text:'❄#C109 お品書き❄\n\n【3日目東キ18ab 架空文庫】で頒布します！\n新刊と既刊です！',attachments:{media_keys:['a']}};
+  const media=[{media_key:'a',type:'photo',url:'https://pbs.twimg.com/media/mock.jpg'}];
+  const db={prepare:()=>({bind:()=>({first:()=>null,run:()=>({meta:{changes:1}})})})};
+  const env={DB:db,COMITOMO_LOCAL_DEVELOPMENT:true,X_BEARER_TOKEN:'mock',OPENAI_API_KEY:'mock'};
+  const badge={title:'Ｃ１０９',stall:'東キ18ab',secondary:true,separate:false};
+  let calls=0,header0=badge;
+  t.mock.method(globalThis,'fetch',async (target,init)=>{
+    if (new URL(target).hostname==='api.x.com') {
+      const lookup=new URL(target).pathname.endsWith('/search/all');
+      return Response.json({data:lookup?[data]:data,includes:{users:[{id:'42',username:account,name:'仮名🍀3日目東キ18ab'}],media:lookup?[]:media}});
+    }
+    calls++;
+    const req=JSON.parse(init.body);
+    assert.deepEqual(req.text.format.schema.properties.header0.required,['title','stall','secondary','separate']);
+    const items=[{name:'架空本',price:500,purchasable:true,imageIndex:0,imageBox:[0,0,250,400]}];
+    return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({header0,items,newBookCover:null})}]}]});
+  });
+  const call=(path,extra)=>api(new Request('https://example.test'+path,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({event:'C109',account,menu:true,refresh:true,...extra})}),env,path);
+  const path='/api/personal/artwork';
+  for (const [route,extra] of [[path,{source}],[path,{refreshCircle:true,profile:true,manual:true,incremental:true}],['/api/public-catalog/discover',{source}]]) {
+    const response=await call(route,extra);
+    assert.equal(response.status,200);
+    const menu=await response.json();
+    assert.equal(menu.items?.[0]?.price,500);
+    if (route===path) {
+      assert.equal(menu.circleName,'架空文庫');
+      assert.equal(menu.menuDay,3);
+      assert.equal(menu.menuPlacement.booth,'キ-18ab');
+    }
+  }
+  assert.equal(calls,3);
+  for (const mismatch of [{title:'COMIC MARKET 108'},{title:'C109 / C108'},{title:''},{stall:''},{stall:'東キ18a'},{stall:'西キ18ab'},{separate:true}]) {
+    header0={...badge,...mismatch};
+    const response=await call(path,{source});
+    assert.equal(response.status,400,JSON.stringify(mismatch));
+    const body=await response.json();
+    assert.equal(body.reviewSource,source);
+    assert.deepEqual(body.reviewMenu.disputed,[1]);
+    assert.equal(body.reviewMenu.items.length,1);
+  }
+});

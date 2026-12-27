@@ -2857,6 +2857,12 @@ function repairArtworkMatches(planner) {
 let artworkBatch, artworkReady, batchRetryTimer;
 // Keep retryable per-circle failures separate from a paused batch's unprocessed IDs.
 const batchSummaries=new WeakMap();
+const batchMenuReviews=new WeakMap();
+function pendingBatchReview(circle) {
+  const review=batchMenuReviews.get(circle);
+  if (review && circle.artworkMatch==='imageConflict' && review.account===handle(circle.x) &&
+      (!review.draft || !differentPlacement(circle,review.draft))) return review;
+}
 function failedBatchCircles() {
   const failed=new Set(Array.isArray(local.mediaFailedIds)?local.mediaFailedIds:[]);
   return local.circles.filter(c=>failed.has(c.id) && !isDemoCircle(c) && (!liveEdition() || trialService.real(c)));
@@ -3094,6 +3100,12 @@ function updateBatchIndicator() {
     const notice=blocked?mediaStatus():liveEdition()?trialService.status():'';
     inline.textContent=[tr('Check finished. {count} failed.',{count:failures.length}),names,notice].filter(Boolean).join(' ');
     if (!blocked) inline.insertAdjacentHTML('beforeend',' '+mini(tr('Retry failed only'),'batch-failed',''));
+    for (const c of failures) {
+      const review=pendingBatchReview(c);
+      if (review) inline.insertAdjacentHTML('beforeend','<br>'+esc(c.name)+' · '+
+        (review.draft?mini(tr('Review menu images'),'batch-review',c.id):esc(tr(matchMessages.imageConflict)))+
+        ' <a href="'+esc(review.source)+'" target="_blank" rel="noopener noreferrer">'+esc(tr('Original X post'))+' ↗</a>');
+    }
   }
   const state=run?'running':summary?.state || 'idle';
   const total=run?.total ?? summary?.total ?? 0;
@@ -3128,6 +3140,24 @@ function batchStatus(run) {
     }
     status.nextElementSibling.append(row);
   }
+}
+function showMenuReview(run,scope,profile) {
+  const {circle,draft}=run.menuReview;
+  const pages=menuPages(draft);
+  const panel=document.createElement('section');
+  panel.className='menu-check';
+  panel.innerHTML='<p>'+esc(tr('Check that every page is for {event} before importing.',{event:EVENT}))+'</p><div class="menu-pages">'+
+    pages.map(({url},i)=>'<figure><figcaption>'+(i+1)+' / '+pages.length+
+      (draft.disputed?.includes(i+1)?' · '+esc(tr('Check this page')):'')+'</figcaption><a class="menu-sheet" target="_blank" rel="noopener noreferrer" href="'+
+      esc(xPhotoSize(url))+'">'+localImage(xPhotoSize(url),tr(fullMenuLabel))+'</a></figure>').join('')+'</div>'+
+    '<button type="button" class="btn primary" data-confirm-menu>'+esc(tr('All pages are for {event}. Import',{event:EVENT}))+'</button>';
+  panel.querySelector('button').addEventListener('click',()=>{
+    if (artworkBatch || currentModal.batch!==run || scope!==local || viewer?.id!==profile ||
+        !local.circles.includes(circle) || handle(circle.x)!==handle(draft.account) || differentPlacement(circle,draft)) return;
+    const confirmed={...draft,items:dailyItems(draft.items,circle.day)};
+    runArtworkBatch([circle],{refresh:true,albums:new Map([[circle,confirmed]])});
+  });
+  dialog.querySelector('.batch-results').insertAdjacentElement('afterend',panel);
 }
 async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnly=false,background=false,checkLatest=false,retryMenu=false,refreshCircle=false,fromImport=false,bulk=false,resume,convert=false,albums=new Map()}) {
   if (artworkBatch || background && !checkLatest) return;
@@ -3209,6 +3239,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
       if (!local.circles.includes(circle)) { remaining.delete(circle.id); run.total--; continue; }
       visited.add(circle);
       const reused=albums.get(circle);
+      if (bulk) batchMenuReviews.delete(circle);
       if (!reused && background && searchPaused() && !knownArtwork(circle) && !pendingPhoto(circle) && !pendingCrops(circle)) continue;
       run.current=circle.name; batchStatus(run);
       let note='',failed=false,reviewSource;
@@ -3254,7 +3285,8 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
               // Older checkpoints still cover event posts. Only the recent-photo pass is new.
               checkpoint.recentCover=!!query.recentCover;
               // A swipe can recover a previously missed sheet. Do not reset a whole batch's cursors.
-              if (refreshCircle && need.menu && !circle.menuSource && !menuReference(circle) && (prior?.menuTitles!==2 || circle.artworkMatch==='imageConflict')) delete query.after;
+              if (need.menu && !circle.menuSource && !menuReference(circle) &&
+                  ((refreshCircle && prior?.menuTitles!==2) || ((refreshCircle || bulk) && circle.artworkMatch==='imageConflict'))) delete query.after;
               // Revisit older multi-day announcements on the first explicit swipe only.
               if (refreshCircle && !prior?.multipleDays) delete query.after;
               if (refreshCircle && accountLabel(circle.name,account) && !prior?.identity) delete query.after;
@@ -3411,6 +3443,14 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
               circle.artworkSync={...checkpoint,through:result.through};
               persist();
             }
+            if (!bulk && !downloadFailed && !result.searchError && current() && result.menuArt &&
+                circle.menuSource && circle.menuSource===postUrl(result.source) && !pendingMenuRevision(circle) &&
+                local.mediaFailedIds?.includes(circle.id)) {
+              batchMenuReviews.delete(circle);
+              local.mediaFailedIds=local.mediaFailedIds.filter(id=>id!==circle.id);
+              if (!local.mediaFailedIds.length) delete local.mediaFailedIds;
+              persist();
+            }
             if (result.searchError) {
               failed=true;
               note=[note,localizedError(result.searchError),resetTimeText(result.retryAt)].filter(Boolean).join(' · ');
@@ -3434,12 +3474,15 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
         reviewSource=postUrl(error.data?.reviewSource);
         if (reviewSource) {
           const draft=error.data?.reviewMenu;
-          if (refreshCircle && lookupAccount && handle(draft?.account)===lookupAccount &&
+          const review={circle,account:lookupAccount,source:reviewSource};
+          if ((refreshCircle || bulk) && lookupAccount && handle(draft?.account)===lookupAccount &&
               postUrl(draft.source)===reviewSource && !differentPlacement(circle,draft) &&
               menuPages(draft).length && Array.isArray(draft.items)) {
-            run.menuReview={circle,draft};
+            review.draft=draft;
+            if (refreshCircle) run.menuReview=review;
             note=tr('Review menu images');
           }
+          if (bulk || local.mediaFailedIds?.includes(circle.id)) batchMenuReviews.set(circle,review);
           circle.artworkMatch='imageConflict';
           circle.artworkCheckedAt=Date.now();
           artworkRedrawPending=true;
@@ -3503,24 +3546,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
       if (run.cost) dialog.querySelector('[data-batch-status]').textContent+=' · '+tr('Estimated analysis cost: US$')+run.cost.toFixed(4);
 // @endstandard
       dialog.querySelector('[data-action="batch-stop"]')?.remove();
-      if (run.menuReview) {
-        const {circle,draft}=run.menuReview;
-        const pages=menuPages(draft);
-        const panel=document.createElement('section');
-        panel.className='menu-check';
-        panel.innerHTML='<p>'+esc(tr('Check that every page is for {event} before importing.',{event:EVENT}))+'</p><div class="menu-pages">'+
-          pages.map(({url},i)=>'<figure><figcaption>'+(i+1)+' / '+pages.length+
-            (draft.disputed?.includes(i+1)?' · '+esc(tr('Check this page')):'')+'</figcaption><a class="menu-sheet" target="_blank" rel="noopener noreferrer" href="'+
-            esc(xPhotoSize(url))+'">'+localImage(xPhotoSize(url),tr(fullMenuLabel))+'</a></figure>').join('')+'</div>'+
-          '<button type="button" class="btn primary" data-confirm-menu>'+esc(tr('All pages are for {event}. Import',{event:EVENT}))+'</button>';
-        panel.querySelector('button').addEventListener('click',()=>{
-          if (artworkBatch || currentModal.batch!==run || scope!==local || viewer?.id!==profile ||
-              !local.circles.includes(circle) || handle(circle.x)!==handle(draft.account) || differentPlacement(circle,draft)) return;
-          const confirmed={...draft,items:dailyItems(draft.items,circle.day)};
-          runArtworkBatch([circle],{refresh:true,albums:new Map([[circle,confirmed]])});
-        });
-        dialog.querySelector('.batch-results').insertAdjacentElement('afterend',panel);
-      }
+      if (run.menuReview) showMenuReview(run,scope,profile);
       if (refreshCircle && run.rows.length) {
         const circle=candidates[0];
         const summary=[circle.artist,circle.x && '@'+circle.x,dateLabel(circle.day),circle.hall && zoneLabel(circle.hall),circle.booth].filter(Boolean).join(' · ');
@@ -4944,6 +4970,14 @@ async function act(action,target,day=ui.day) {
     if (circle) reviewRevision(circle);
   }
   else if (action==='convert-items') chooseConversion(target);
+  else if (action==='batch-review') {
+    const circle=failedBatchCircles().find(c=>c.id===target);
+    const menuReview=circle && pendingBatchReview(circle);
+    if (artworkBatch || !menuReview?.draft) return;
+    const run={menuReview};
+    modal(circle.name+' · '+tr('Review menu images'),'<div class="batch-results"></div>',{batch:run});
+    showMenuReview(run,local,viewer.id);
+  }
   else if (action==='batch-open' || action==='batch-restart' || action==='batch-failed') {
     await manualArtwork(null,action==='batch-restart',action==='batch-failed');
   }

@@ -35,6 +35,7 @@ export const menuExtractionInstructions = [
   "For newBookCover, select a clearly visible, general-audience new book front cover explicitly identified on the current menu.",
   "Use the same normalized crop coordinates as items.",
   "For newBookCover only, return null when uncertain, when the crop would show adult artwork, or when only a poster, character, or bundle is visible.",
+  "A joint menu or a shared ab booth can have several creators. Include shared offers at the announced booth and exclude offers explicitly assigned to other booths.",
   "Linked posters are not attached images.",
   "When the poster is unavailable, use separately offered items explicitly named in the artist’s onsite stock or limit posts.",
   "For text-only items quote exact source text for attribution.",

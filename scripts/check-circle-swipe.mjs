@@ -168,6 +168,26 @@ for (const engine of [webkit,chromium]) {
     await dialog.locator('[data-action=circle-media]').tap();
     assert.equal(await dialog.locator('.menu-pages img[src^="blob:"]').count(),2);
     assert.equal(queries.length,3);
+    await page.evaluate(()=>{
+      const key='comike-together-v1',data=JSON.parse(localStorage.getItem(key));
+      data.local.circles=[{id:'again',x:'fixture_3',name:'QA',products:[],day:2,artworkMatch:'imageConflict'}];
+      data.local.mediaFailedIds=['again'];
+      localStorage.setItem(key,JSON.stringify(data));
+    });
+    await page.reload({waitUntil:'networkidle'});
+    await page.locator('[data-action=batch-failed]').tap();
+    const openReview=page.locator('[data-action=batch-review]');
+    await openReview.waitFor();
+    assert.equal(queries.length,4);
+    assert.equal((await saved())[0].products.length,0);
+    await openReview.tap();
+    await review.locator('[data-confirm-menu]').tap();
+    await dialog.locator('[data-action=batch-stop]').waitFor({state:'detached'});
+    await dialog.locator('[data-action=close]').tap();
+    await page.reload({waitUntil:'networkidle'});
+    assert.equal(await page.locator('[data-action=batch-failed]').count(),0);
+    assert.deepEqual((await saved())[0].products.map(p=>p.price),[500,300]);
+    assert.equal(queries.length,4);
     assert.deepEqual(errors,[]);
     console.log(engine.name()+': swipe, cancel, update, tap, preserve quantities and review name passed');
   } finally { await browser.close(); }

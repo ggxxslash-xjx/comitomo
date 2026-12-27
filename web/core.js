@@ -215,13 +215,15 @@ export function announcedCircleName(text,place) {
     }
     if (!place?.booth || !place.hall || /新刊|既刊|新作|販売|頒布価格/.test(row)) continue;
     const quoted=row.match(/(?:「([^「」]{1,160})」|『([^『』]{1,160})』)\s*(?:です[。!！]?)?$/);
-    if (!quoted) continue;
-    const prefix=norm(row.slice(0,quoted.index)).replace(/[・:、,]$/,'').trim();
+    const framed=row.match(/^【((?:[1-3一二三]日目\s*)?[東西南东][^【】]{1,35}?[aAbBａｂＡＢ])\s+([^【】「」『』]{1,100})】\s*(?:で(?:頒布|参加)します|です)?[!！。]*$/u);
+    if (!quoted && !framed) continue;
+    if (framed && /合同|委託|頒布|お品書|品書き|おしながき|価格|円|[×＆&]/.test(framed[2])) continue;
+    const prefix=norm(framed?framed[1]:row.slice(0,quoted.index)).replace(/[・:、,]$/,'').trim();
     const location=[...prefix.matchAll(announcedBooth)].at(-1);
     if (!location || location.index+location[0].length!==prefix.length) continue;
     const hall=hallName(location[1]+(location[2] || ''));
     const booth=boothName(location[3]+location[4]+location[5]);
-    const name=(quoted[1] || quoted[2]).trim();
+    const name=(framed?framed[2]:quoted[1] || quoted[2]).trim();
     if (name && !/^(?:新刊|既刊|お品書き|おしながき|頒布物|サークルカット)/.test(name) &&
         hall && (place.hall.startsWith(hall) || hall.startsWith(place.hall)) && booth===place.booth) names.add(name);
   }
