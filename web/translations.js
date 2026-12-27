@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Keep circle covers when confirming a menu and recover missing covers on refresh.": ["お品書きと一緒にサークルカットを保存し、見つからないときは高画質のプロフィール画像を使います。", "确认品书时一并保存社团封面，未找到封面时优先使用高清头像。", "確認品書時一併儲存社團封面，未找到封面時優先使用高畫質頭像。", "Save the circle cover with the menu and use a high-resolution profile photo if no cover is available.", "메뉴와 함께 서클 컷을 저장하고, 없으면 고화질 프로필 사진을 사용합니다."],
   "Use matching event announcements and booth details to verify menus and show disputed pages directly.": ["告知と出展情報を照合し、確認が必要なページをすぐに表示します。", "结合品书公告和作者参展信息核对届次，直接展示需要核对的页面。", "結合品書公告和作者參展資訊核對屆次，直接顯示需要核對的頁面。", "Use matching event announcements and booth details to verify menus and show disputed pages directly.", "공지와 참가 정보를 대조하고 확인이 필요한 페이지를 바로 표시합니다."],
   "Check this page": ["要確認", "请核对此页", "請核對此頁", "Check this page", "확인 필요"],
   "Check menu dates by page and review conflicting images after swiping.": ["ページごとに開催日を確認し、左スワイプ後に判定が分かれた画像を確認できます。", "逐页核对品书日期，左滑更新遇到冲突时可查看原图再导入。", "逐頁核對品書日期，左滑更新遇到衝突時可查看原圖再匯入。", "Check menu dates by page and review conflicting images after swiping.", "페이지별로 행사 날짜를 확인하고 왼쪽으로 밀어 업데이트할 때 충돌한 이미지를 검토할 수 있습니다."],

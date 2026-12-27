@@ -874,7 +874,11 @@ async function xResource(env,path,params) {
   } else data=await load();
   if (env.artSource) {
     for (const u of path.startsWith('users/by/')?[data.data]:data.includes?.users || []) {
-      if (u && username(u.username)===env.artSource.account && /^\d{1,24}$/.test(u.id)) env.artSource.author=u;
+      if (u && username(u.username)===env.artSource.account && /^\d{1,24}$/.test(u.id)) {
+        const previous=env.artSource.author;
+        env.artSource.author=previous?.id===u.id && previous.protected===false && u.protected===false
+          ? {...previous,...u} : u;
+      }
     }
   }
   return data;
@@ -1666,9 +1670,11 @@ export async function editionArtwork(db,env,input) {
     if (!multi || !artworkMenu(p)) return true;
     return false;
   });
-  if (needCover) {
+  // For menu-only refreshes, reuse only what the same response already contains.
+  const reuseCover=refresh && wantMenu && !wantCover && !exact && !input.source && !incremental;
+  if (needCover || reuseCover) {
     const post=posts.find(p=>p.images?.length && isCut(p)) || posts.find(isPlacement) ||
-      (!input.recentCover && posts.find(isBookCover));
+      (!reuseCover && !input.recentCover && posts.find(isBookCover));
     if (post) {
       Object.assign(result,coverPhotos(post));
       result.coverSource=sourceKey(post.id);
@@ -1677,8 +1683,9 @@ export async function editionArtwork(db,env,input) {
       if (isBookCover(post)) result.bookCover=true;
     }
   }
+  const hasAvatar=author=>author?.protected===false && profilePhoto(author.profile_image_url);
   if (needCover && input.recentCover===true && !result.cover && !result.placementConflict &&
-      !cancelled && !result.searchError) {
+      !cancelled && !result.searchError && !hasAvatar(env.artSource.author)) {
     // Never use a fallback to infer a placement or a menu. Prefer the photos
     // already found, then inspect at most one short page and expand one post.
     const usable=p=>{
@@ -1696,7 +1703,7 @@ export async function editionArtwork(db,env,input) {
       if (!candidate) {
         if (!env.artSource.author) await xResource(env,'users/by/username/'+account,{'user.fields':'username,name,protected,profile_image_url'});
         const author=env.artSource.author;
-        if (author && !author.protected) {
+        if (author && !author.protected && !hasAvatar(author)) {
           const batch=await xResource(env,'users/'+author.id+'/tweets',{
             max_results:'5',exclude:'retweets,replies',start_time:new Date(Math.floor(recentStart/60000)*60000).toISOString(),
             'tweet.fields':'author_id,created_at,note_tweet,entities,attachments,referenced_tweets,possibly_sensitive',
@@ -1715,18 +1722,21 @@ export async function editionArtwork(db,env,input) {
           delete result.noUpdates;
         }
       }
-      const author=env.artSource.author;
-      if (!result.cover && author?.protected===false && profilePhoto(author.profile_image_url)) {
-        result.cover={url:author.profile_image_url};
-        result.avatarCover=result.recentCover=true;
-        delete result.noUpdates;
-      }
       result.recentChecked=true;
     } catch (error) {
       result.searchError=error.message;
       result.providerIssue=error.providerIssue;
       result.retryAt=error.retryAt;
     }
+  }
+  // Prefer an already verified public avatar to loading a timeline for a substitute.
+  const author=env.artSource.author;
+  if ((needCover || reuseCover) && !result.cover && !result.placementConflict && !cancelled &&
+      hasAvatar(author)) {
+    result.recentChecked=true;
+    result.cover={url:author.profile_image_url};
+    result.avatarCover=result.recentCover=true;
+    delete result.noUpdates;
   }
   result.catalogLink=posts.find(p=>p.catalogLink)?.catalogLink;
   result.matchStatus=!posts.length?'noPost':!posts.some(p=>p.images?.length)?'noPhoto':'noMatch';
@@ -1779,7 +1789,10 @@ export async function editionArtwork(db,env,input) {
       if (error.reviewItems && result.menuArt) {
         const items=publicAnalysisResult(error.reviewItems,[menu],result.source).items.map(({evidence,...item})=>item);
         error.reviewMenu={account,disputed:error.disputed,source:result.source,menuDay:result.menuDay,menuPlacement:menuPlace,
-          menuArt:result.menuArt,items};
+          menuArt:result.menuArt,items,...(result.cover && !result.bookCover?{
+            cover:result.cover,coverSource:result.coverSource,coverChoices:result.coverChoices,
+            placementImage:result.placementImage,coverPlacement:result.coverPlacement,
+            recentCover:result.recentCover,avatarCover:result.avatarCover}:{})};
       }
       throw Object.assign(error,{reviewSource:result.source});
     }

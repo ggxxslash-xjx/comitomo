@@ -3196,7 +3196,8 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
             else {
               const conflict=differentPlacement(circle,result);
               const allowMenu=!conflict && need.menu && (!circle.day || !result.menuDay || result.menuDay===circle.day);
-              if (!conflict && need.cover && validCover(circle,result,result.cover) && canUseCover(circle,result)) {
+              const acceptCover=need.cover || (!retryMenu && missing.cover && !circle.cover);
+              if (!conflict && acceptCover && validCover(circle,result,result.cover) && canUseCover(circle,result)) {
                 if (circle.bookCover || circle.recentCover && (!result.recentCover || circle.avatarCover && !result.avatarCover)) {
                   try {
                     const image=await prepareArtwork(await readPublicPhoto(result.cover.url),result.cover.box);

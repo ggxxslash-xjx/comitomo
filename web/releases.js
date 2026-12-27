@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:160, date:'2026-12-27', notes:['Keep circle covers when confirming a menu and recover missing covers on refresh.']},
   {version:159, date:'2026-12-27', notes:['Use matching event announcements and booth details to verify menus and show disputed pages directly.']},
   {version:158, date:'2026-12-27', notes:['Check menu dates by page and review conflicting images after swiping.']},
   {version:157, date:'2026-12-27', notes:['Check multi-page menu headings separately from older releases.']},

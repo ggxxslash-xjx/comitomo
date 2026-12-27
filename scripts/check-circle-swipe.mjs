@@ -39,7 +39,8 @@ for (const engine of [webkit,chromium]) {
       queries.push(query);
       const source='https://x.com/i/web/status/1234567890',url='https://pbs.twimg.com/media/sample.png';
       if (query.account==='fixture_3') return r.fulfill({status:400,json:{error:'Review',reviewSource:source,
-        reviewMenu:{account:query.account,source,disputed:[2],menuDay:2,menuArt:{url,pages:['https://pbs.twimg.com/media/extra.png']},
+        reviewMenu:{account:query.account,source,cover:{url:'https://pbs.twimg.com/media/confirmed.png'},
+          coverSource:'https://x.com/i/web/status/1212121212',disputed:[2],menuDay:2,menuArt:{url,pages:['https://pbs.twimg.com/media/extra.png']},
           items:[{name:'架空セット',kind:'set',price:500,art:{url,box:[0,0,600,600]}},
             {name:'架空本',kind:'single',price:300,art:{url:'https://pbs.twimg.com/media/extra.png',box:[100,100,500,500]}}]}}});
       return r.fulfill({json:{account:query.account,artist:'青いペン',circleName:'架空文庫',placement:{day:2,hall:'东1',booth:'ア-01a'},
@@ -154,12 +155,13 @@ for (const engine of [webkit,chromium]) {
     assert.equal((await saved())[3].menuArt,undefined);
     await review.locator('button').tap();
     await dialog.locator('[data-action="batch-stop"]').waitFor({state:'detached'});
-    assert.equal(await dialog.locator('.inventory-image img').count(),2);
+    assert.equal(await dialog.locator('.inventory-image img').count(),3);
     assert.match(await dialog.locator('.inventory').innerText(),/2 张品书/);
     assert.match(await dialog.locator('.inventory').innerText(),/单品切图：2 张/);
     await dialog.locator('[data-action=close]').tap();
     await page.reload({waitUntil:'networkidle'});
     const restored=(await saved())[3];
+    assert.equal(restored.personalCover.url,'https://pbs.twimg.com/media/confirmed.png');
     assert.equal(restored.menuArt.pages.length,1);
     assert.deepEqual(restored.products.map(p=>p.price),[500,300]);
     await disputed.locator('.circle-open').tap();

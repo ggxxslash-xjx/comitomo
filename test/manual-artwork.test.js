@@ -227,14 +227,39 @@ test('a complete recent page checkpoints active accounts even with earlier pages
 
 test('only verified public profile images qualify when no photos are available',async t=>{
   const profile={...user,protected:false,profile_image_url:'https://pbs.twimg.com/profile_images/12345/avatar_normal.jpg'};
-  const {run}=fixture(t,url=>url.pathname.includes('/by/username/')?{data:profile}:{meta:{result_count:0}});
+  const {run,calls}=fixture(t,url=>url.pathname.includes('/by/username/')?{data:profile}:{meta:{result_count:0}});
   const check=()=>run({cover:true,recentCover:true});
   const found=await check();
   assert.equal(found.avatarCover,true);
   assert.equal(found.cover.url,profile.profile_image_url);
+  assert.equal(calls.length,2);
   profile.protected=true;
   assert.equal((await check()).cover,undefined);
   profile.protected=false;
   profile.profile_image_url='https://example.test/profile_images/12345/avatar.jpg';
   assert.equal((await check()).cover,undefined);
+});
+
+test('a public avatar reuses author metadata without expanding unrelated photos or a timeline',async t=>{
+  const profile={...user,protected:false,profile_image_url:'https://pbs.twimg.com/profile_images/12345/qa_normal.jpg'};
+  const photo={id:'94321',author_id:profile.id,created_at:'2026-12-18T02:00:00Z',text:'C109 新刊',attachments:{media_keys:['a']}};
+  const {calls,run}=fixture(t,{data:[photo],includes:{users:[profile]}});
+  const after=stamp-600000;
+  const found=await run({after,cover:true,recentCover:true});
+  assert.equal(found.cover.url,profile.profile_image_url);
+  assert.equal(found.avatarCover,true);
+  assert.equal(calls.length,1);
+  assert.equal(Date.parse(calls[0].searchParams.get('start_time')),after);
+  const menuOnly=await run({incremental:false});
+  assert.equal(menuOnly.avatarCover,true);
+  assert.equal(calls.length,2);
+});
+
+test('a menu refresh keeps the official cut ahead of the public avatar with one search',async t=>{
+  const profile={...user,protected:false,profile_image_url:'https://pbs.twimg.com/profile_images/12345/qa_normal.jpg'};
+  const {calls,run}=fixture(t,{data:[notice],includes:{users:[profile],media:cuts}});
+  const result=await run({incremental:false});
+  assert.equal(result.cover.url,cuts[1].url);
+  assert.equal(result.avatarCover,undefined);
+  assert.equal(calls.length,1);
 });
