@@ -160,8 +160,8 @@ svg.icon{width:19px;height:19px;flex:none}
   .batch-update strong{font-size:1rem}
 }
 .edition-circle-tools .artwork-progress{flex-basis:100%;padding:0;overflow-wrap:anywhere}
-.batch-update[data-state=paused]{order:-2}
-.batch-update[data-state=paused]~.artwork-progress{order:-1;color:var(--orange)}
+.batch-update[data-state=paused],.edition-circle-tools .batch-update:has(~.artwork-progress [data-action=batch-failed]){order:-2}
+.batch-update[data-state=paused]~.artwork-progress,.edition-circle-tools .artwork-progress:has([data-action=batch-failed]){order:-1;color:var(--orange)}
 .edition-circle-tools .artwork-progress:empty{display:none}
 .page > .sync-state{margin:4px 0 10px}
 .sync-state{display:flex;align-items:center;gap:6px;font-size:.81rem;color:var(--muted);white-space:nowrap}

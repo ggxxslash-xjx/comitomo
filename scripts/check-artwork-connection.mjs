@@ -117,22 +117,50 @@ for (const engine of [webkit,chromium]) {
     });
     await page.reload();
     await button.click();
-    await button.locator('#batch-title').filter({hasText:'Resume update'}).waitFor();
-    assert.equal(await button.locator('.batch-count').textContent(),'Checked 124/126 circles');
-    assert.deepEqual((await state()).mediaBatch.ids,['qa_3','qa_99']);
+    const retry=page.locator('[data-action=batch-failed]');
+    await retry.waitFor();
+    assert.equal(await button.locator('.batch-count').textContent(),'Checked 126/126 circles');
+    assert.equal(await button.getAttribute('data-state'),'done');
+    assert.equal(await button.getAttribute('aria-busy'),'false');
+    assert.equal(await button.locator('.batch-percent').textContent(),'100%');
+    assert.equal((await state()).mediaBatch,undefined);
+    assert.deepEqual((await state()).mediaFailedIds,['qa_3','qa_99']);
     assert.equal(calls.length,126);
+    assert.match(await status.innerText(),/2 failed/);
     assert.match(await status.innerText(),/qa_3/);
     await page.reload();
-    await button.locator('#batch-title').filter({hasText:'Resume update'}).waitFor();
-    assert.equal(await button.locator('.batch-percent').textContent(),'98%');
+    await retry.waitFor();
+    assert.equal(await button.getAttribute('data-state'),'idle');
     assert.match(await status.innerText(),/qa_99/);
     assert.equal(calls.length,126);
-    mode='healthy';
-    await button.click();
-    await button.locator('.batch-current').filter({hasText:'Finished checking'}).waitFor();
+    await retry.click();
+    await button.locator('.batch-count').filter({hasText:'Checked 2/2 circles'}).waitFor();
+    await retry.waitFor();
     assert.deepEqual(calls.slice(126),['qa_3','qa_99']);
     assert.equal((await state()).mediaBatch,undefined);
+    // A checkpoint saved before the upgrade does not distinguish unattempted rows.
+    await page.evaluate(()=>{
+      const key='comike-together-v1',data=JSON.parse(localStorage.getItem(key));
+      delete data.local.mediaFailedIds;
+      data.local.mediaBatch={total:126,ids:['qa_3','qa_99'],failed:true};
+      localStorage.setItem(key,JSON.stringify(data));
+    });
+    await page.reload();
+    await button.locator('#batch-title').filter({hasText:'Resume update'}).waitFor();
+    assert.equal(await button.locator('.batch-count').textContent(),'Checked 124/126 circles');
+    await button.click();
+    await retry.waitFor();
+    assert.deepEqual(calls.slice(128),['qa_3','qa_99']);
+    assert.equal(await button.getAttribute('data-state'),'done');
     assert.equal(await button.locator('.batch-count').textContent(),'Checked 126/126 circles');
+    mode='healthy';
+    await retry.click();
+    await button.locator('.batch-count').filter({hasText:'Checked 2/2 circles'}).waitFor();
+    await button.locator('.batch-current').filter({hasText:'Finished checking'}).waitFor();
+    assert.deepEqual(calls.slice(130),['qa_3','qa_99']);
+    assert.equal((await state()).mediaBatch,undefined);
+    assert.equal((await state()).mediaFailedIds,undefined);
+    assert.equal(await retry.count(),0);
     // Leave in the middle of a request. The first completion must survive.
     await page.evaluate(()=>{
       const key='comike-together-v1',data=JSON.parse(localStorage.getItem(key));
@@ -156,6 +184,6 @@ for (const engine of [webkit,chromium]) {
     await button.locator('.batch-current').filter({hasText:'Finished checking'}).waitFor();
     assert.deepEqual(calls.slice(2),['qa_1','qa_2']);
     assert.deepEqual(errors,[]);
-    console.log(engine.name()+': interrupted lookup, legacy pause, 124/126 after reload, immediate resume and quota and 500 stop checks passed');
+    console.log(engine.name()+': interrupted lookup, legacy pause, 124/126 migration, persistent failed-only retries, 126/126 completion, immediate resume and quota and 500 stop checks passed');
   } finally { await browser.close(); }
 }
