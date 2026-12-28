@@ -1,7 +1,7 @@
 import {extraEntryTickets} from './deployment.js';
 import {venueId} from './venue-ids.js';
 import {t} from './locale.js';
-import {defaultEdition,editions,mentionsComitia} from './events.js';
+import {defaultEdition,editions,mentionsComitia,eventNumbers} from './events.js';
 export const HALLS = [venueId.east1, venueId.east2, venueId.east3, venueId.east7, venueId.west1, venueId.west2, venueId.south1, venueId.south2];
 // Only the numbered stands on the C109 corporate plans. Do not infer
 // locations from a number range: some three-digit stands are also listed.
@@ -230,12 +230,28 @@ export function announcedCircleName(text,place) {
   if (names.size===1) return [...names][0];
 }
 
+// A list such as 12/29、31 names two days, but never assigns booths by position.
+export function sharedMenuDays(text,event) {
+  const caption=norm(text), {dates,month,year}=editions[event];
+  if (mentionsComitia(caption) || eventNumbers(caption).some(id=>id!==event) ||
+      /欠席|不参加|委託|ゲスト|落選|売り子|変更前|訂正前|別内容|異なり|別々/.test(caption)) return [];
+  const list=caption.match(/(?<![\d/])(?:(\d{4})\/)?(\d{1,2})[月/](\d{1,2})日?\s*[、,・&と]\s*(?:(\d{1,2})[月/])?(\d{1,2})日?(?![\d/円枚時])/);
+  if (list && (!list[1] || +list[1]===year) && +list[2]===month && (!list[4] || +list[4]===month)) {
+    const days=[+list[3],+list[5]].map(n=>dates.indexOf(n)+1);
+    if (days.every(Boolean) && days[0]!==days[1]) return days;
+  }
+  const pair=caption.match(/(?<!\d)([123一二三])\s*(?:日目)?\s*(?:も|と|[、,・&/])\s*([123一二三])\s*日目/);
+  if (!pair || !/(?:日目も.{0,8}日目も|同じ内容|同一内容|共通|両日|両方)/.test(caption)) return [];
+  const days=pair.slice(1).map(n=>Number(n) || '一二三'.indexOf(n)+1);
+  return days.every(day=>day<=dates.length) && days[0]!==days[1]?days:[];
+}
+
 export function announcedPlacement(text,event) {
   const edition=editions[event], caption=norm(text);
   if (mentionsComitia(caption)) return {};
-  const mentions=[...caption.matchAll(/(?:コミックマーケット|コミケ|[冬夏]コミ|\bC)\s*(\d{3})(?!\d)/gi)].map(m=>'C'+m[1]);
+  const mentions=eventNumbers(caption);
   if (!mentions.length || mentions.some(mention=>mention!==event)) return {};
-  const days=new Set();
+  const days=new Set(sharedMenuDays(caption,event));
   for (const m of caption.matchAll(/(?<!\d)(\d{1,2})\s*[/月]\s*(\d{1,2})(?!\d)/g)) {
     if (Number(m[1])===edition.month && edition.dates.includes(Number(m[2]))) days.add(edition.dates.indexOf(Number(m[2]))+1);
   }
@@ -274,8 +290,8 @@ export function announcedPlacement(text,event) {
 export function datedBooths(text,event) {
   const caption=norm(text);
   if (mentionsComitia(caption) || /委託|お手伝い|売り子|ゲスト|欠席|不参加|落選|訂正前|変更前/.test(caption)) return [];
-  const ids=[...caption.matchAll(/(?:コミックマーケット|コミケ|[冬夏]コミ|\bC)\s*(\d{3})(?!\d)/gi)];
-  if (!ids.length || ids.some(m=>'C'+m[1]!==event)) return [];
+  const ids=eventNumbers(caption);
+  if (!ids.length || ids.some(id=>id!==event)) return [];
   const booths=[...caption.matchAll(announcedBooth)];
   if (booths.length<2 || booths.length>editions[event].days.length) return [];
   const sections=[];

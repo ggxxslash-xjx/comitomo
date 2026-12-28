@@ -104,6 +104,47 @@ for (const engine of [webkit,chromium]) {
     assert.ok(!refreshed.products.some(p=>p.name==='限定本1'));
     assert.ok(queries.some(q=>q.circleName==='架空の庭' && !q.account));
     assert.ok(queries.every(q=>!('day' in q || 'booth' in q || 'memo' in q)));
+    page.setDefaultTimeout(18000);
+    const sharedSource='https://x.com/i/web/status/998877';
+    const menuArt={url:'https://pbs.twimg.com/media/common.png'};
+    const sharedPlaces=placements.map(({placement})=>({placement,source:'https://x.com/qa_calendar'}));
+    await page.route('**/api/personal/artwork',r=>{
+      const query=r.request().postDataJSON();
+      assert.equal(query.account,'qa_calendar');
+      queries.push(query);
+      return r.fulfill({json:{account:query.account,placement:sharedPlaces[0].placement,
+        placementSource:sharedPlaces[0].source,placements:sharedPlaces,menuPlacement:{day:1},
+        menuArt,source:sharedSource,menuDay:1,otherMenus:[{day:3,source:sharedSource,menuPlacement:{day:3},menuArt}],
+        items:[{name:'共通本',kind:'single',price:500,art:{...menuArt,box:[0,0,400,400]}},{name:'カード',kind:'single',price:800,days:[3],art:{...menuArt,box:[500,0,400,400]}}]}});
+    });
+    for(const [day,booth,expected] of [[1,'ア-14a',['共通本']],[1,'ア-45b',['共通本']],[3,'め-57ab',['共通本','カード']]]) {
+      await page.evaluate(({key,day,booth})=>{
+        const state=JSON.parse(localStorage.getItem(key));
+        state.local.circles=[{name:'架空の庭',id:'shared-'+day+'-'+booth,day,booth,hall:day===1?'东1':'西',x:'qa_calendar',products:[],
+          artworkSync:{event:'C109',account:'qa_calendar',menuTitles:2,menu:true,profile:true,cover:true,
+            swipe:true,multipleDays:true,identity:true,allocations:true,through:Date.now()-600000}}];
+        state.day=day;
+        localStorage.setItem(key,JSON.stringify(state));
+      },{key,day,booth});
+      queries.length=0;
+      await page.reload();
+      const id='shared-'+day+'-'+booth;
+      await page.waitForFunction(id=>{
+        const button=document.querySelector('#rows .circle-refresh[data-id="'+id+'"]');
+        if (!button) return false;
+        button.click();
+        return true;
+      },id);
+      await page.locator('#dialog .batch-results p').first().waitFor();
+      await page.locator('#dialog [data-action=batch-stop]').waitFor({state:'hidden'});
+      const rows=await saved(), current=rows.find(c=>c.id===id);
+      assert.equal(current.menuSource,sharedSource);
+      assert.equal(current.booth,booth);
+      assert.deepEqual(current.products.map(p=>p.name),expected);
+      assert.equal(queries[0].after,undefined);
+      assert.equal(queries.length,1);
+      if (booth==='ア-14a') assert.deepEqual(rows.find(c=>c.day===3)?.products.map(p=>p.name),['共通本','カード']);
+    }
     assert.deepEqual(errors,[]);
     console.log(engine.name(), 'multiple dates, deduplication and account correction PASS');
   } finally { await browser.close(); }

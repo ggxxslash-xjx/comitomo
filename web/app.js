@@ -2915,7 +2915,9 @@ function artworkForDay(result,day) {
   if (!day) return result;
   const entry=result.placements?.find(e=>e.placement.day===day);
   const sheet=result.otherMenus?.find(e=>e.day===day);
-  if (!entry && (!sheet || result.placement?.day && result.placement.day!==day)) return result;
+  if (!entry && (!sheet || result.placement?.day && result.placement.day!==day)) {
+    return result.menuDay===day?{...result,items:dailyItems(result.items,day)}:result;
+  }
   const dated=entry?{...result,placement:entry.placement,placementSource:entry.source,circleName:entry.circleName,
     matchedCircleNames:entry.circleName?[entry.circleName]:[]}:result;
   if (result.placement?.day===day && (!result.menuDay || result.menuDay===day) &&
@@ -3439,6 +3441,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
         if (!recoverOnly && (need.cover || need.menu || profileNeeded)) {
           const sample=knownArtwork(circle);
           let result,album;
+          let noticeBooth=false;
           if (!reused && sample && !refresh) result={account:sample.x,placement:sample,placementSource:sample.source,coverSource:sample.coverSource || sample.source,cover:sample.cover,menuArt:{url:sample.products[0].art.url},items:sample.products,artist:sample.artist,source:sample.source};
           else if (viewer.paid===false) note=tr('Live X and AI access is not enabled for this beta account.');
           else if (!circle.x && !byName) note=tr('No X account');
@@ -3465,13 +3468,13 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
               checkpoint.recentCover=!!query.recentCover;
               // A swipe can recover a previously missed sheet. Do not reset a whole batch's cursors.
               if (need.menu && !circle.menuSource && !menuReference(circle) &&
-                  ((refreshCircle && prior?.menuTitles!==2) || ((refreshCircle || bulk) && circle.artworkMatch==='imageConflict'))) delete query.after;
+                  ((refreshCircle && prior?.menuTitles!==3) || ((refreshCircle || bulk) && circle.artworkMatch==='imageConflict'))) delete query.after;
               // Revisit older multi-day announcements on the first explicit swipe only.
               if (refreshCircle && !prior?.multipleDays) delete query.after;
               if (refreshCircle && accountLabel(circle.name,account) && !prior?.identity) delete query.after;
               checkpoint.identity=!query.after || !!prior?.identity;
               checkpoint.multipleDays=!query.after || !!prior?.multipleDays;
-              checkpoint.menuTitles=need.menu && (!query.after || prior?.menuTitles===2)?2:0;
+              checkpoint.menuTitles=need.menu && (!query.after || prior?.menuTitles===3)?3:0;
               if (checkDay && query.after) query.checkDay=true;
               checkpoint.allocations=need.cover && (!query.after || !!prior?.allocations);
             }
@@ -3483,6 +3486,15 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
             if (reused) checkpoint=undefined;
             album=reused || (onlyArtist?{unresolved:true}:await queryOnce('personal/artwork',query,current));
             result=artworkForDay(album,circle.day);
+            // A common menu can establish the sale date independently of a profile's booth.
+            if (account && account===handle(result?.account) && circle.day && result.menuDay===circle.day &&
+                result.menuPlacement?.day===circle.day && !result.menuPlacement.booth && !result.menuPlacement.hall &&
+                result.menuArt && result.otherMenus?.some(sheet=>sheet.source===result.source) &&
+                result.placementSource==='https://x.com/'+account && !result.placementConflict &&
+                !compatiblePlacement(circle,result.placement)) {
+              result={...result,placement:undefined,placementSource:undefined,circleName:undefined,cover:undefined};
+              noticeBooth=true;
+            }
             if (!current()) break;
             if (fallback && result && (result.unresolved || differentPlacement(circle,result) || result.artist && titleKey(lookupArtist)!==titleKey(result.artist)) && !result.searchError) {
               const {circleName,...artistQuery}=query;
@@ -3588,6 +3600,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
               if (convert && conflict) note=tr('Check the booth before updating the menu.');
               if (allowMenu && result.menuArt) {
                 note=await saveFoundMenu(circle,result,current,convert?run.reviews:null,retryMenu);
+                if (noticeBooth) note=[note,tr('The profile lists a different booth. Check your saved booth.')].filter(Boolean).join(' · ');
                 if (!reused && !convert && refresh && result.items?.length && !pendingMenuRevision(circle) && circle.reviewedMenuSource!==postUrl(result.source) && circle.menuAnalyzedPost===postUrl(result.source)) {
                   const keys=new Set(result.items.map(productKey));
                   run.products=circle.products.filter(p=>!p.privateHistory && keys.has(productKey(p)));

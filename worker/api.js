@@ -4,7 +4,7 @@ import {conflictsWithComitia,menuEditions,menuScore,menuSources,menuWords,menuPr
 import {sendSiteEmail,emailAuthRoute,emailLoginConfigured,findEmailInvite,emailInviteViewer,activeEmailViewer} from './email-auth.js';
 import {c108Artwork,c108Samples} from '../web/c108-samples.js';
 import {passageDay,defaultEdition,editions,mentionsComitia,editionExists,editionEnded} from '../web/events.js';
-import {accountLabel,boothName,corporateHalls,corporateHall,xPhotoSize,buildBoard,ledger,settlement,stockState,stockLimit,observedStock,purchaseTaskKey,purchaseTotals,circlePriority,entryTicket,activeEntryTickets,announcedPlacement,datedBooths,announcedCircleName,compatiblePlacement,xDisplayName,shortageReasons} from '../web/core.js';
+import {accountLabel,boothName,corporateHalls,corporateHall,xPhotoSize,buildBoard,ledger,settlement,stockState,stockLimit,observedStock,purchaseTaskKey,purchaseTotals,circlePriority,entryTicket,activeEntryTickets,announcedPlacement,datedBooths,sharedMenuDays,announcedCircleName,compatiblePlacement,xDisplayName,shortageReasons} from '../web/core.js';
 import {queueStates,queueLifetime,meetingPoints,scheduleStates,clockMinutes} from '../web/day-plans.js';
 
 const json = (data, status = 200) => Response.json(data, {status, headers:{'Cache-Control':'no-store'}});
@@ -870,16 +870,24 @@ function headingIssue(h,event) {
   if ((h.year!==null && h.year!==year) || (h.month!==null && h.month!==month) ||
       (h.day!==null && !dates.includes(h.day))) return 'date';
 }
+function menuPlaces(post,event) {
+  const text=event+' '+menuCaptionForPlacement(post.text);
+  const split=datedBooths(text,event);
+  if (split.length) return split.map(entry=>entry.place);
+  const days=sharedMenuDays(text,event);
+  if (days.length && artworkMenu(post)) return days.map(day=>({day}));
+  return [announcedPlacement(text,event)];
+}
 async function analyze(env, posts, description, mode, knownItems, event) {
   if (!env.OPENAI_API_KEY) throw bad('An OpenAI API key has not been configured.',503);
   const sheet=mode==='sheet';
   const dates=mode==='import' && posts.length===1?
-    datedBooths(event+' '+menuCaptionForPlacement(posts[0].text),event).map(e=>e.place.day):[];
+    menuPlaces(posts[0],event).map(place=>place.day).filter(Boolean):[];
   const joint=dates.length>1;
   const schema=joint?{...importSchema,properties:{...importSchema.properties,
     items:{...importSchema.properties.items,items:{...importItem,required:[...importItem.required,'days'],
       properties:{...importItem.properties,days:{type:'array',items:{type:'integer',enum:dates}}}}}}}:importSchema;
-  const daily=joint?' This menu covers event days '+dates.join(', ')+'. For each item set days to its explicit sale days using page headings and item labels. Use [] for common items. Do not infer a day from image order. Keep same-name offers separate when price or day differs. Event dates in day order: '+editions[event].dates.join(', ')+' in month '+editions[event].month+'.':'';
+  const daily=joint?' This menu covers event days '+dates.join(', ')+'. For each item set days to its explicit sale days using the original post text as well as page headings and item labels. Apply caption-only restrictions such as 日目のみ頒布 to the matching product, even on a shared poster. Use [] for common items. Do not infer a day from image order. Keep same-name offers separate when price or day differs. Event dates in day order: '+editions[event].dates.join(', ')+' in month '+editions[event].month+'.':'';
   const records = posts.map(p => ({id:p.id,text:p.text,at:p.at}));
   const images = posts.flatMap(post => (post.images || []).map(image=>({...image,postId:post.id}))).slice(0,8);
   const multiPage=mode==='import' && posts.length===1 && images.length>1;
@@ -1708,12 +1716,13 @@ export async function editionArtwork(db,env,input) {
   const isPlacement=p=>p.images?.length && !!allocation(p);
   const isBookCover=p=>p.images?.length===1 && /新刊.{0,12}表紙|表紙.{0,12}新刊/s.test(p.text) && !/予定|制作中|表紙ラフ/.test(p.text) && !artworkMenu(p);
   const hasCover=posts=>posts.some(p=>p.images?.length && (isCut(p) || isPlacement(p) || isBookCover(p)));
-  const dayOf=p=>announcedPlacement(event+' '+menuCaptionForPlacement(p.text),event).day;
+  const sheetDays=p=>menuPlaces(p,event).map(place=>place.day);
+  const dayOf=p=>sheetDays(p)[0];
   const hasMenu=posts=>posts.some(p=>p.images?.length && artworkMenu(p));
   let posts=prior;
   if (refreshCircle || (needCover && !hasCover(prior)) || (wantMenu && !hasMenu(prior))) {
     try {
-      const queryTerms=[...eventTerms,...(wantMenu?['お品書き','おしながき','頒布物一覧','頒布物MENU','頒布物メニュー','販売グッズ一覧','物販一覧','販売商品一覧']:[]),...(needCover?['サークルカット','サクカ','表紙']:[])];
+      const queryTerms=[...eventTerms,...(wantMenu?['"Comic Market'+event.slice(1)+'"','お品書き','おしながき','頒布物一覧','頒布物MENU','頒布物メニュー','販売グッズ一覧','物販一覧','販売商品一覧']:[]),...(needCover?['サークルカット','サクカ','表紙']:[])];
       const fetched=await search('from:'+account+' ('+queryTerms.join(' OR ')+')');
       if (incremental) {
         // Avoid expanding media on every unrelated announcement. Fetch only
@@ -1725,9 +1734,9 @@ export async function editionArtwork(db,env,input) {
         for (const p of fetched) {
           if (!eligible(p) || !p.attachmentCount || p.images.length) continue;
           if (wantMenu && artworkMenu(p)) {
-            const day=dayOf(p);
-            if (dates.has(day)) continue;
-            if (after && url(input.knownSource)===sourceKey(p.id)) { dates.add(day); continue; }
+            const days=sheetDays(p);
+            if (days.every(day=>dates.has(day))) continue;
+            if (after && url(input.knownSource)===sourceKey(p.id)) { days.forEach(day=>dates.add(day)); continue; }
           } else if (p!==cover) continue;
           if (!/^\d{5,24}$/.test(p.id)) { delete result.through; continue; }
           const [photo]=await remotePosts(env,'tweets/'+p.id,{});
@@ -1737,7 +1746,7 @@ export async function editionArtwork(db,env,input) {
             continue;
           }
           p.images=photo.images;
-          if (p.images.length && artworkMenu(p)) dates.add(dayOf(p));
+          if (p.images.length && artworkMenu(p)) sheetDays(p).forEach(day=>dates.add(day));
           if (p===cover && !p.images.length) delete result.through;
         }
       }
@@ -1759,7 +1768,7 @@ export async function editionArtwork(db,env,input) {
   // its media after checking ownership, event, date, type and attachment metadata.
   const shownDay=xDisplayName(liveDisplay,event).placement?.day;
   const needPin=(refreshCircle || input.recentCover && wantMenu && !after) && (!hasMenu(posts) || !posts.some(p=>dayOf(p)) && !xDisplayName(liveDisplay,event).placement?.booth ||
-    shownDay && !posts.some(p=>dayOf(p)===shownDay && artworkMenu(p)));
+    shownDay && !posts.some(p=>sheetDays(p).includes(shownDay) && artworkMenu(p)));
   if ((!after || checkDay) && !exact && input.profile && (!liveDisplay || needPin) && (!result.searchError || profileAfterSearchError)) {
     try {
       if (needPin) {
@@ -1810,10 +1819,6 @@ export async function editionArtwork(db,env,input) {
   // for each additional date, never a mixture of their item lists.
   const sheets=wantMenu?[...new Map(posts.filter(p=>artworkMenu(p) && p.images?.length).map(p=>[p.id,p])).values()]:[];
   sheets.sort((a,b)=>b.id.length-a.id.length || b.id.localeCompare(a.id));
-  const sheetDays=p=>{
-    const split=datedBooths(event+' '+menuCaptionForPlacement(p.text),event);
-    return split.length?split.map(e=>e.place.day):[dayOf(p)];
-  };
   const day=multi?(sheets.flatMap(sheetDays).find(d=>groups.some(e=>e.placement.day===d)) || groups[0].placement.day):0;
   const confirmed=allEntries.filter(e=>!day || e.place.day===day);
   const chosen=placementDays(confirmed,account)[0];
@@ -1917,14 +1922,12 @@ export async function editionArtwork(db,env,input) {
   const menu=refresh?menus[0]:menuSources(menus,event,true)[0];
   if (!menu) return result;
   result.menuArt=menuArtwork(menu.images);
-  const menuPlace=datedBooths(event+' '+menu.text,event).find(e=>e.place.day===day)?.place ||
-    announcedPlacement(event+' '+menuCaptionForPlacement(menu.text),event);
+  const places=menuPlaces(menu,event);
+  const menuPlace=places.find(place=>place.day===day) || places[0];
   result.menuDay=menuPlace.day;
   result.otherMenus=[];
   for (const sheet of sheets) {
-    const text=event+' '+menuCaptionForPlacement(sheet.text);
-    const split=datedBooths(text,event);
-    for (const place of split.length?split.map(e=>e.place):[announcedPlacement(text,event)]) {
+    for (const place of menuPlaces(sheet,event)) {
       if (!place.day || place.day===menuPlace.day || result.otherMenus.some(e=>e.day===place.day)) continue;
       const target=groups.find(e=>e.placement.day===place.day);
       if (multi && (!target || !compatiblePlacement(target.placement,place))) continue;
@@ -1937,7 +1940,7 @@ export async function editionArtwork(db,env,input) {
     const name=uniqueCircleName([...confirmed,{post:menu,place:menuPlace}]);
     if (confirmed.length || !result.circleName) result.circleName=name;
     else if (name && result.circleName!==name) delete result.circleName;
-    if (refreshCircle || result.circleName) result.menuPlacement=menuPlace;
+    if (refreshCircle || result.circleName || places.length>1) result.menuPlacement=menuPlace;
   } else delete result.circleName;
   if (result.placementConflict || !compatiblePlacement(result.placement,menuPlace)) {
     return {...result,placementConflict:true};

@@ -1,7 +1,7 @@
-import {editions,mentionsComitia} from '../web/events.js';
+import {editions,mentionsComitia,eventNumbers} from '../web/events.js';
 import {clockMinutes,scheduleStates} from '../web/day-plans.js';
 
-export const menuEditions=text=>[...text.normalize('NFKC').matchAll(/(?:コミックマーケット|コミケ|[冬夏]コミ|\bC)\s*(\d{3})(?!\d)/gi)].map(match=>'C'+match[1]);
+export const menuEditions=eventNumbers;
 export function conflictsWithComitia(post,event) {
   if (post.comitiaMedia || mentionsComitia(post.text)) return true;
   // A clean, explicitly attributed Comiket post stands on its own even if the artist's current profile advertises COMITIA.

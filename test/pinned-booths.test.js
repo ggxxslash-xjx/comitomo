@@ -377,3 +377,39 @@ test('one illustrated announcement can confirm two days with the same menu',asyn
   assert.deepEqual(analysis.properties.items.items.properties.days.items.enum,[1,2]);
   assert.deepEqual(menu.items.map(item=>item.days),[undefined,[1],[2]]);
 });
+
+test('a common menu can name its dates in prose and keep the booth pairs in the profile',async t=>{
+  t.mock.method(Date,'now',()=>Date.UTC(2026,11,26));
+  const author={id:'76543',username:account,name:'見本@C109 1日目東キ22a3日目東Ｒ47b'};
+  const post={id:'987655',author_id:author.id,created_at:'2026-12-24T12:00:00Z',attachments:{media_keys:['q']}};
+  const includes={users:[author],media:[{media_key:'q',type:'photo',url:'https://pbs.twimg.com/media/fiction.png'}]};
+  const calls=[];
+  let schema;
+  t.mock.method(globalThis,'fetch',async (target,init)=>{
+    const {pathname}=new URL(target);
+    calls.push(pathname);
+    if (pathname==='/2/tweets/search/all') return Response.json({data:[post],includes:{users:[author]}});
+    if (pathname==='/2/tweets/'+post.id) return Response.json({data:post,includes});
+    assert.equal(pathname,'/v1/responses');
+    schema=JSON.parse(init.body).text.format.schema;
+    const items=[[],[3]].map((days,i)=>({days,name:i?'カード':'本',kind:'single',price:300,purchasable:true,imageIndex:0,imageBox:[0,0,400,400]}));
+    return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({items,conflictingEvent:false})}]}]});
+  });
+  const env={COMITOMO_LOCAL_DEVELOPMENT:true,X_BEARER_TOKEN:'fixture',OPENAI_API_KEY:'fixture',DB:{prepare:()=>({bind:()=>({run:()=>({meta:{changes:1}}),first:()=>null})})}};
+  const path='/api/personal/artwork';
+  for (const text of ['C109のお品書き！１日目も３日目も同じ内容です。カードは３日目のみ頒布。','COMIC MARKET109 お品書き 2026/12/29、31 キ22a & R47b']) {
+    post.text=text;
+    calls.length=0;
+    const res=await api(new Request('https://example.test'+path,{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({event:'C109',account,menu:true,profile:true,refresh:true,refreshCircle:true,incremental:true})}),env,path);
+    const result=await res.json();
+    assert.equal(res.status,200,JSON.stringify(result));
+    assert.deepEqual(calls,['/2/tweets/search/all','/2/tweets/'+post.id,'/v1/responses']);
+    assert.equal(result.menuDay,1);
+    assert.deepEqual(result.menuPlacement,{day:1});
+    assert.deepEqual(result.otherMenus.map(m=>[m.day,m.source]),[[3,result.source]]);
+    assert.deepEqual(result.placements.map(p=>p.placement.booth),['キ-22a','R-47b']);
+    assert.deepEqual(schema.properties.items.items.properties.days.items.enum,[1,3]);
+    assert.deepEqual(result.items.map(item=>item.days),[undefined,[3]]);
+  }
+});
