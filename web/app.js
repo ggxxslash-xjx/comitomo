@@ -1760,7 +1760,7 @@ function restoreStock(id,day,confirmed) {
   finish(tr('Back in stock'),sharedProduct(circle,product));
 }
 function assignedHere(product,id) {
-  return product.routeLines?product.routeLines.some(l=>l.buyer===id):product.buyer===id;
+  return product.routeLines?product.routeLines.some(l=>l.buyer===id):product.explicit && product.buyer===id;
 }
 function assignmentSummary(product,people) {
   return product.routeLines.map(l=>(l.buyer?tr('Buyer {name}',{name:person(people,l.buyer)}):tr('Unassigned'))+
@@ -1880,7 +1880,7 @@ function routeDayChecklist(route) {
   const {day,board,buyer,open,deferred,visits}=route;
   const myRoute=buyer===me();
   const stops=(items,skipped=false)=>items.map((c,i)=>{
-    const pending=c.products.filter(p=>p.stock!=='sold').map(p=>({p,lines:(p.routeLines || p.lines).filter(l=>l.buyer===buyer && l.bought<l.qty)})).filter(entry=>entry.lines.length);
+    const pending=c.products.filter(p=>p.stock!=='sold').map(p=>({p,lines:(p.shoppingLines || p.lines).filter(l=>l.buyer===buyer && l.bought<l.qty)})).filter(entry=>entry.lines.length);
     const {items:priced,remaining,total}=routePrices(pending);
     const location=locateBooth(c,EVENT);
     const place=location?.hall || c.hall;
@@ -1908,11 +1908,15 @@ function routeDayChecklist(route) {
     }).join('');
     return '<article class="stop"'+stopId+routeFields(c,pending.map(({p})=>p.name),place)+'>'+head+outings.stop(c,day,board,visits.get(c.key),myRoute)+products+'</article>';
   }).join('');
-  const sold=board.groups.flatMap(c=>c.products.filter(p=>p.stock==='sold' && (p.routeLines || p.lines).some(l=>(l.buyer===buyer || myRoute && l.owner===me()) && l.bought<l.qty)).map(p=>({c,p})));
+  const sold=board.groups.flatMap(c=>c.products.filter(p=>p.stock==='sold' && (p.shoppingLines || p.lines).some(l=>(l.buyer===buyer || myRoute && l.owner===me()) && l.bought<l.qty)).map(p=>({c,p})));
   const bought=board.groups.flatMap(c=>c.products.flatMap(p=>p.lines.flatMap(l=>l.receipts.filter(r=>r.buyer===buyer).map(receipt=>({c,p,l,receipt})))));
   const delegated=myRoute?board.groups.flatMap(c=>c.products.filter(p=>p.stock!=='sold').flatMap(p=>
-    (p.routeLines || p.lines).filter(l=>l.owner===me() && l.buyer!==buyer && l.bought<l.qty).map(l=>({c,p,l}))
+    (p.shoppingLines || p.lines).filter(l=>l.owner===me() && l.buyer!==buyer && l.bought<l.qty).map(l=>({c,p,l}))
   )):[];
+  const waiting=(title,rows)=>rows.length?'<h4 class="subheading">'+tr(title)+'</h4>'+rows.map(({c,p,l})=>
+    '<div class="payment"'+routeFields(c,[p.name])+'><div class="grow"><strong>'+esc(p.name)+' × '+(l.qty-l.bought)+'</strong><p>'+
+    esc(c.name+(l.buyer?' · '+person(board.people,l.buyer):''))+'</p></div>'+
+    (l.buyer?mini(tr('View buyer’s route'),'view-buyer-route',l.buyer,day):'')+'</div>').join(''):'';
   const unavailable=outings.unavailable(route,routeFields);
   const restock=p=>{
     const own=p.lines.find(l=>l.owner===me() && l.bought<l.qty);
@@ -1927,7 +1931,8 @@ function routeDayChecklist(route) {
   }).join(''):'';
   return '<section class="route-checklist-date" data-checklist-day="'+day+'">'+(myRoute?routeTools(route):'')+stops(open)+unavailable+
     (deferred.length?'<h4 class="subheading">'+tr('Skipped stops')+'</h4>'+stops(deferred,true):'')+
-    (delegated.length?'<h4 class="subheading">'+tr('Waiting to be bought by a teammate')+'</h4>'+delegated.map(({c,p,l})=>'<div class="payment"'+routeFields(c,[p.name])+'><div class="grow"><strong>'+esc(p.name)+' × '+(l.qty-l.bought)+'</strong><p>'+esc(c.name+' · '+(l.buyer?person(board.people,l.buyer):tr('No buyer assigned')))+'</p></div>'+(l.buyer?mini(tr('View buyer’s route'),'view-buyer-route',l.buyer,day):'')+'</div>').join(''):'')+
+    waiting('Unassigned',delegated.filter(({l})=>!l.buyer))+
+    waiting('Waiting to be bought by a teammate',delegated.filter(({l})=>l.buyer))+
     (sold.length?'<h4 class="subheading">'+tr('Removed from route when sold out')+'</h4>'+sold.map(({c,p})=>'<div class="payment route-sold"'+routeFields(c,[p.name])+'><div class="grow"><strong>'+esc(p.name)+'</strong><p>'+esc(c.name)+'</p></div>'+pill(tr('Sold out'),'red')+(myRoute?restock(p)+outings.laterButton(c,p,day):'')+'</div>').join(''):'')+
     (bought.length?'<h4 class="subheading">'+tr('Recorded purchases')+'</h4>'+bought.map(({c,p,l,receipt})=>'<div class="payment"'+routeFields(c,[p.name])+'><div class="grow"><strong>'+esc(p.name)+' × '+receipt.qty+'</strong><p>'+esc(c.name)+' · '+esc(person(board.people,l.owner))+'</p></div>'+(myRoute?mini(tr('Correct'),'buy',l.id,day):'')+'</div>').join(''):'')+checkIn+'</section>';
 }
@@ -2183,6 +2188,8 @@ function teamView(board) {
         const draft=pending.get(p.key);
         return '<div class="purchase team-product" data-team-product="'+esc(purchaseTaskKey(c,p))+'">'+teamProductThumb(c,p)+'<div class="grow">'+marker+'<strong>'+esc(p.name)+' × '+wanted+'</strong>'+
           (buyer?'<p>'+esc(buyer)+'</p>':'')+
+          (p.stock!=='sold' && (p.shoppingLines || p.lines).some(l=>l.owner===me() && l.buyer===me() && l.qty>l.bought && (p.routeLines?!l.claimed:!p.explicit))?
+            '<p>'+esc(tr('Unclaimed copies stay on your route.'))+'</p>':'')+
           '<p>'+esc(tr('Group total')+' · '+tr('To buy')+' × '+remaining)+(bought?' · '+esc(tr('Bought')+' × '+bought):'')+'</p>'+
           teamDemand(p,board.people)+
           (draft?mini(tr('Not shared × {qty} · Review sharing',{qty:draft.qty-(draft.bought || 0)}),'share-item',draft.id):groupQuantity(c,p))+
@@ -4709,7 +4716,7 @@ function maxRecorded(line) {
   return mine+myOutstanding(line);
 }
 function myOutstanding(line) {
-  if (line.parts) return line.parts.find(part=>part.buyer===me())?.qty || 0;
+  if (line.parts) return line.parts.reduce((n,part)=>n+((part.buyer || part.selfBuyer)===me()?part.qty:0),0);
   return line.buyer===me()?line.qty-line.bought:0;
 }
 function transferForm(line,product,circle,board) {
@@ -4726,8 +4733,11 @@ function transferForm(line,product,circle,board) {
     input(tr('Actual unit price (JPY)'),'paid',mine?.paid??line.product.price??product.price??'','type="number" min="0" max="9999999" inputmode="numeric"')+
     ('<p class="form-note">'+tr('Enter zero to undo this purchase.')+'</p>'),tr('Save purchase')),{lineId:line.id,day:circle.day});
 }
+function canRecordPurchase(product) {
+  return product?.lines.some(line=>myOutstanding(line)>0);
+}
 function purchaseBatchButton(circle,product) {
-  return hasPlanningGroup() && circle.shared && product.stock!=='sold' && assignedHere(product,me()) && purchaseTotals(product.lines).remaining>0 ?
+  return hasPlanningGroup() && circle.shared && product.stock!=='sold' && canRecordPurchase(product) ?
     '<div class="actions">'+mini(tr('Record and allocate purchases'),'purchase-batch',purchaseTaskKey(circle,product),circle.day)+'</div>':'';
 }
 function purchaseBatchRows(product) {
@@ -4742,7 +4752,7 @@ function allocationState(rows) {
 }
 function purchaseBatchForm(key,day) {
   const {circle,product,board}=findTask(key,day) || {};
-  if (!product || !assignedHere(product,me())) throw Error(tr('The buyer for this item has changed.'));
+  if (!canRecordPurchase(product)) throw Error(tr('The buyer for this item has changed.'));
   if (product.stock==='sold') throw Error(tr('Sold out'));
   const rows=purchaseBatchRows(product);
   const max=rows.reduce((sum,row)=>sum+row.max,0);
@@ -6139,7 +6149,7 @@ dialog.addEventListener('submit',async event=>{
       circleForm(c); flash((tr('Added')+' ')+selected.length+(' '+tr('items.')));
     } else if (type==='purchase-batch') {
       const {circle,product}=findTask(context.key,context.day) || {};
-      if (!product || !assignedHere(product,me())) throw Error(tr('The buyer for this item has changed.'));
+      if (!canRecordPurchase(product)) throw Error(tr('The buyer for this item has changed.'));
       if (product.stock==='sold') throw Error(tr('Sold out'));
       const rows=purchaseBatchRows(product);
       if (context.taskRevision!==product.task?.revision || context.allocationState!==allocationState(rows) || rows.some(r=>!fields.has('allocation-'+r.line.id))) throw Error(tr('The remaining quantity changed. Check it before recording.'));

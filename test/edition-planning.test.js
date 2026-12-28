@@ -1,4 +1,5 @@
 import {extraEntryTickets} from '../web/deployment.js';
+import {venueRoute} from '../web/venue.js';
 import {editionEnded} from '../web/events.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -116,7 +117,7 @@ test('group routes require a same-day ticket and attendance without dropping req
   assert.equal(order.lines[0].owner,'owner');
   assert.equal(order.lines[0].qty,1);
   assert.deepEqual(route(initial,'owner'),['own']);
-  assert.deepEqual(route(initial,'helper'),['shared']);
+  assert.deepEqual(route(initial,'helper'),[]);
   assert.deepEqual(route(initial,'absent'),[]);
   delete helper.tickets;
   const waiting=plan();
@@ -129,6 +130,36 @@ test('group routes require a same-day ticket and attendance without dropping req
   delete helper.claims;
   owner.tickets[2]='am';
   assert.equal(plan().groups.find(c=>c.shared).products[0].buyer,'owner');
+});
+
+test('a suggestion never takes another member’s copies off the map',()=>{
+  const people=[1,3,1,1].map((qty,i)=>({
+    id:'member'+i,activeDays:[1],tickets:{1:i===1?'early':'am'},
+    circles:[circle('station'+i,{name:'Sample booth',day:1,shared:true,hall:'东1',booth:'ア-04a',
+      priority:'must',products:[{...product('book'+i),qty}]})]
+  }));
+  const board=(i,task)=>buildBoard(people[i],people,people[i].id,1,{},task?[task]:[]);
+  const group=board(2).groups[0], order=group.products[0];
+  assert.equal(order.suggested,'member1');
+  const routeCounts=task=>people.map(({id},i)=>{
+    const stops=makeRoute(board(i,task),id,{},new Set());
+    if (!stops.length) return 0;
+    assert.equal(stops.length,1);
+    assert.equal(venueRoute(stops,{},'C109').mapped[0].location.hall,'东1');
+    const p=stops[0].products[0];
+    return (p.shoppingLines || p.lines).filter(l=>l.buyer===id).reduce((n,l)=>n+l.qty-l.bought,0);
+  });
+  assert.deepEqual(routeCounts(),[1,3,1,1]);
+  const task={key:purchaseTaskKey(group,order),day:1,revision:1,plans:[
+    {buyer:'member1',lineId:'member2:book2',qty:1,base:0},
+    {buyer:'member0',lineId:'member1:book1',qty:1,base:0}
+  ]};
+  assert.deepEqual(routeCounts(task),[2,3,0,1]);
+  assert.equal(board(1,task).groups[0].products[0].openQty,4);
+  assert.deepEqual(routeCounts({...task,plans:[]}),[1,3,1,1]);
+  people[2].tickets={};
+  assert.deepEqual(routeCounts(),[1,3,0,1]);
+  assert.deepEqual(routeCounts(task),[2,3,0,1]);
 });
 
 test('each edition closes at Tokyo midnight after its final day',()=>{

@@ -695,7 +695,7 @@ export function sharedReceipts(members,lineId,qty) {
   });
 }
 // Keep receipts on the original demand lines. Only pending route quantities are split.
-function splitAssignments(product,attending,released) {
+function splitAssignments(product,attending,released,eligible) {
   const routes=[], buyers=new Set();
   product.openQty=0;
   for (const line of product.lines) {
@@ -711,11 +711,13 @@ function splitAssignments(product,attending,released) {
       free-=qty;
     }
     product.openQty+=free;
-    if (free) line.parts.push({buyer:'',qty:free});
+    if (free) line.parts.push({buyer:'',qty:free,selfBuyer:eligible.has(line.owner)?line.owner:''});
     line.buyer=line.parts.length===1?line.parts[0].buyer:'';
     for (const part of line.parts) routes.push({...line,...part,claimed:!!part.buyer,bought:0,receipts:[]});
   }
+  // Keep open copies claimable on the team board even when their owner plans to shop.
   product.routeLines=routes;
+  product.shoppingLines=routes.map(l=>l.selfBuyer?{...l,buyer:l.selfBuyer}:l);
   product.explicit=!product.openQty && buyers.size>0;
   product.buyer=product.explicit && buyers.size===1?[...buyers][0]:'';
   product.suggested='';
@@ -803,6 +805,7 @@ export function buildBoard(local, members, myId, day, overrides = {}, tasks = []
   // suggesting group work, but keep volunteered tasks and personal shopping.
   const attending=people.filter(p=>p.activeDays.includes(day));
   const pool=attending.filter(p=>!members.length || p.tickets[day]);
+  const eligible=new Set(pool.map(p=>p.id));
   const taskByKey=new Map(tasks.filter(task=>task.day===day).map(task=>[task.key,task]));
   const shortages=new Map();
   for (const member of [{id:myId,shortfalls:local.shortfalls},...remote]) {
@@ -854,7 +857,7 @@ export function buildBoard(local, members, myId, day, overrides = {}, tasks = []
         if (task?.plans) {
           const released=new Set([local,...remote].filter(person=>person.shortfalls?.some(r=>
             r.day===day && r.taskRevision===task.revision && p.lines.some(l=>l.id===r.lineId))).map(m=>m===local?myId:m.id));
-          const buyers=splitAssignments(p,attending,released);
+          const buyers=splitAssignments(p,attending,released,eligible);
           checkHandover(p,buyers.has(task.target));
           if (needed(p) && position(c)) for (const id of buyers) {
             if (!anchors.has(id)) anchors.set(id,new Set());
@@ -918,7 +921,8 @@ export function buildBoard(local, members, myId, day, overrides = {}, tasks = []
       if (needed(p)) c.buyer ||= p.buyer;
       p.suggested=!p.explicit && c.shared && priorityRank(c.priority)<2?p.buyer:'';
       for (const l of p.lines) {
-        l.buyer=p.buyer;
+        // Suggestions balance the team workload, but do not transfer anyone's purchases.
+        l.buyer=!c.shared || p.explicit?p.buyer:eligible.has(l.owner)?l.owner:'';
         if (c.shared && p.buyer && p.stock!=='sold' && pending(l)) assignedBuyers.add(p.buyer);
       }
     }
@@ -953,13 +957,13 @@ function distance(a, b) {
   return 3 + Math.min(14, Math.abs(m[1].codePointAt(0)-n[1].codePointAt(0))/4);
 }
 export function routeRisk(circle,buyer) {
-  const products=circle.products.filter(p=>(p.routeLines || p.lines).some(line=>line.buyer===buyer && line.bought<line.qty));
+  const products=circle.products.filter(p=>(p.shoppingLines || p.lines).some(line=>line.buyer===buyer && line.bought<line.qty));
   return ['low','limited'].find(stock=>products.some(p=>p.stock===stock)) || '';
 }
 
 export function makeRoute(board, buyer, start, visited, mapDistance, visits, nextKey) {
   const pending = board.groups.filter(c => !c.reviewBooth && !(c.inheritedFrom && !(c.day && c.hall && c.booth)) && !visited.has(c.key) && !visits?.get(c.key)?.blocked &&
-    (visits?.get(c.key)?.browse || visits?.get(c.key)?.extra || c.products.some(p => p.stock !== 'sold' && (p.routeLines || p.lines).some(l => l.buyer === buyer && l.bought < l.qty))));
+    (visits?.get(c.key)?.browse || visits?.get(c.key)?.extra || c.products.some(p => p.stock !== 'sold' && (p.shoppingLines || p.lines).some(l => l.buyer === buyer && l.bought < l.qty))));
   const route = [];
   const urgency={low:48,limited:16};
   const labelWeight={must:32,want:12,optional:0,hold:-14};

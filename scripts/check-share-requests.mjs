@@ -188,7 +188,15 @@ for (const engine of [webkit,chromium]) {
     await nav(a,'route');assert.equal(await a.locator('#buyer option').count(),2);
     // Both people want this item, but neither has accepted the suggested assignment.
     for (const page of [a,b]) {
-      await nav(page,'route');await act(page,'outing-export').click();
+      await nav(page,'route');
+      const own=page.locator('.route-checklist .purchase-group').filter({hasText:names[3]});
+      assert.equal(await own.locator('.route-item-title strong').innerText(),names[3]+' × 1');
+      assert.equal(await page.locator('[data-action=view-buyer-route]').count(),0);
+      await act(own,'purchase-batch').click();
+      assert.equal(await field(page,'total').getAttribute('max'),'1');
+      assert.equal(await dlg(page).locator('input[name^=allocation-]').count(),1);
+      await close(page);
+      await act(page,'outing-export').click();
       const section=dlg(page).locator('section').filter({has:page.getByRole('heading',{name:'My remaining purchases'})});
       const item=section.locator('.sheet-item').filter({hasText:names[3]});
       await item.waitFor();assert.equal(await item.locator('small').count(),0);
@@ -236,6 +244,7 @@ for (const engine of [webkit,chromium]) {
     }
     await sheet(false);
     await task('claim');await sheet(true);
+    await a.locator('.payment').filter({hasText:names[3]}).locator('[data-action=view-buyer-route]').waitFor();
     await nav(b,'route');await act(b,'outing-export').click();
     await hallItem(b).waitFor();
     assert.deepEqual(await hallItem(b).locator('strong').allTextContents(),['× 2']);

@@ -208,12 +208,12 @@ export function createOutings(app,markup) {
     const mine=buyer===app.me();
     const blocked=board.groups.filter(g=>{
       const v=plans.get(g.key);
-      const pending=g.products.some(p=>p.stock!=='sold' && (p.routeLines || p.lines).some(l=>l.buyer===buyer && l.bought<l.qty));
+      const pending=g.products.some(p=>p.stock!=='sold' && (p.shoppingLines || p.lines).some(l=>l.buyer===buyer && l.bought<l.qty));
       return (v.blocked && (pending || v.extra || v.browse)) || (mine && !open.includes(g) &&
         (!route.deferred.includes(g) && (v.gift && !v.gift.done || v.reservation && !v.reservation.done)));
     });
     return blocked.length?'<h4 class="subheading">'+t('Visits on hold or to confirm')+'</h4>'+blocked.map(group=>
-      '<article class="outing-item"'+fields(group,group.products.filter(p=>(p.routeLines || p.lines).some(l=>l.buyer===buyer && l.bought<l.qty)).map(p=>p.name))+'><div class="outing-title"><strong>'+esc(group.name)+'</strong>'+
+      '<article class="outing-item"'+fields(group,group.products.filter(p=>(p.shoppingLines || p.lines).some(l=>l.buyer===buyer && l.bought<l.qty)).map(p=>p.name))+'><div class="outing-title"><strong>'+esc(group.name)+'</strong>'+
       (mine?circleButton(group.key,day,plans.get(group.key)):'')+'</div>'+boothStatus(plans.get(group.key),board)+
       (mine?remindRows(group,day,plans.get(group.key),true):'')+'</article>').join(''):'';
   }
@@ -330,8 +330,7 @@ export function createOutings(app,markup) {
     const attending=member?.activeDays.includes(day) && member.tickets?.[day];
     const groupsForSheet=board.groups.map(group=>({...group,products:group.products.map(p=>{
       if (p.routeLines) {
-        const lines=p.routeLines.map(l=>({...l,buyer:l.buyer || (attending?l.owner:'')}));
-        return {...p,lines,routeLines:lines};
+        return {...p,lines:p.shoppingLines};
       }
       const claimed=p.task?.buyer && p.task.buyer===p.buyer;
       return {...p,lines:p.lines.map(line=>({...line,buyer:claimed?p.buyer:group.shared && !attending?'':line.owner}))};
@@ -345,7 +344,7 @@ export function createOutings(app,markup) {
     async function stopCard(group,hall,index,personal) {
       const items=[];
       for (const p of group.products) {
-        const lines=(p.routeLines || p.lines).filter(l=>(personal?l.owner:l.buyer)===me && l.qty>l.bought);
+        const lines=(p.shoppingLines || p.lines).filter(l=>(personal?l.owner:l.buyer)===me && l.qty>l.bought);
         if (!lines.length || !personal && p.stock==='sold') continue;
         const ids=app.localDemo?[...lines.map(l=>l.product.id),p.id]:[app.localProductId(group,p)];
         const image=p.adult || lines.some(l=>l.product.adult)?'':await thumbnail('product',ids,app.previewUrl(p.preview));
