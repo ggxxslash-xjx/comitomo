@@ -210,7 +210,13 @@ const gallerySession='comitomo-gallery-session';
 const gallerySessionChange='comitomo-gallery-session-change';
 const defaultDay=EVENT==='C108'?1:2;
 const read = (key,storage) => { try { return JSON.parse((storage || localStorage).getItem(key)); } catch { return null; } };
-const blank = () => ({name:tr('Me'),circles:[],starts:{},tickets:{},activeDays:[...eventDays],claims:{},checks:{},visited:{},currentSpot:{},notices:[],completed:[],shortfalls:[]});
+function randomNickname() {
+  const names=['Sora','Mugi','Neko','Kumo','Hoshi','Yuzu','Risu','Usagi','Tora','Mochi','Hana','Ame',
+    'Kuma','Umi','Yuki','Ringo','Haru','Suzu','Momo','Tsuki','Kaze','Maru','Panda','Choco'];
+  const [index,number]=crypto.getRandomValues(new Uint32Array(2));
+  return names[index%names.length]+'-'+String(number%10000).padStart(4,'0');
+}
+const blank = (name='') => ({name,circles:[],starts:{},tickets:{},activeDays:[...eventDays],claims:{},checks:{},visited:{},currentSpot:{},notices:[],completed:[],shortfalls:[]});
 function carryFromPrevious(destination) {
   if (localDemo || !priorKey) return {changed:false,shared:false};
   const prior=read(priorKey)?.local;
@@ -6307,7 +6313,7 @@ function openViewer(profile) {
   priorKey=priorEdition && profileEditionKey(priorEdition,viewer);
   snapshotKey=localKey+':team-cache';
   const stored=read(localKey);
-  saved=stored || {local:blank(),token:''};
+  saved=stored || {local:blank(randomNickname()),token:''};
   const inherited=carryFromPrevious(saved.local);
   local=saved.local;
   token=localDemo?'':saved.token || '';
@@ -6328,7 +6334,7 @@ function openViewer(profile) {
   const seedDemo=localDemo && !local.demoGroup && local.circles.length===0 && !read(demoOptOutKey);
   if (seedDemo) enterDemoGroup();
   else if (localDemo && local.demoGroup) snapshot=demoGroup(EVENT).snapshot;
-  if (repairArtworkMatches(local) || seedDemo) persist();
+  if (repairArtworkMatches(local) || seedDemo || !stored) persist();
   const stoppedSharing=!hasPlanningGroup() && stopSharingCircles();
   if (inherited.changed || stoppedSharing) modify(inherited.shared,false);
   if (returningFromUpdate && !restoredView) {

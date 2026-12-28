@@ -20,10 +20,17 @@ for (const engine of [webkit,chromium]) {
     await form(b,'email-request').locator('[name=email]').fill(email);await submit(b,'email-request');
     await form(b,'email-verify').waitFor();await form(b,'email-verify').locator('[name=code]').fill(server.mailbox.get(email));
     await submit(b,'email-verify');
-    await nav(a,'team');await act(a,'create').click();await field(a,'team').fill('Shared fixture');
+    await nav(a,'team');await act(a,'create').click();
+    const nickname=await field(a,'name').inputValue();
+    assert.match(nickname,/^[A-Za-z]+-[0-9]{4}$/);
+    await close(a);await a.reload();
+    await nav(a,'team');await act(a,'create').click();
+    assert.equal(await field(a,'name').inputValue(),nickname);
+    await field(a,'team').fill('Shared fixture');
     await field(a,'name').fill('Owner');await submit(a,'create');
     const code=await field(a,'code').inputValue();await close(a);
     await nav(b,'team');await act(b,'join').click();await field(b,'invite').fill(code);
+    assert.match(await field(b,'name').inputValue(),/^[A-Za-z]+-[0-9]{4}$/);
     await field(b,'name').fill('Peer');await submit(b,'join');await act(b,'leave').waitFor();
     await nav(a,'circles');await day(a,3);
     await act(a,'circle-new').click();await field(a,'name').fill('Fixture Studio');
@@ -181,6 +188,7 @@ for (const engine of [webkit,chromium]) {
     await close(b);
     for (const page of [a,b]) {
       await nav(page,'team');await act(page,'profile').click();
+      assert.equal(await field(page,'name').inputValue(),page===a?'Owner':'Peer');
       await field(page,'ticket3').selectOption('am');await submit(page,'profile');
       await dlg(page).waitFor({state:'hidden'});await check(page,4);
     }

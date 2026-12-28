@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:174, date:'2026-12-28', notes:['New members get a random nickname. You can change it when creating or joining a group.']},
   {version:173, date:'2026-12-28', notes:['Buyer suggestions no longer move your items off your route. Partial claims move only the accepted copies.']},
   {version:172, date:'2026-12-28', notes:['Open item photos on your route, see stops per hall and return to the full map. Group previews are available offline after sync. Dots mark chats and booth notes with content.']},
   {version:171, date:'2026-12-28', notes:['Review flagged menu pages separately from failed updates, even after reopening the page.']},
