@@ -85,6 +85,25 @@ for (const engine of [webkit,chromium]) {
     await act(team(b).first(),'cover-preview').click();
     await b.locator('#cover-preview[open] img').waitFor();
     await b.keyboard.press('Escape');
+    // Load a fresh shell without access to preview storage on the server.
+    let reads=0;
+    const blocked=r=>{ reads++; return r.abort(); };
+    await b.route('**/api/team/previews',blocked);
+    await b.addInitScript(()=>{
+      if (sessionStorage.getItem('fixture-offline')) Object.defineProperty(navigator,'onLine',{value:false});
+    });
+    await b.evaluate(()=>sessionStorage.setItem('fixture-offline','1'));
+    await b.reload();await nav(b,'team');await day(b,3);
+    await b.waitForFunction(()=>document.querySelectorAll('#team-tasks [data-team-image]').length>=5 &&
+      [...document.querySelectorAll('#team-tasks [data-team-image]')].every(img=>img.naturalWidth>0));
+    assert.equal(reads,0);
+    await b.unroute('**/api/team/previews',blocked);
+    await b.evaluate(()=>sessionStorage.removeItem('fixture-offline'));
+    await b.reload();await check(b,4);
+    await a.context().setOffline(true);
+    await a.waitForFunction(()=>[...document.querySelectorAll('#team-tasks .team-product-thumb img')].some(img=>img.naturalWidth && !img.dataset.teamImage));
+    await a.context().setOffline(false);
+    await a.waitForFunction(()=>navigator.onLine);await check(a,4);
     assert.equal(uploads.length,5);
     assert.match(await a.locator('.team-circle-row').innerText(),/Group total 4 · My requests 4/);
     assert.match(await b.locator('.team-circle-row').innerText(),/Group total 4 · My requests 0/);

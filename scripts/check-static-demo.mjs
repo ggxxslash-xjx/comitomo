@@ -239,6 +239,12 @@ try {
       assert.equal(await page.evaluate(()=>document.activeElement.id),await jumps.first().locator('xpath=ancestor::article[1]').getAttribute('id'));
       await back.click();
       assert.equal(await back.count(),0);
+      await page.locator('.route-map .venue-floor.zoom-1').waitFor();
+      assert.ok(await picker.locator('option').evaluateAll(options=>options.every(o=>/\(\d+\)$/.test(o.text))));
+      const thumb=page.locator('.route-checklist .purchase-group .team-product-thumb').first();
+      await thumb.click();
+      await page.locator('#cover-preview[open] :is(img,svg)').first().waitFor();
+      await page.keyboard.press('Escape');
       await page.emulateMedia({reducedMotion:'no-preference'});
       const circleName=await stop.locator('.stop-content strong').innerText();
       await notes.click();

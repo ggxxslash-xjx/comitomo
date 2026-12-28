@@ -10,7 +10,7 @@ import {releases} from './releases.js';
 import {t as tr,locale,languages,languageTag,localizedError,matchesTranslation,rememberLanguage} from './locale.js';
 import {defaultEdition,editionExists,editionInfo,editionMap,editionEnded,editions,previousEdition,editionTickets} from './events.js';
 import {c108Samples,c108Artwork} from './c108-samples.js';
-import {circleInitial,dailyXMessages,clearXCreditAlert,hasCreditPause,xCreditNotice,updateArtworkAllowance,loadArtwork,clearArtwork,savedMenuTypes,localArtwork,localArtworkBlob,openArtwork,prepareArtwork,saveArtwork,saveArtworkBatch,backupArtwork,restoreBackupArtwork,catalogPage} from './artwork.js';
+import {groupImages,circleInitial,dailyXMessages,clearXCreditAlert,hasCreditPause,xCreditNotice,updateArtworkAllowance,loadArtwork,clearArtwork,savedMenuTypes,localArtwork,localArtworkBlob,openArtwork,prepareArtwork,saveArtwork,saveArtworkBatch,backupArtwork,restoreBackupArtwork,catalogPage} from './artwork.js';
 import {eventClock} from './day-plans.js';
 import {aislePoint,aisleLifetime,activeAisles,floorDistance,floorView,locateBooth} from './venue.js';
 import {venuePanel,pinPosition,pinLabel,estimateDistrict,districtMessage} from './venue-view.js';
@@ -443,47 +443,72 @@ function stopSharingCircles(planner=local) {
 // group bytes, credentials or signed URLs in the shared document or app cache.
 const previewUrls=new Map(),previewReads=new Set();
 let previewTeam='',previewTimer,previewBusy=false,previewQueued=false,previewReader=false;
+let previewScope='', previewAllowed=new Set(), previewLoading=false;
+function installImage(tag,bytes) {
+  if (previewUrls.has(tag)) return;
+  const url=URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'}));
+  previewUrls.set(tag,url);
+  for (const img of document.querySelectorAll('[data-team-image]')) if (img.dataset.teamImage===tag) img.src=url;
+}
 function resetPreviews() {
-  const team=token && snapshot?.team?.id || '';
-  if (team!==previewTeam) { previewTeam=team; previewReads.clear(); }
+  previewTeam=token && snapshot?.team?.id || '';
+  const scope=previewTeam && !localDemo && !liveEdition()?JSON.stringify([localKey,previewTeam,snapshot.myId]):'';
   const allowed=new Set();
-  if (team) for (const member of snapshot.members) for (const c of member.circles) {
+  if (scope) for (const member of snapshot.members) for (const c of member.circles) {
     if (c.preview) allowed.add(c.preview);
     for (const p of c.products) if (p.preview) allowed.add(p.preview);
   }
-  for (const [tag,url] of previewUrls) if (!allowed.has(tag)) {
+  const previous=previewScope;
+  if (scope===previous && allowed.size===previewAllowed.size && [...allowed].every(tag=>previewAllowed.has(tag))) return;
+  previewScope=scope;
+  previewAllowed=allowed;
+  previewReads.clear();
+  for (const [tag,url] of previewUrls) if (scope!==previous || !allowed.has(tag)) {
     URL.revokeObjectURL(url); previewUrls.delete(tag);
   }
-  for (const tag of previewReads) if (!allowed.has(tag)) previewReads.delete(tag);
+  if (previous && previous!==scope) void groupImages(previous,new Set(),previewUrls,null,()=>previewScope!==previous);
+  previewLoading=!!scope;
+  if (!scope) return;
+  const current=()=>previewAllowed===allowed;
+  void groupImages(scope,allowed,previewUrls,null,current).then(files=>{
+    if (!current()) return;
+    for (const [tag,bytes] of files) installImage(tag,bytes);
+    previewLoading=false;
+    queueMissingImages();
+  });
 }
 function previewUrl(tag) {
-  if (!tag || !token || localDemo || liveEdition()) return '';
-  if (previewUrls.has(tag)) return previewUrls.get(tag);
-  if (navigator.onLine && !previewReads.has(tag)) {
-    previewReads.add(tag);
-    if (!previewReader) queueMicrotask(readTeamImages);
-  }
-  return '';
+  return token && previewAllowed.has(tag) && previewUrls.get(tag) || '';
+}
+function queueMissingImages() {
+  if (!navigator.onLine || previewLoading || !token) return;
+  for (const tag of previewAllowed) if (!previewUrls.has(tag)) previewReads.add(tag);
+  if (previewReads.size) queueMicrotask(readTeamImages);
 }
 async function readTeamImages() {
-  if (previewReader || !previewReads.size) return;
+  if (previewReader || previewLoading || !previewReads.size || !navigator.onLine || !token) return;
   previewReader=true;
-  const active=token;
+  const active=token,scope=previewScope,allowed=previewAllowed;
+  const current=()=>active===token && allowed===previewAllowed;
   try {
-    while (active && active===token && previewReads.size) {
+    while (current() && navigator.onLine && previewReads.size) {
       const read=[...previewReads].slice(0,6);
       const {images}=await request('team/previews',{read},{using:active});
-      if (active!==token) return;
+      if (!current()) return;
+      const files=new Map();
       for (const tag of read) {
         if (!previewReads.delete(tag) || !images[tag]) continue;
-        const bytes=Uint8Array.from(atob(images[tag]),ch=>ch.charCodeAt(0));
-        const url=URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'}));
-        previewUrls.set(tag,url);
-        for (const img of document.querySelectorAll('[data-team-image]')) if (img.dataset.teamImage===tag) img.src=url;
+        const bytes=Uint8Array.from(atob(images[tag]),ch=>ch.charCodeAt(0)).buffer;
+        files.set(tag,bytes);
+        installImage(tag,bytes);
       }
+      if (files.size) await groupImages(scope,allowed,previewUrls,files,current);
     }
-  } catch { previewReads.clear(); }
-  finally { previewReader=false; }
+  } catch { if (current()) previewReads.clear(); }
+  finally {
+    previewReader=false;
+    if (!current() && previewReads.size) queueMicrotask(readTeamImages);
+  }
 }
 function previewImage(tag,name) {
   const src=previewUrl(tag);
@@ -1862,7 +1887,7 @@ function routeDayChecklist(route) {
     const mapLabel=esc(tr('Show stop {number} on map',{number:i+1})+' · '+c.name);
     const mapButton=!skipped && location?'<button type="button" class="icon-btn locate-stop" data-action="locate-stop" data-id="'+esc(c.key)+'"'+dayAttribute(day)+' aria-label="'+mapLabel+'" title="'+mapLabel+'">'+icon('map')+'</button>':'';
     const title='<div class="stop-title"><strong>'+esc(c.name)+'</strong>'+
-      (myRoute?outings.circleButton(c.key,day):'')+mapButton+'</div>';
+      (myRoute?outings.circleButton(c.key,day,visits.get(c.key)):'')+mapButton+'</div>';
     const urgent=routeRisk(c,buyer);
     const stopId=skipped?'':' id="route-stop-'+day+'-'+(i+1)+'" tabindex="-1"';
     const browse=visits.get(c.key)?.browse?pill(tr('Browse only'),'gray'):'';
@@ -1876,7 +1901,7 @@ function routeDayChecklist(route) {
         '<button type="button" class="mini-btn" data-action="stop-options" aria-haspopup="dialog" aria-label="'+esc(tr('Change visit order')+' · '+c.name)+'" data-id="'+esc(c.key)+'"'+dayAttribute(day)+'>⋯</button></div>':'')+'</div>';
     const products=priced.map(({p,lines,qty,price})=>{
       const owners=lines.map(l=>'<div class="purchase-person"><div class="grow"><p>'+esc(person(board.people,l.owner))+' × '+(l.qty-l.bought)+(l.bought?' · '+tr('Bought')+' × '+l.bought:'')+'</p>'+(l.owner===me() && l.product.memo?'<p class="private-memo">'+esc(l.product.memo)+'</p>':'')+'</div>'+(myRoute && !c.shared?mini(tr('Record purchase'),'buy',l.id,day):'')+'</div>').join('');
-      return '<div class="purchase purchase-group">'+productArtwork(p,lines.find(l=>l.owner===me())?.product.id,c.shared)+
+      return '<div class="purchase purchase-group">'+teamProductThumb(c,p)+
         '<div class="grow"><div class="route-item-title"><strong>'+esc(p.name)+' × '+qty+'</strong>'+
         '<span class="route-item-price">'+price+'</span></div>'+stockInfo(p,qty)+owners+
         (myRoute?purchaseBatchButton(c,p):'')+'</div></div>';
@@ -2007,15 +2032,25 @@ function teamManagementView() {
     (token?button(tr('My attendance'),'profile')+button(own?.role==='owner'?tr('Disband group'):tr('Leave group'),'leave',{class:'danger'}):'')+
     '</div></div></section>';
 }
+function localForGroup(group) {
+  const mine=group.variants.find(v=>v.owner===me());
+  if (mine) return local.circles.find(c=>c.id===mine.circle.id);
+  const matches=local.circles.filter(c=>!placementPending(c) && sameCircle(c,group) && sameCircleIdentity(c,group));
+  return matches.length===1?matches[0]:null;
+}
 function teamCover(group,large=false) {
+  const own=localForGroup(group);
+  if (own && !own.bookCover && localArtwork('circle',own.id) && (!navigator.onLine || !previewUrl(group.preview))) return cover(own,large);
   if (group.preview || group.cover) return cover(group,large,false);
-  const own=group.variants.find(v=>v.owner===me());
-  return (own && cover(local.circles.find(c=>c.id===own.circle.id),large)) || coverPlaceholder(group.name);
+  return (own && cover(own,large)) || coverPlaceholder(group.name);
+}
+function localProductId(group,product) {
+  return localForGroup(group)?.products.find(item=>productKey(item)===product.key && localArtwork('product',item.id))?.id;
 }
 function teamProductThumb(group,product) {
-  const mine=group.variants.find(v=>v.owner===me())?.circle.products.find(item=>productKey(item)===product.key);
-  const localId=(!product.artOwner || product.artOwner===me()) && !product.preview ? mine?.id : '';
-  return zoomButton(productArtwork(product,localId,true,false),product.name,'team-product-thumb');
+  const localId=localProductId(group,product);
+  const sharedFirst=navigator.onLine && product.artOwner!==me() && previewUrl(product.preview);
+  return zoomButton(productArtwork(product,sharedFirst?'':localId,group.shared,false),product.name,'team-product-thumb');
 }
 function teamIdentity(c) {
   const account=handle(c.x)?'@'+handle(c.x):'';
@@ -2123,7 +2158,7 @@ function teamView(board) {
   const nearby=new Set(ownRoute.map(c=>locateBooth(c,EVENT)?.hall || c.hall).filter(Boolean));
   const mySpot=local.currentSpot?.[ui.day];
   if (mySpot?.hall) nearby.add(locateBooth({...mySpot,day:ui.day},EVENT)?.hall || mySpot.hall);
-  const publicVisits=outings.visits(ui.day,board,'');
+  const publicVisits=outings.visits(ui.day,board,me());
   const pendingItems=new Map();
   for (const c of shared) for (const p of c.products) {
     if (p.stock==='sold' || purchaseTotals(p.lines).remaining<=0) continue;
@@ -2711,6 +2746,7 @@ async function emailInviteForm() {
     (list?'<div class="rule"></div>'+list:''));
 }
 const outings=createOutings({
+  previewUrl,localProductId,localForGroup,
   event:EVENT,localDemo,artworkReady:()=>artworkReady,local:()=>local,snapshot:()=>snapshot,token:()=>token,me,watches:watchEvents,
   board:stateBoard,route:routeForDate,dateLabel,formatDate:stamp=>paymentDate.format(stamp),
   dialogOpen:()=>dialog.open,context:()=>currentModal,modify,finish,
@@ -4925,8 +4961,8 @@ function jumpRouteStop(key,toMap,returning=false) {
   if (location) {
     ui.mapHall=location.hall;
     ui.mapPin=null;
-    ui.mapZoom=Math.max(ui.mapZoom,2);
-    ui.mapFocus=location.point;
+    ui.mapZoom=returning?1:Math.max(ui.mapZoom,2);
+    ui.mapFocus=returning?null:location.point;
   }
   render();
   const number=activeRoute.findIndex(c=>c.key===key)+1;
@@ -4949,7 +4985,10 @@ function jumpRouteStop(key,toMap,returning=false) {
     setTimeout(()=>marker.classList.remove('located'),2700);
   }
   dest.focus({preventScroll:true});
-  dest.scrollIntoView({block:dest===map?'start':'center',inline:'center'});
+  if (returning) {
+    map.querySelector('.venue-viewport')?.scrollTo(0,0);
+    map.scrollIntoView({block:'start'});
+  } else dest.scrollIntoView({block:dest===map?'start':'center',inline:'center'});
   const back=map.querySelector('.map-return');
   if (back && back.getBoundingClientRect().top<85) back.scrollIntoView({block:'start'});
 }
@@ -5071,7 +5110,7 @@ async function act(action,target,day=ui.day) {
       jumpRouteStop(activeRoute[index-1]?.key,false);
     }
   }
-  else if (action==='locate-stop' && day===ui.day) jumpRouteStop(target,true);
+  else if (action==='locate-stop' && day===ui.day) jumpRouteStop(target,true,mapReturn?.key===target && !mapReturn.toList);
   else if (action==='route-map-return' && day===ui.day && mapReturn?.key===target) {
     jumpRouteStop(target,!mapReturn.toList,true);
   }
@@ -5344,6 +5383,7 @@ async function act(action,target,day=ui.day) {
   } else if (action==='profile') {
     profileForm();
   } else if (action==='sync') {
+    queueMissingImages();
     if (conflict) {
       if (!confirm(tr('Replace the server\'s shared list for this member with the list on this device?'))) return;
       const current=await request('team');
@@ -6192,6 +6232,7 @@ function clearViewer() {
   if (artworkBatch) artworkBatch.stopped=true;
   viewer=null;
   token=''; memberId=''; snapshot=null;
+  resetPreviews();
   local=blank(); saved={local,token:''};
   localKey=''; priorKey=''; snapshotKey=''; teamVisit=''; syncedMembership='';
   foldedItems.clear();
@@ -6396,6 +6437,7 @@ setInterval(()=>{
 },30000);
 window.addEventListener('online',()=>{
   networkDown=false;
+  queueMissingImages();
   void loadCapabilities()?.then(()=>reconnect());
 });
 window.addEventListener('offline',()=>render());

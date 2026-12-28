@@ -62,7 +62,7 @@ for (const engine of [webkit,chromium]) {
     await page.addInitScript(({key,snapshot,token,secret})=>{
       Object.defineProperty(navigator,'onLine',{get:()=>sessionStorage.getItem('qa-offline')!=='1'});
       if (localStorage.getItem(key)) return;
-      const local={name:'Buyer',circles:[secret],activeDays:[2],claims:{},checks:{},notices:[],starts:{},tickets:{},completed:[],visited:{},currentSpot:{},shortfalls:[]};
+      const local={name:'Buyer',circles:[secret],activeDays:[2],claims:{},checks:{},notices:[],starts:{},tickets:{2:'am'},completed:[],visited:{},currentSpot:{},shortfalls:[]};
       localStorage.setItem(key,JSON.stringify({local,token,day:2,memberId:snapshot.myId}));
       localStorage.setItem(key+':team-cache',JSON.stringify(snapshot));
     },{key,snapshot,token:owner.token,secret});
@@ -100,6 +100,7 @@ for (const engine of [webkit,chromium]) {
       if (await details.count()) await details.locator('[data-action=close]').click();
     }
     await nav('route');
+    await page.locator('.route-checklist [data-action=outing-circle] .has-content').first().waitFor();
     const marker=page.locator('.venue-marker').first();
     await marker.evaluate(el=>el.scrollIntoView({block:'center',inline:'center'}));
     await marker.click();
@@ -108,6 +109,9 @@ for (const engine of [webkit,chromium]) {
     await back.click();
     assert.equal(await back.count(),0);
     await page.locator('[data-action=purchase-batch]').first().waitFor();
+    await page.locator('.purchase-group .team-product-thumb').first().click();
+    await lightbox.locator('svg').first().waitFor();
+    await lightbox.locator('[type=submit]').click();
     disconnected=true;
     await page.evaluate(()=>{sessionStorage.setItem('qa-offline','1');dispatchEvent(new Event('offline'));});
     await page.reload();

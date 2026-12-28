@@ -259,12 +259,17 @@ export function venuePanel(stops,start,options,escape) {
   const hall=options.hall || route.mapped.find(p=>p.location)?.location.hall || 'all';
   const selection=mapMarker(options.meetingPin,hall,event);
   const choices = ['all',...hallsFor(event)];
+  const counts=new Map([['all',route.mapped.length]]);
+  for (const {location,stop} of route.mapped) {
+    const key=location?.hall || stop.hall;
+    if (key && key!=='all') counts.set(key,(counts.get(key)||0)+1);
+  }
   const unmatched=route.mapped.filter(p=>!p.location);
   const unavailable=route.legs.filter(leg=>!leg.path.length);
   const pending=route.mapped.filter(({location})=>hall==='all' || !location || location.hall===hall);
   const expires=route.rules.length?Math.min(...route.rules.map(r=>r.until)):0;
   return ('<div class="venue-panel"'+(expires?' data-aisle-expiry="'+expires+'"':'')+'><div class="venue-controls"><label>'+t('Map area')+'<select id="venue-hall">')+
-    choices.map(choice=>'<option value="'+choice+'"'+(choice===hall?' selected':'')+'>'+(choice==='all'?t('All halls'):floorLabel(choice))+'</option>').join('')+
+    choices.map(choice=>'<option value="'+choice+'"'+(choice===hall?' selected':'')+'>'+(choice==='all'?t('All halls'):floorLabel(choice))+' ('+(counts.get(choice)||0)+')</option>').join('')+
     '</select></label>'+
     (hall==='all'?'':('<div class="venue-zoom" aria-label="'+t('Map zoom')+'"><button type="button" class="mini-btn" data-action="map-zoom" data-id="-1" aria-label="'+t('Zoom out')+'"')+(options.zoom<=1?' disabled':'')+('>−</button><button type="button" class="mini-btn" data-action="map-zoom" data-id="1" aria-label="'+t('Zoom in')+'"')+(options.zoom>=4?' disabled':'')+'>+</button></div>')+
     '<a href="'+mapPage(hall,event)+('" target="_blank" rel="noopener noreferrer">'+t('Official map ↗')+'</a></div>')+

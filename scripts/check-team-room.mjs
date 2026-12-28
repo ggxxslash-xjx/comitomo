@@ -93,6 +93,7 @@ for (const engine of [chromium,webkit]) {
 
     await page.waitForFunction(()=>document.querySelector('.room-news span')?.textContent.includes('Draft'));
     assert.equal(await badge.count(),0);
+    assert.ok(await page.locator('.room-circle .has-content').count());
     assert.equal(sent.length,1);
     await open(circle);
     await log.locator('.mine img').waitFor();

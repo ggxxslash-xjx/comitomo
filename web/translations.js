@@ -1,5 +1,8 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Open item photos on your route, see stops per hall and return to the full map. Group previews are available offline after sync. Dots mark chats and booth notes with content.": ["巡回リストの画像拡大、ホール別の件数表示、全体表示への復帰に対応。同期したグループ画像はオフラインでも表示でき、投稿や訪問メモがあるボタンには目印が付きます。", "当日清单可点开商品图，地图按馆显示站数，返回时恢复全图。拼团预览图同步后可离线查看，有消息或到摊事项的按钮会显示标记。", "當日清單可點開商品圖，地圖按館顯示站數，返回時恢復全圖。拼團預覽圖同步後可離線查看，有訊息或到攤事項的按鈕會顯示標記。", "Open item photos on your route, see stops per hall and return to the full map. Group previews are available offline after sync. Dots mark chats and booth notes with content.", "동선에서 상품 사진을 확대하고 전시장별 방문 수를 확인할 수 있습니다. 지도로 돌아가면 전체가 표시됩니다. 동기화한 그룹 사진은 오프라인에서도 볼 수 있으며 대화나 방문 메모가 있으면 점으로 표시됩니다."],
+  "Has messages": ["投稿あり", "有聊天记录", "有聊天記錄", "Has messages", "메시지 있음"],
+  "Has visit notes": ["訪問メモあり", "有到摊事项", "有到攤事項", "Has visit notes", "방문 메모 있음"],
   "Review flagged menu pages separately from failed updates, even after reopening the page.": ["更新エラーと確認待ちのお品書きを分け、再読み込み後も画像を確認できます。", "待核对品书与更新失败分开显示，重新打开页面后仍可核对。", "待核對品書與更新失敗分開顯示，重新開啟頁面後仍可核對。", "Review flagged menu pages separately from failed updates, even after reopening the page.", "확인할 품목표와 업데이트 실패를 구분하고 새로고침 후에도 검토할 수 있습니다."],
   "Menu found · Awaiting review": ["お品書きあり・要確認", "已找到品书 · 待核对", "已找到品書 · 待核對", "Menu found · Awaiting review", "품목표 발견 · 확인 필요"],
   "Check the event title": ["開催回を確認", "请核对届次标识", "請核對屆次標識", "Check the event title", "행사 회차 확인"],

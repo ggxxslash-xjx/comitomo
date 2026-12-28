@@ -83,7 +83,9 @@ export function groupChat({root,dialog,esc,modal,context,request,board,alerts,re
     const room=state();
     const me=context().me;
     const count=room.rows.filter(r=>visible(r,ids) && r.author!==me && r.seq>(room.read[r.circle || r.kind] || 0)).length;
-    return count?'<b class="room-count">'+count+'</b>':'';
+    if (count) return '<b class="room-count">'+count+'</b>';
+    const label=esc(t('Has messages'));
+    return room.rows.some(r=>visible(r,ids))?'<span class="has-content" role="img" aria-label="'+label+'" title="'+label+'"></span>':'';
   }
   function circleButton(c) {
     if (!context().show || !context().key || !c.shared) return '';
@@ -154,7 +156,9 @@ export function groupChat({root,dialog,esc,modal,context,request,board,alerts,re
   function paintBadges() {
     for (const node of root.querySelectorAll('[data-action="room"]')) {
       const id=node.dataset.id;
-      if (active?.ids.includes(id) && id!=='route') node.querySelector('.room-count')?.remove();
+      if (!active?.ids.includes(id) || id==='route') continue;
+      node.querySelector('.room-count,.has-content')?.remove();
+      node.insertAdjacentHTML('beforeend',badge(active.ids));
     }
   }
   function markRead() {

@@ -1,4 +1,43 @@
 import {t,matchesTranslation} from './locale.js';
+// Only small group previews live here. Keep them out of personal artwork and backups.
+let previewDatabase;
+export async function groupImages(scope,allowed,loaded,writes,current) {
+  const found=new Map();
+  if (!scope) return found;
+  try {
+    previewDatabase??=new Promise((resolve,reject)=>{
+      const open=indexedDB.open('comitomo-group-images',1);
+      open.onupgradeneeded=()=>open.result.createObjectStore('images');
+      open.onsuccess=()=>resolve(open.result);
+      open.onerror=()=>reject(open.error);
+    });
+    const db=await previewDatabase;
+    if (!current()) return found;
+    await new Promise((resolve,reject)=>{
+      const tx=db.transaction('images','readwrite'), store=tx.objectStore('images');
+      tx.oncomplete=resolve;
+      tx.onabort=()=>reject(tx.error);
+      const prefix=scope+':';
+      if (writes) {
+        for (const [tag,bytes] of writes) if (allowed.has(tag)) store.put(bytes,prefix+tag);
+        return;
+      }
+      const keys=store.getAllKeys(IDBKeyRange.bound(prefix,prefix+'\uffff'));
+      keys.onsuccess=()=>{
+        for (const key of keys.result) {
+          const tag=key.slice(prefix.length);
+          if (!allowed.has(tag)) store.delete(key);
+          else if (!loaded.has(tag)) {
+            const file=store.get(key);
+            file.onsuccess=()=>{ if (file.result?.byteLength) found.set(tag,file.result); };
+          }
+        }
+      };
+    });
+  } catch { /* Private browsing or full storage: keep the in-memory previews. */ }
+  return found;
+}
+
 // Display only. A monogram is never a cached image or a completed cover lookup.
 const graphemes=typeof Intl.Segmenter==='function'?new Intl.Segmenter(undefined,{granularity:'grapheme'}):null;
 export function circleInitial(name) {

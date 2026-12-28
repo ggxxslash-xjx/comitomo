@@ -170,12 +170,22 @@ export function createOutings(app,markup) {
     }
     return content;
   }
-  const circleButton=(target,day)=>day?mini(t('Booth visit notes'),'outing-circle',target,day):'';
+  function circleButton(target,day,visit) {
+    if (!day) return '';
+    if (!visit) {
+      const board=app.board(day),group=find(board,target);
+      if (group) visit=visits(day,board,app.me()).get(group.key);
+    }
+    const control=mini(t('Booth visit notes'),'outing-circle',target,day);
+    if (!visit || !(visit.gift || visit.reservation || visit.timing || visit.reports.length || visit.policy.policy!=='unknown')) return control;
+    const label=esc(t('Has visit notes'));
+    return control.replace('</button>','<span class="has-content" role="img" aria-label="'+label+'" title="'+label+'"></span></button>');
+  }
   const actionBar=()=>button(t('Post-event shopping'),'outing-later')+button(t('Offline day sheet'),'outing-export');
   function preparation(board,day) {
     const each=visits(day,board,app.me());
     const content=board.groups.filter(g=>each.get(g.key).gift || each.get(g.key).reservation).map(g=>
-      '<article class="outing-item"><div class="outing-title"><strong>'+esc(g.name)+'</strong>'+circleButton(g.key,day)+'</div>'+
+      '<article class="outing-item"><div class="outing-title"><strong>'+esc(g.name)+'</strong>'+circleButton(g.key,day,each.get(g.key))+'</div>'+
       remindRows(g,day,each.get(g.key),true)+'</article>').join('');
     return '<section class="card outing-card"><div class="card-head"><div><h2>'+t('Packing and booth visit reminders')+'</h2><p>'+esc(app.dateLabel(day))+'</p></div>'+
       '<div class="actions">'+actionBar()+'</div></div><div class="panel">'+(content || '<p class="panel-text">'+t('Open a circle’s booth visit notes to add a gift, letter, or reservation.')+'</p>')+'</div></section>';
@@ -191,7 +201,7 @@ export function createOutings(app,markup) {
       visit.reservation && !visit.reservation.done && !visit.pickupExpired?visit.reservation.item+' · '+timeLabel(visit.reservation.deadline):''
     ].filter(Boolean);
     return reminders.length?'<aside class="outing-next" role="status"><strong>'+esc(t('Next-stop reminder')+' · '+first.name)+'</strong><p>'+
-      esc(reminders.join(' / '))+'</p>'+circleButton(first.key,route.day)+'</aside>':'';
+      esc(reminders.join(' / '))+'</p>'+circleButton(first.key,route.day,visit)+'</aside>':'';
   }
   function unavailable(route,fields) {
     const {board,buyer,day,open,visits:plans}=route;
@@ -204,7 +214,7 @@ export function createOutings(app,markup) {
     });
     return blocked.length?'<h4 class="subheading">'+t('Visits on hold or to confirm')+'</h4>'+blocked.map(group=>
       '<article class="outing-item"'+fields(group,group.products.filter(p=>(p.routeLines || p.lines).some(l=>l.buyer===buyer && l.bought<l.qty)).map(p=>p.name))+'><div class="outing-title"><strong>'+esc(group.name)+'</strong>'+
-      (mine?circleButton(group.key,day):'')+'</div>'+boothStatus(plans.get(group.key),board)+
+      (mine?circleButton(group.key,day,plans.get(group.key)):'')+'</div>'+boothStatus(plans.get(group.key),board)+
       (mine?remindRows(group,day,plans.get(group.key),true):'')+'</article>').join(''):'';
   }
   function showCircle(group,board,day) {
@@ -337,15 +347,15 @@ export function createOutings(app,markup) {
       for (const p of group.products) {
         const lines=(p.routeLines || p.lines).filter(l=>(personal?l.owner:l.buyer)===me && l.qty>l.bought);
         if (!lines.length || !personal && p.stock==='sold') continue;
-        const ids=[...lines.map(l=>l.product.id),p.id];
-        const image=p.adult || lines.some(l=>l.product.adult)?'':await thumbnail('product',ids);
+        const ids=app.localDemo?[...lines.map(l=>l.product.id),p.id]:[app.localProductId(group,p)];
+        const image=p.adult || lines.some(l=>l.product.adult)?'':await thumbnail('product',ids,app.previewUrl(p.preview));
         items.push({...sheetItem(p,lines,board.people,me,personal),image});
       }
       if (personal && !items.length) return null;
       const booth=[hall?zoneLabel(hall):'',group.booth].filter(Boolean).join(' · ') || t('Booth not set');
       const badge=personal && group.priority==='must'?t('Must buy'):ownRoute.visits.get(group.key)?.browse?t('Browse only'):'';
-      const circles=group.variants.map(v=>v.circle);
-      const cover=await thumbnail('circle',circles.filter(c=>!c.bookCover).map(c=>c.id));
+      const circles=app.localDemo?group.variants.map(v=>v.circle):[app.localForGroup(group)];
+      const cover=await thumbnail('circle',circles.filter(c=>c && !c.bookCover).map(c=>c.id),app.previewUrl(group.preview));
       return {name:group.name,index,booth,badge,cover,total:sheetTotal(items),initial:cover?'':circleInitial(group.name),items};
     }
     for (const {stop,index,location} of route.mapped) {
@@ -533,7 +543,7 @@ export function createOutings(app,markup) {
     app.finish(t('Booth visit notes saved.'),share);
   }
   return {action,submit,dayMeetings,visits,stop,nextReminder,unavailable,preparation,circleButton,meetingsCard,laterButton,actionBar,
-    queueInTeam:(group,board,day,visit)=>queueText(visit,board)+circleButton(group.key,day),
+    queueInTeam:(group,board,day,visit)=>queueText(visit,board)+circleButton(group.key,day,visit),
     timed:()=>Object.keys(rows('reservation')).length || Object.keys(rows('timing')).length || Object.keys(rows('queue')).length ||
       current().queues.length || Object.values(app.watches()).some(events=>events.some(event=>event.type==='timing'))};
 }

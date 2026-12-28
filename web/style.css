@@ -1014,6 +1014,7 @@ html.standalone-app{
 .room-bar>div button{flex:1;padding:4px}
 .room-bar>div button+button{border-left:1px solid var(--line)}
 .room-circle{background:#f0f2ff;border-radius:8px;margin:4px 0 0;min-height:32px;padding:5px 10px}
+.has-content{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%;background:#087e76;box-shadow:0 0 0 2px #d5f6f0;vertical-align:middle;margin-inline-start:5px;pointer-events:none}
 .room-count{background:#c02d50;color:white;min-width:20px;padding:2px 5px;border-radius:15px;font-size:.75rem;line-height:16px}
 #dialog:has(.room-panel) .dialog-head{padding:10px 14px}
 #dialog:has(.room-panel) .dialog-body{padding:12px}
