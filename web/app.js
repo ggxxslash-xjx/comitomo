@@ -2888,6 +2888,7 @@ function verifiedCorrection(circle,result) {
     (!lookupPenName(circle) || titleKey(result.artist)===titleKey(lookupPenName(circle)));
 }
 function resetArtworkLookup(circle) {
+  delete circle.artworkFailure;
   delete circle.artworkMatch;
   delete circle.artworkCheckedAt;
   delete circle.artworkSync;
@@ -2909,6 +2910,31 @@ let artworkBatch, artworkReady, batchRetryTimer;
 // Keep retryable per-circle failures separate from a paused batch's unprocessed IDs.
 const batchSummaries=new WeakMap();
 const batchMenuReviews=new WeakMap();
+const checkReasons={
+  image:matchMessages.imageConflict,
+  edition:'This X post names a different edition.',
+  author:'This X post is from a different account.',
+  account:'Enter a valid X handle or profile URL.',
+  busy:'This public source is being processed. Try again shortly.',
+  missing:'No matching announcement in the last seven days. Paste a post URL or its text.',
+  other:'Check the account and post link in circle details, then retry.'
+};
+function artworkFailure(circle,error,source) {
+  const kind=source?'image':error.code===425?'busy':
+    Object.keys(checkReasons).find(k=>checkReasons[k]===error.data?.error) || 'other';
+  return {account:handle(circle.x),day:circle.day,kind,source};
+}
+function checkFailureText(c) {
+  const f=c.artworkFailure;
+  const valid=f && f.account===handle(c.x) && f.day===c.day && Object.hasOwn(checkReasons,f.kind);
+  const review=pendingBatchReview(c);
+  const source=review?.source || (valid && f.kind==='image' && postUrl(f.source));
+  const message=review?checkReasons.image:valid?checkReasons[f.kind]:
+    !f && c.artworkMatch==='imageConflict'?checkReasons.image:'No details saved. Swipe left on this circle to check it again.';
+  return esc(c.name)+' · '+esc(tr(message))+
+    (review?.draft?' '+mini(tr('Review menu images'),'batch-review',c.id):'')+
+    (source?' <a href="'+esc(source)+'" target="_blank" rel="noopener noreferrer">'+esc(tr('Original X post'))+' ↗</a>':'');
+}
 function pendingBatchReview(circle) {
   const review=batchMenuReviews.get(circle);
   if (review && circle.artworkMatch==='imageConflict' && review.account===handle(circle.x) &&
@@ -3147,15 +3173,24 @@ function updateBatchIndicator() {
     if (!blocked) inline.insertAdjacentHTML('beforeend',' '+mini(tr('Recheck all'),'batch-restart',''));
   }
   if (failures.length && inline) {
-    const names=failures.slice(0,3).map(c=>c.name).join('、')+(failures.length>3?'…':'');
     const notice=blocked?mediaStatus():liveEdition()?trialService.status():'';
-    inline.textContent=[tr('Check finished. {count} failed.',{count:failures.length}),names,notice].filter(Boolean).join(' ');
+    inline.textContent=[tr('Check finished. {count} failed.',{count:failures.length}),notice].filter(Boolean).join(' ');
     if (!blocked) inline.insertAdjacentHTML('beforeend',' '+mini(tr('Retry failed only'),'batch-failed',''));
-    for (const c of failures) {
-      const review=pendingBatchReview(c);
-      if (review) inline.insertAdjacentHTML('beforeend','<br>'+esc(c.name)+' · '+
-        (review.draft?mini(tr('Review menu images'),'batch-review',c.id):esc(tr(matchMessages.imageConflict)))+
-        ' <a href="'+esc(review.source)+'" target="_blank" rel="noopener noreferrer">'+esc(tr('Original X post'))+' ↗</a>');
+    const more=[];
+    failures.forEach((c,i)=>{
+      if (i<3 || pendingBatchReview(c)) inline.insertAdjacentHTML('beforeend','<br>'+checkFailureText(c));
+      else more.push(c);
+    });
+    if (more.length) {
+      const expand=document.createElement('button');
+      expand.type='button';
+      expand.className='mini';
+      expand.textContent=tr('Show all items')+' ('+failures.length+')';
+      expand.onclick=()=>{
+        for (const c of more) expand.insertAdjacentHTML('beforebegin','<br>'+checkFailureText(c));
+        expand.remove();
+      };
+      inline.append(' ',expand);
     }
   }
   const state=run?'running':summary?.state || 'idle';
@@ -3494,9 +3529,13 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
               circle.artworkSync={...checkpoint,through:result.through};
               persist();
             }
-            if (!bulk && !downloadFailed && !result.searchError && current() && result.menuArt &&
-                circle.menuSource && circle.menuSource===postUrl(result.source) && !pendingMenuRevision(circle) &&
-                local.mediaFailedIds?.includes(circle.id)) {
+            const savedMenu=result.menuArt && circle.menuSource && circle.menuSource===postUrl(result.source);
+            const checkedCircle=refreshCircle && lookupAccount && handle(result.account)===lookupAccount &&
+              !result.unresolved && !result.partial && !result.analysisPending && !result.analysisIssue &&
+              !differentPlacement(circle,result) && circle.artworkMatch!=='imageConflict';
+            if (!bulk && (savedMenu || checkedCircle) && !downloadFailed && !result.searchError && current() &&
+                !pendingMenuRevision(circle) && local.mediaFailedIds?.includes(circle.id)) {
+              delete circle.artworkFailure;
               batchMenuReviews.delete(circle);
               local.mediaFailedIds=local.mediaFailedIds.filter(id=>id!==circle.id);
               if (!local.mediaFailedIds.length) delete local.mediaFailedIds;
@@ -3523,6 +3562,12 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
         note=[error.message,resetTimeText(error.data?.retryAt)].filter(Boolean).join(' · ');
         if (!current()) break;
         reviewSource=postUrl(error.data?.reviewSource);
+        if ((bulk || local.mediaFailedIds?.includes(circle.id)) && error.code>=400 && error.code<500 &&
+            ![401,402,403,429].includes(error.code)) {
+          circle.artworkFailure=artworkFailure(circle,error,reviewSource);
+          batchMenuReviews.delete(circle);
+          if (!bulk && !reviewSource) persist();
+        }
         if (reviewSource) {
           const draft=error.data?.reviewMenu;
           const review={circle,account:lookupAccount,source:reviewSource};
@@ -3565,7 +3610,10 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
         run.checked++;
         remaining.delete(circle.id);
         if (failed) failures.add(circle.id);
-        else failures.delete(circle.id);
+        else {
+          failures.delete(circle.id);
+          if (bulk) delete circle.artworkFailure;
+        }
       }
       checkpointBatch();
       run.current='';

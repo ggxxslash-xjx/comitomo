@@ -37,6 +37,7 @@ for (const engine of [webkit,chromium]) {
       if (path!=='/api/personal/artwork') {errors.push(path);return r.abort();}
       const query=r.request().postDataJSON();
       queries.push(query);
+      if (query.account==='fixture_clear') return r.fulfill({json:{account:query.account,noUpdates:true}});
       const source='https://x.com/i/web/status/1234567890',url='https://pbs.twimg.com/media/sample.png';
       if (query.account==='fixture_3') return r.fulfill({status:400,json:{error:'Review',reviewSource:source,
         reviewMenu:{account:query.account,source,cover:{url:'https://pbs.twimg.com/media/confirmed.png'},
@@ -188,6 +189,23 @@ for (const engine of [webkit,chromium]) {
     assert.equal(await page.locator('[data-action=batch-failed]').count(),0);
     assert.deepEqual((await saved())[0].products.map(p=>p.price),[500,300]);
     assert.equal(queries.length,4);
+    await page.evaluate(()=>{
+      const key='comike-together-v1',d=JSON.parse(localStorage.getItem(key));
+      d.local.circles=[{id:'stale',x:'fixture_clear',name:'Old flag',products:[],day:2}];
+      d.local.mediaFailedIds=['stale'];
+      localStorage.setItem(key,JSON.stringify(d));
+    });
+    await page.reload({waitUntil:'networkidle'});
+    await page.locator('[data-action=batch-failed]').waitFor();
+    assert.match(await page.locator('[data-artwork-progress]').innerText(),/上次未记录原因/);
+    await row.evaluate(el=>el.scrollIntoView({block:'center'}));
+    const staleBox=await row.boundingBox(),sx=staleBox.x+staleBox.width-32,sy=staleBox.y+staleBox.height/2;
+    await mouse.move(sx,sy);await mouse.down();await mouse.move(sx-120,sy,{steps:10});await mouse.up();
+    await dialog.locator('.batch-results p').first().waitFor();
+    await dialog.locator('[data-action=close]').tap();
+    await page.reload({waitUntil:'networkidle'});
+    assert.equal(await page.locator('[data-action=batch-failed]').count(),0);
+    assert.equal(queries.length,5);
     assert.deepEqual(errors,[]);
     console.log(engine.name()+': swipe, cancel, update, tap, preserve quantities and review name passed');
   } finally { await browser.close(); }

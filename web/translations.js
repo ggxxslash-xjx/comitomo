@@ -1,5 +1,8 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "See why a circle check failed and clear the warning after a successful swipe update.": ["サークルごとに失敗の理由を表示し、左スワイプで更新できたら警告を消します。", "按社团显示检查失败的原因，左滑更新成功后清除旧提示。", "按社團顯示檢查失敗的原因，左滑更新成功後清除舊提示。", "See why a circle check failed and clear the warning after a successful swipe update.", "서클별 실패 이유를 표시하고 왼쪽으로 밀어 업데이트에 성공하면 경고를 지웁니다."],
+  "No details saved. Swipe left on this circle to check it again.": ["前回の詳細はありません。このサークルを左にスワイプすると再確認できます。", "上次未记录原因，可左滑该社团单独检查。", "上次未記錄原因，可左滑該社團單獨檢查。", "No details saved. Swipe left on this circle to check it again.", "이전 기록에 상세 내용이 없습니다. 이 서클을 왼쪽으로 밀어 다시 확인하세요."],
+  "Check the account and post link in circle details, then retry.": ["サークル詳細でアカウントと投稿のリンクを確認し、もう一度お試しください。", "请核对社团账号和原帖链接后重试。", "請核對社團帳號和原貼文連結後重試。", "Check the account and post link in circle details, then retry.", "서클 정보에서 계정과 게시물 링크를 확인하고 다시 시도하세요."],
   "Confirm before skipping a stop.": ["巡回先をスキップする前に確認します。","跳过此站前会先确认社团名称。","跳過此站前會先確認社團名稱。","Confirm before skipping a stop.","방문할 부스를 건너뛰기 전에 확인합니다."],
   "Keep group assignments and balances up to date when attendance or purchases change.": ["参加予定や購入数の変更をグループの分担と精算に反映します。", "成员出席或购买情况变化时，及时更新拼团分工和结算金额。", "成員出席或購買情況變更時，即時更新團購分工和結算金額。", "Keep group assignments and balances up to date when attendance or purchases change.", "참석 여부나 구매 내역이 바뀌면 그룹 분담과 정산 금액에 반영합니다."],
   "Choose only the quantities still available for each group member.": ["メンバーごとの未担当数を上限に、引き受ける数を選べます。","领取代买时，只能选择每位成员剩余可领的份数，避免合计超出需求。","領取代買時，只能選擇每位成員剩餘可領的份數，避免合計超出需求。","Choose only the quantities still available for each group member.","멤버별로 아직 배정되지 않은 수량까지만 선택할 수 있습니다."],

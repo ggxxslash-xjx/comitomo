@@ -34,7 +34,9 @@ for (const engine of [webkit,chromium]) {
         await inflight;
         return route.abort('failed').catch(()=>{});
       }
-      if (mode==='partial' && ['qa_3','qa_99'].includes(account)) return route.fulfill({status:422,json:{error:'Check this circle.'}});
+      if (mode==='partial' && ['qa_3','qa_99'].includes(account)) return route.fulfill(account==='qa_99'?
+        {status:400,json:{error:'private response',reviewSource:'https://x.com/qa_99/status/1234567890?secret=private'}}:
+        {status:425,json:{error:'private response'}});
       if (mode==='interrupted') {
         if (account==='qa_second') {
           await hold;
@@ -132,6 +134,10 @@ for (const engine of [webkit,chromium]) {
     await retry.waitFor();
     assert.equal(await button.getAttribute('data-state'),'idle');
     assert.match(await status.innerText(),/qa_99/);
+    assert.match(await status.innerText(),/Could not confirm the event/);
+    assert.match(await status.innerText(),/being processed/);
+    assert.equal(await status.locator('a').getAttribute('href'),'https://x.com/i/web/status/1234567890');
+    assert.doesNotMatch(JSON.stringify(await state()),/private response|secret=private/);
     assert.equal(calls.length,126);
     await retry.click();
     await button.locator('.batch-count').filter({hasText:'Checked 2/2 circles'}).waitFor();
