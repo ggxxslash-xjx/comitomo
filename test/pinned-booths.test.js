@@ -273,6 +273,23 @@ test('circle name recheck can match an exact menu caption and the creator beside
   assert.ok(m.menuArt);
 });
 
+test('a spaced profile day resolves an otherwise undated booth without splitting a conflicting caption',async t=>{
+  const {lookup,calls}=setup(t);
+  const pin={text:'【C109お品書き】12/31（木）2日目 東2ホール ス-14ab「星の見本」'};
+  const profile={name:'試作工房☆C109 3 日目東2ス14ab'};
+  assert.equal((await lookup({pin})).status,'missing');
+  const count=calls.length;
+  const result=await lookup({pin,profile});
+  assert.equal(result.status,'found');
+  assert.equal(result.artist,'試作工房☆');
+  assert.deepEqual(result.placement,{day:3,hall:'东2',booth:'ス-14ab'});
+  assert.equal(result.placements,undefined);
+  assert.equal(calls.length,count);
+  for (const name of ['C109 ３　日目(水)東2ス14ab','C108 3 日目東2ス14ab','C109 3 日目東2ス14ab 欠席']) {
+    assert.equal(xDisplayName('試作☆'+name,'C109').placement,undefined);
+  }
+});
+
 test('seasonal attendance labels preserve a stated day without inventing a table half or hall',async t=>{
   const {lookup,calls}=setup(t);
   const query=(suffix,text)=>lookup({pin:{text},profile:{name:'試作工房☆'+suffix,pinned_tweet_id:text?'987654321':null}});
@@ -321,7 +338,7 @@ test('an exhibitor announcement without a visit date keeps its numbered booth fo
 test('compact profile pairs are kept together and verified against same-day announcements',async t=>{
   const {lookup}=setup(t);
   const profile={name:'雲の標本@C109 2日目A31ab 3日目W46ab',pinned_tweet_id:null};
-  for (const name of [profile.name,'雲の標本＠Ｃ１０９ ２日目Ａ３１ａｂ／３日目Ｗ４６ａｂ']) {
+  for (const name of [profile.name,'雲の標本@C109 2 日目A31ab 3　日目W46ab','雲の標本＠Ｃ１０９ ２日目Ａ３１ａｂ／３日目Ｗ４６ａｂ']) {
     const r=await lookup({profile:{...profile,name}});
     assert.equal(r.status,'multiple');
     assert.equal(r.artist,'雲の標本');

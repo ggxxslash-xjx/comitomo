@@ -553,16 +553,18 @@ test('a booth badge can disambiguate legacy fine print on a single menu',async t
   const db={prepare:()=>({bind:()=>({first:()=>null,run:()=>({meta:{changes:1}})})})};
   const env={DB:db,COMITOMO_LOCAL_DEVELOPMENT:true,X_BEARER_TOKEN:'mock',OPENAI_API_KEY:'mock'};
   const badge={title:'Ｃ１０９',stall:'東キ18ab',secondary:true,separate:false};
-  let calls=0,header0=badge;
+  let calls=0,header0=badge,display='仮名🍀3日目東キ18ab';
   t.mock.method(globalThis,'fetch',async (target,init)=>{
     if (new URL(target).hostname==='api.x.com') {
       const lookup=new URL(target).pathname.endsWith('/search/all');
-      return Response.json({data:lookup?[data]:data,includes:{users:[{id:'42',username:account,name:'仮名🍀3日目東キ18ab'}],media:lookup?[]:media}});
+      return Response.json({data:lookup?[data]:data,includes:{users:[{id:'42',username:account,name:display}],media:lookup?[]:media}});
     }
     calls++;
     const req=JSON.parse(init.body);
     assert.deepEqual(req.text.format.schema.properties.header0.required,['title','stall','secondary','separate']);
-    const items=[{name:'架空本',price:500,purchasable:true,imageIndex:0,imageBox:[0,0,250,400]}];
+    const typo=display.includes('3 日目');
+    if (typo) assert.match(req.instructions,/matching calendar date 12\/31/);
+    const items=Array.from({length:typo?4:1},(_,i)=>({name:'架空本'+i,price:500,purchasable:true,imageIndex:0,imageBox:[250*i,0,250,400]}));
     return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({header0,items,newBookCover:null})}]}]});
   });
   const call=(path,extra)=>api(new Request('https://example.test'+path,{method:'POST',headers:{'Content-Type':'application/json'},
@@ -593,5 +595,21 @@ test('a booth badge can disambiguate legacy fine print on a single menu',async t
     assert.deepEqual(body.reviewMenu.disputed,[1]);
     assert.equal(body.reviewMenu.issues[0],mismatch.separate?'mixed':mismatch.title?'edition':mismatch.stall?'booth':'date');
     assert.equal(body.reviewMenu.items.length,1);
+  }
+  data.text='【C109お品書き】12/31（木）2日目 東2ホール キ-18ab「架空文庫」をよろしくお願いします\n#C109おしながき #コミケ１０９';
+  display='仮名☆C109 3 日目東2キ18ab';
+  header0={...badge,stall:'東2キ18ab',secondary:false};
+  for (const extra of [{source,retryMenu:true},{refreshCircle:true,profile:true,manual:true,incremental:true}]) {
+    const response=await call(path,extra);
+    assert.equal(response.status,200);
+    const menu=await response.json();
+    assert.equal(menu.menuDay,3);
+    assert.equal(menu.menuPlacement.booth,'キ-18ab');
+    assert.deepEqual(menu.otherMenus,[]);
+    assert.deepEqual(menu.items.map(item=>item.art.box),[0,250,500,750].map(x=>[x,0,250,400]));
+  }
+  for (const mismatch of [{title:'C108'},{stall:'東2キ19ab'},{separate:true}]) {
+    header0={...badge,...mismatch};
+    assert.equal((await call(path,{source})).status,400);
   }
 });

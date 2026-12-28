@@ -309,8 +309,8 @@ export function datedBooths(text,event) {
 }
 
 // Preserve the spelling and width of the artist name before the placement.
-const displayEdition=String.raw`#?(?:C|コミケ|コミックマーケット|[冬夏]コミ)\s*(?<number>\d{3})[\s:・-]*(?:参加(?:します|いたします)?[!。\s]*)?(?:[【〖「(\[]\s*(?=[123一二三]日目))?`;
-const displayDay=String.raw`(?:(?<ordinal>[123一二三])日目\s*)?(?:(?<month>\d{1,2})[月/](?<date>\d{1,2})日?\s*)?(?:\(?(?<weekday>[月火水木金土日])(?:曜日?)?\)?\s*)?`;
+const displayEdition=String.raw`#?(?:C|コミケ|コミックマーケット|[冬夏]コミ)\s*(?<number>\d{3})[\s:・-]*(?:参加(?:します|いたします)?[!。\s]*)?(?:[【〖「(\[]\s*(?=[123一二三]\s*日目))?`;
+const displayDay=String.raw`(?:(?<ordinal>[123一二三])\s*日目\s*)?(?:(?<month>\d{1,2})[月/](?<date>\d{1,2})日?\s*)?(?:\(?(?<weekday>[月火水木金土日])(?:曜日?)?\)?\s*)?`;
 const displayHall=String.raw`(?<region>[東西南])\s*(?:地区\s*)?(?:(?<hall>[1237])\s*(?:ホール|館)?\s*)?`;
 const displayBooth=String.raw`[“「『"]?\s*(?<block>[A-Za-zァ-ンぁ-ん])\s*[”」』"]?\s*(?:ブロック\s*)?[‐‑–—―−-]?\s*(?<slot>\d{1,2})\s*(?<side>ab|a\s*[・/]\s*b|a|b)`;
 const trailingHall=String.raw`(?:\s*\(\s*(?<tailRegion>[東西南])\s*(?<tailHall>[1237])\s*(?:ホール|館)\s*\))?`;
@@ -348,7 +348,7 @@ export function xDisplayName(value,event) {
     if (/[冬夏]コミ(?:ケ)?/u.test(norm(prefix))) return {artist:original};
     if (/(?:C|コミケ|コミックマーケット|[冬夏]コミ)\s*\d{3}\b/iu.test(norm(prefix))) return {artist:original};
     // A second placement in a multi-day display name needs individual confirmation.
-    if (/(?:[a-zァ-ンぁ-ん][\s‐–－-]*\d{1,2}(?:ab|a|b)|[123一二三]日目)[\s】〗」)\]/／,、|｜・]*$/iu.test(norm(prefix))) return {artist:original};
+    if (/(?:[a-zァ-ンぁ-ん][\s‐–－-]*\d{1,2}(?:ab|a|b)|[123一二三]\s*日目)[\s】〗」)\]/／,、|｜・]*$/iu.test(norm(prefix))) return {artist:original};
     const artist=prefix.trimEnd();
     const result={artist};
     if (!edition || (m.number && 'C'+m.number!==event) || (m.tailRegion && m.tailRegion!==m.region) ||
