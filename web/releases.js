@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:171, date:'2026-12-28', notes:['Review flagged menu pages separately from failed updates, even after reopening the page.']},
   {version:170, date:'2026-12-28', notes:['See why a circle check failed and clear the warning after a successful swipe update.']},
   {version:169, date:'2026-12-28', notes:['Keep group assignments and balances up to date when attendance or purchases change.']},
   {version:168, date:'2026-12-28', notes:['Choose only the quantities still available for each group member.', 'Confirm before skipping a stop.']},

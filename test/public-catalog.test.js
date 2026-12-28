@@ -508,6 +508,7 @@ test('two-page import distinguishes older books from conflicting poster headings
       if (path==='/api/personal/artwork') {
         assert.equal(body.reviewSource,source);
         assert.deepEqual(body.reviewMenu.disputed,[2]);
+        assert.deepEqual(body.reviewMenu.issues,[null,!bad || bad.otherEvent?'mixed':bad.edition?'edition':'date']);
         assert.equal(body.reviewMenu.menuArt.pages.length,1);
         assert.equal(body.reviewMenu.items.length,2);
         assert.equal(body.reviewMenu.items[0].evidence,undefined);
@@ -527,7 +528,7 @@ test('two-page import distinguishes older books from conflicting poster headings
   assert.equal(body.items?.length,2);
   assert.equal(body.menuArt?.pages?.length,1);
   assert.equal(calls,1);
-  for (const title of ['', '1日目', '2026.12.28', 'コミックマーケット１０９', 'C109 限定グッズ']) {
+  for (const title of ['', 'お品書き', '頒布物一覧', '1日目', '2026.12.28', 'コミックマーケット１０９', 'C109 限定グッズ']) {
     result.header1=title;
     assert.equal((await update()).status,200,title);
   }
@@ -579,6 +580,10 @@ test('a booth badge can disambiguate legacy fine print on a single menu',async t
     }
   }
   assert.equal(calls,3);
+  for (const title of ['COMIC MARKET 109','Comiket 109','コミケット１０９']) {
+    header0={...badge,title};
+    assert.equal((await call(path,{source})).status,200,title);
+  }
   for (const mismatch of [{title:'COMIC MARKET 108'},{title:'C109 / C108'},{title:''},{stall:''},{stall:'東キ18a'},{stall:'西キ18ab'},{separate:true}]) {
     header0={...badge,...mismatch};
     const response=await call(path,{source});
@@ -586,6 +591,7 @@ test('a booth badge can disambiguate legacy fine print on a single menu',async t
     const body=await response.json();
     assert.equal(body.reviewSource,source);
     assert.deepEqual(body.reviewMenu.disputed,[1]);
+    assert.equal(body.reviewMenu.issues[0],mismatch.separate?'mixed':mismatch.title?'edition':mismatch.stall?'booth':'date');
     assert.equal(body.reviewMenu.items.length,1);
   }
 });

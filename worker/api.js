@@ -835,18 +835,23 @@ function menuStall(post,event) {
 }
 const stallSchema={type:'object',additionalProperties:false,required:['title','stall','secondary','separate'],
   properties:{title:{type:'string'},stall:{type:'string'},secondary:{type:'boolean'},separate:{type:'boolean'}}};
-function stallMatches(h,event,place) {
-  if (h?.separate!==false || typeof h.stall!=='string' || !titleMatches(h.title,event)) return false;
+function stallIssue(h,event,place) {
+  if (h?.separate!==false || typeof h.stall!=='string') return 'mixed';
+  if (!titleMatches(h.title,event)) return 'edition';
   const printed=announcedPlacement(event+' '+h.stall,event);
-  if (h.stall.trim() && (!printed.booth || !compatiblePlacement(printed,place))) return false;
-  if (h.secondary===false) return true;
-  return h.secondary===true && menuEditions(h.title).includes(event) &&
-    printed.booth===place.booth && printed.hall && compatiblePlacement(printed,place);
+  if (h.stall.trim() && (!printed.booth || !compatiblePlacement(printed,place))) return 'booth';
+  if (h.secondary===false) return;
+  // A secondary date needs both an explicit badge and a fully matching booth.
+  const badge=h.title.normalize('NFKC').trim();
+  const explicit=menuEditions(badge).includes(event) ||
+    new RegExp('^(?:comic\\s*market|comiket|コミケット)\\s*[-#第]?\\s*'+event.slice(1)+'$','i').test(badge);
+  if (h.secondary!==true || !explicit || !printed.hall) return 'date';
+  if (printed.booth!==place.booth) return 'booth';
 }
 function titleMatches(title,event) {
   if (typeof title!=='string' || mentionsComitia(title)) return false;
   const text=title.normalize('NFKC').trim();
-  if (!text) return true;
+  if (!text || /^(?:お?品書き|お品がき|おしながき|頒布物(?:一覧)?|新刊セット|既刊一覧)$/.test(text)) return true;
   if (text.includes(editions[event].season==='冬コミ'?'夏コミ':'冬コミ')) return false;
   const labels=text.replace(/(?:comic\s*market|comiket|コミケット|コミックマーケット|コミケ|[冬夏]コミ|\bC)\s*[-#第]?\s*(\d{2,3})(?!\d)/gi,' C$1 ');
   const ids=[...labels.matchAll(/\bC(\d{2,3})\b/gi)];
@@ -858,11 +863,12 @@ function titleMatches(title,event) {
 const headingFields=['edition','year','month','day'];
 const headingSchema={type:'object',additionalProperties:false,required:[...headingFields,'otherEvent'],
   properties:{...Object.fromEntries(headingFields.map(k=>[k,{type:['integer','null']}])),otherEvent:{type:'string'}}};
-function headingMatches(h,event) {
+function headingIssue(h,event) {
   const {year,month,dates}=editions[event];
-  return h?.otherEvent==='' && (h.edition===null || h.edition===Number(event.slice(1))) &&
-    (h.year===null || h.year===year) && (h.month===null || h.month===month) &&
-    (h.day===null || dates.includes(h.day));
+  if (h?.otherEvent!=='') return 'mixed';
+  if (h.edition!==null && h.edition!==Number(event.slice(1))) return 'edition';
+  if ((h.year!==null && h.year!==year) || (h.month!==null && h.month!==month) ||
+      (h.day!==null && !dates.includes(h.day))) return 'date';
 }
 async function analyze(env, posts, description, mode, knownItems, event) {
   if (!env.OPENAI_API_KEY) throw bad('An OpenAI API key has not been configured.',503);
@@ -942,13 +948,12 @@ async function analyze(env, posts, description, mode, knownItems, event) {
     const days=joint && Array.isArray(p.days)?dates.filter(day=>p.days.includes(day)):[];
     return {name:str(p.name),kind:p.kind,price:int(p.price),stock:stockState(p.stock),...(days.length?{days}:{}),...(mode==='import' && p.adult?{adult:true}:{}),...(mode==='watch'?{limit:stockLimit(p.limit),postId:str(p.postId,24)}:{}),evidence:str(p.evidence,240),...(art ? {art,postId:photo.postId} : {})};
   });
-  const disputed=headers?.flatMap((key,i)=>{
-    const matches=stall?stallMatches(parsed[key],event,stall):titlesOnly?titleMatches(parsed[key],event):headingMatches(parsed[key],event);
-    return matches?[]:[i+1];
-  });
+  const issues=headers?.map(key=>stall?stallIssue(parsed[key],event,stall):
+    titlesOnly?(titleMatches(parsed[key],event)?null:'edition'):headingIssue(parsed[key],event));
+  const disputed=issues?.flatMap((issue,i)=>issue?[i+1]:[]);
   if (disputed?.length) {
     // Keep these candidates out of normal imports and caches until reviewed.
-    throw Object.assign(bad(menuImageConflict),{menuConflict:true,reviewItems:items,disputed});
+    throw Object.assign(bad(menuImageConflict),{menuConflict:true,reviewItems:items,disputed,issues});
   }
   const label=mode==='import' && parsed.newBookCover;
   const cover=label && photoArt(images[int(label.imageIndex,images.length-1)],label.imageBox);
@@ -1954,7 +1959,7 @@ export async function editionArtwork(db,env,input) {
     if (error.menuConflict) {
       if (error.reviewItems && result.menuArt) {
         const items=publicAnalysisResult(error.reviewItems,[menu],result.source).items.map(({evidence,...item})=>item);
-        error.reviewMenu={account,circleName:result.circleName,artist:result.artist,disputed:error.disputed,source:result.source,menuDay:result.menuDay,menuPlacement:menuPlace,
+        error.reviewMenu={account,circleName:result.circleName,artist:result.artist,disputed:error.disputed,issues:error.issues,source:result.source,menuDay:result.menuDay,menuPlacement:menuPlace,
           menuArt:result.menuArt,items,...(result.cover && !result.bookCover?{
             cover:result.cover,coverSource:result.coverSource,coverChoices:result.coverChoices,
             placementImage:result.placementImage,coverPlacement:result.coverPlacement,

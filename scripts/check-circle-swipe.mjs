@@ -41,7 +41,7 @@ for (const engine of [webkit,chromium]) {
       const source='https://x.com/i/web/status/1234567890',url='https://pbs.twimg.com/media/sample.png';
       if (query.account==='fixture_3') return r.fulfill({status:400,json:{error:'Review',reviewSource:source,
         reviewMenu:{account:query.account,source,cover:{url:'https://pbs.twimg.com/media/confirmed.png'},
-          coverSource:'https://x.com/i/web/status/1212121212',disputed:[2],menuDay:2,menuArt:{url,pages:['https://pbs.twimg.com/media/extra.png']},
+          coverSource:'https://x.com/i/web/status/1212121212',disputed:[2],issues:[null,'date'],menuDay:2,menuArt:{url,pages:['https://pbs.twimg.com/media/extra.png']},
           items:[{name:'架空セット',kind:'set',price:500,art:{url,box:[0,0,600,600]}},
             {name:'架空本',kind:'single',price:300,art:{url:'https://pbs.twimg.com/media/extra.png',box:[100,100,500,500]}}]}}});
       return r.fulfill({json:{account:query.account,artist:'青いペン',circleName:'架空文庫',placement:{day:2,hall:'东1',booth:'ア-01a'},
@@ -181,12 +181,30 @@ for (const engine of [webkit,chromium]) {
     await openReview.waitFor();
     assert.equal(queries.length,4);
     assert.equal((await saved())[0].products.length,0);
+    const info=page.locator('[data-artwork-progress]');
+    assert.match(await info.innerText(),/待核对/);
+    assert.doesNotMatch(await info.innerText(),/检查失败/);
+    assert.equal(await info.locator('[data-action=batch-failed]').count(),0);
+    await page.reload({waitUntil:'networkidle'});
+    await openReview.waitFor();
+    assert.equal(queries.length,4);
+    await page.evaluate(()=>{
+      const key='comike-together-v1',d=JSON.parse(localStorage.getItem(key));
+      const c=d.local.circles[0];
+      d.local.circles.push({...c,id:'changed',booth:'ア-12a',menuCheck:{...c.menuCheck,id:'changed'}});
+      d.local.circles.push({...c,id:'old',menuCheck:{...c.menuCheck,id:'old',expires:Date.now()-1000}});
+      localStorage.setItem(key,JSON.stringify(d));
+    });
+    await page.reload({waitUntil:'networkidle'});
+    assert.equal(await openReview.count(),1);
     await openReview.tap();
+    assert.match(await review.locator('figcaption').last().innerText(),/请核对印刷日期/);
     await review.locator('[data-confirm-menu]').tap();
     await dialog.locator('[data-action=batch-stop]').waitFor({state:'detached'});
     await dialog.locator('[data-action=close]').tap();
     await page.reload({waitUntil:'networkidle'});
     assert.equal(await page.locator('[data-action=batch-failed]').count(),0);
+    assert.equal(await openReview.count(),0);
     assert.deepEqual((await saved())[0].products.map(p=>p.price),[500,300]);
     assert.equal(queries.length,4);
     await page.evaluate(()=>{
