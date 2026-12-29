@@ -670,3 +670,24 @@ test('any teammate can mark shared items sold and restore them without changing 
   const withdrawn=await call('member',a,{revision:1,doc:{...doc,circles:circles.slice(1)}},200,'PUT');
   assert.deepEqual(withdrawn.stockReports,[]);
 });
+
+test('direct takeover moves only the specified outstanding units and retains notice after another claim',async t=>{
+  const {call,a,b,claim}=await sharedBook(t);
+  const [{lineId}]=claim.allocations;
+  await call('purchase-task',b,{...claim,revision:0,allocations:[{lineId,qty:2}]});
+  const take={...claim,revision:1,action:'take',buyer:b.myId};
+  await call('purchase-task',b,take,409);
+  await call('purchase-task',a,{...take,allocations:[{lineId,qty:3}]},409);
+  await call('purchase-task',a,take);
+  await call('purchase-task',a,take,409);
+  const [task]=(await call('team',b)).tasks;
+  assert.equal(task.requester,'');
+  assert.equal(task.notify,b.myId);
+  assert.equal(task.plans.find(p=>p.buyer===a.myId).qty,1);
+  assert.equal(task.plans.find(p=>p.buyer===b.myId).qty,1);
+  await call('purchase-task',a,{...claim,revision:2});
+  const [after]=(await call('team',b)).tasks;
+  assert.equal(after.handovers[0].to,a.myId);
+  assert.deepEqual(after.handovers[0].lines,claim.allocations);
+  assert.equal(after.plans.find(p=>p.buyer===a.myId).qty,2);
+});

@@ -1,6 +1,6 @@
 import {venueId} from '../web/venue-ids.js';
 import {stockAnalysisInstructions,menuAnalysisInstructions,menuExtractionInstructions} from './x-prompts.js';
-import {conflictsWithComitia,menuEditions,menuScore,menuSources,menuWords,menuPreview,announcementDay,watchObservations} from './announcements.js';
+import {conflictsWithComitia,menuEditions,menuScore,menuSources,menuWords,menuPreview,watchPostForDay,newBooksSold,watchObservations} from './announcements.js';
 import {sendSiteEmail,emailAuthRoute,emailLoginConfigured,findEmailInvite,emailInviteViewer,activeEmailViewer} from './email-auth.js';
 import {c108Artwork,c108Samples} from '../web/c108-samples.js';
 import {passageDay,defaultEdition,editions,mentionsComitia,editionExists,editionEnded} from '../web/events.js';
@@ -324,6 +324,12 @@ async function snapshot(db, member, env) {
   const {results:tasks}=await db.prepare('SELECT day,task_key AS key,plans,buyer,requester,target,outcome,notify,revision,updated_at AS updatedAt FROM purchase_tasks WHERE team_id=?')
     .bind(team.id).all();
   for (const task of tasks) {
+    // Keep recent transfers visible even if another member claims the rest before the next sync.
+    if (task.outcome.startsWith('{')) {
+      const {result,handovers}=JSON.parse(task.outcome);
+      task.outcome=result;
+      task.handovers=handovers;
+    }
     if (!task.plans) delete task.plans;
     else {
       const plans=JSON.parse(task.plans);
@@ -532,7 +538,7 @@ async function purchaseTaskMutation(db,member,input) {
   const {action,day,key,revision,buyer:expectedBuyer}=input || {};
   const actor=member.id, team=member.team_id;
   if (!eventDays(member.event).includes(day) || typeof key!=='string' || key.length>800 || int(revision,Number.MAX_SAFE_INTEGER)===null ||
-      !['claim','ask','accept','decline','cancel','release'].includes(action)) throw bad('Invalid purchase assignment request.');
+      !['claim','take','ask','accept','decline','cancel','release'].includes(action)) throw bad('Invalid purchase assignment request.');
   const state=await snapshot(db,member);
   const board=sharedBoard(state,actor,day);
   const task=state.tasks.find(task=>task.day===day && task.key===key);
@@ -542,10 +548,12 @@ async function purchaseTaskMutation(db,member,input) {
   let buyer=effective?.buyer || '', requester=effective?.requester || '', target=effective?.target || '', outcome='', notify='';
   const canShop=id=>board.people.some(p=>p.id===id && p.activeDays.includes(day));
   const open=product && product.stock!=='sold' && purchaseTotals(product.lines).remaining>0;
-  let plans='';
+  const taking=action==='take';
+  if (taking && !Array.isArray(input.allocations)) throw bad('Invalid quantities.');
+  let plans='',taken;
   if (input.allocations!==undefined || task?.plans) {
     const changed=()=>bad('The purchase assignment changed. Check the latest details.',409);
-    const asking=action==='ask' && input.allocations!==undefined;
+    const asking=taking || action==='ask' && input.allocations!==undefined;
     if (!product || (action!=='claim' && !task?.plans && !(asking && product.explicit))) throw changed();
     const rows=product.routeLines || product.lines.filter(l=>l.bought<l.qty).map(l=>({...l,buyer:asking?product.buyer:'',qty:l.qty-l.bought}));
     const holds=id=>id && rows.some(r=>r.buyer===id);
@@ -568,13 +576,24 @@ async function purchaseTaskMutation(db,member,input) {
       for (const {lineId,qty} of selected('')) assignments.push({buyer:actor,lineId,qty});
     } else if (action==='release') {
       if (requester || !holds(actor)) throw changed();
-    } else if (action==='ask') {
+    } else if (taking || action==='ask') {
       if (!open || !canShop(actor) || requester || expectedBuyer===actor || !holds(expectedBuyer)) throw changed();
-      if (asking) for (const {lineId,qty} of selected(expectedBuyer)) {
-        assignments.find(r=>r.buyer===expectedBuyer && r.lineId===lineId).transfer=qty;
+      if (taking) {
+        taken=selected(expectedBuyer).map(({lineId,qty})=>({lineId,qty}));
+        for (const {lineId,qty} of taken) {
+          assignments.find(r=>r.buyer===expectedBuyer && r.lineId===lineId).qty-=qty;
+          assignments.push({buyer:actor,lineId,qty});
+        }
+        outcome='take';
+        notify=expectedBuyer;
+      } else {
+        // Legacy clients still send approval requests.
+        if (asking) for (const {lineId,qty} of selected(expectedBuyer)) {
+          assignments.find(r=>r.buyer===expectedBuyer && r.lineId===lineId).transfer=qty;
+        }
+        requester=actor;
+        target=expectedBuyer;
       }
-      requester=actor;
-      target=expectedBuyer;
     } else {
       if (action==='cancel'?requester!==actor:target!==actor) throw bad('Only the requester or current buyer can act on the handover.',403);
       if (action==='accept') {
@@ -629,6 +648,9 @@ async function purchaseTaskMutation(db,member,input) {
     requester=''; target='';
   }
   const stamp=now();
+  const handovers=(task?.handovers || []).filter(h=>h.at>stamp-86400000);
+  if (taken) handovers.push({from:expectedBuyer,to:actor,at:stamp,lines:taken});
+  if (handovers.length) outcome=JSON.stringify({result:outcome,handovers:handovers.slice(-8)});
   const result=revision?await db.prepare(`UPDATE purchase_tasks SET plans=?,buyer=?,requester=?,target=?,outcome=?,notify=?,revision=revision+1,updated_at=?
       WHERE team_id=? AND day=? AND task_key=? AND revision=?
       AND EXISTS(SELECT 1 FROM members WHERE team_id=? AND id=?) AND EXISTS(SELECT 1 FROM teams WHERE id=? AND board_rev=?)`)
@@ -1216,17 +1238,22 @@ export async function observeCircle(env,circle,event,knownItems,cursorBefore,ini
   // Japanese stock shorthand is not reliably tokenized by X search. Filter the
   // author's recent posts locally and send only relevant ones for analysis.
   const search={query:'from:'+circle.x+' -is:retweet',max_results:'25'};
-  if (cursorBefore) search.since_id = cursorBefore;
+  const {year,month,dates}=editions[event];
+  const midnight=Date.UTC(year,month-1,dates[circle.day-1],-9);
+  const replay=initial && now()>=midnight+10000 && now()<midnight+86400000;
+  if (replay) search.start_time=new Date(midnight).toISOString().replace('.000Z','Z');
+  else if (cursorBefore) search.since_id = cursorBefore;
   else search.start_time = new Date(now() - (initial ? 14400000 : 7200000)).toISOString().replace(/\.\d{3}Z$/,'Z');
   const fetched=(await remotePosts(env,'tweets/search/recent',search)).filter(p=>p.author===circle.x);
   if (!fetched.length) return {events:[]};
-  const relevant=/完売|売[り]?切|品切|残[り部少っ]|僅[少か]|少なく|あと少し|限|一人|ひとり|補充|再入荷|復活|欠席|遅刻|遅れ|撤収|離席|不在|戻[りっ]|再開|頒布|販売|開店|閉店|差し入れ|手紙|sold|stock|limit|clos|open|gift|away|back|per person/i;
-  const posts=fetched.filter(post=>announcementDay(post,event,circle.day) && relevant.test(post.text)).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
-  const analysis=posts.length?await analyze(env,posts,event+' day '+circle.day,'watch',knownItems,event):{items:[],booth:[]};
+  const relevant=/(?:無|な)くなりました|完売|売[り]?切|品切|残[り部少っ]|僅[少か]|少なく|あと少し|限|一人|ひとり|補充|再入荷|復活|欠席|遅刻|遅れ|撤収|離席|不在|戻[りっ]|再開|頒布|販売|開店|閉店|差し入れ|手紙|sold|stock|limit|clos|open|gift|away|back|per person/i;
+  const posts=fetched.map(post=>watchPostForDay(post,event,circle.day)).filter(post=>post && relevant.test(post.text)).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
+  const ambiguous=posts.filter(post=>!newBooksSold(post.text));
+  const analysis=ambiguous.length?await analyze(env,ambiguous,event+' day '+circle.day,'watch',knownItems,event):{items:[],booth:[]};
   const {usage}=analysis;
   const excluded=new Set(analysis.excludedPostIds);
   const events=watchObservations(posts.filter(p=>!excluded.has(p.id)),knownItems,analysis.items,analysis.booth,event,circle.day);
-  const cursor=fetched.map(p=>p.id).sort((a,b)=>BigInt(a)>BigInt(b)?-1:1)[0];
+  const cursor=fetched.map(p=>p.id).concat(cursorBefore || []).sort((a,b)=>BigInt(a)>BigInt(b)?-1:1)[0];
   return {events,cursor,usage};
 }
 async function refreshWatch(db, env, member, input) {
@@ -1992,6 +2019,8 @@ export async function editionArtwork(db,env,input) {
     result.avatarCover=result.recentCover=true;
     delete result.noUpdates;
   }
+  if (result.placements?.length>1 && hasAvatar(author) && !cancelled && !result.placementConflict)
+    result.accountCover={url:author.profile_image_url};
   result.catalogLink=posts.find(p=>p.catalogLink)?.catalogLink;
   result.matchStatus=!posts.length?'noPost':!posts.some(p=>p.images?.length)?'noPhoto':'noMatch';
   const linked=posts.find(p=>artworkMenu(p) && p.menuLinks?.length);

@@ -114,13 +114,14 @@ for (const engine of [webkit,chromium]) {
       queries.push(query);
       return r.fulfill({json:{account:query.account,placement:sharedPlaces[0].placement,
         placementSource:sharedPlaces[0].source,placements:sharedPlaces,menuPlacement:{day:1},
+        circleName:'架空の庭',artist:'空色',accountCover:{url:'https://pbs.twimg.com/profile_images/1234/test_normal.jpg'},
         menuArt,source:sharedSource,menuDay:1,otherMenus:[{day:3,source:sharedSource,menuPlacement:{day:3},menuArt}],
         items:[{name:'共通本',kind:'single',price:500,art:{...menuArt,box:[0,0,400,400]}},{name:'カード',kind:'single',price:800,days:[3],art:{...menuArt,box:[500,0,400,400]}}]}});
     });
     for(const [day,booth,expected] of [[1,'ア-14a',['共通本']],[1,'ア-45b',['共通本']],[3,'め-57ab',['共通本','カード']]]) {
       await page.evaluate(({key,day,booth})=>{
         const state=JSON.parse(localStorage.getItem(key));
-        state.local.circles=[{name:'架空の庭',id:'shared-'+day+'-'+booth,day,booth,hall:day===1?'东1':'西',x:'qa_calendar',products:[],
+        state.local.circles=[{name:'@qa_calendar',id:'shared-'+day+'-'+booth,day,booth,hall:day===1?'东1':'西',x:'qa_calendar',products:[],
           artworkSync:{event:'C109',account:'qa_calendar',menuTitles:2,menu:true,profile:true,cover:true,
             swipe:true,multipleDays:true,identity:true,allocations:true,through:Date.now()-600000}}];
         state.day=day;
@@ -143,8 +144,42 @@ for (const engine of [webkit,chromium]) {
       assert.deepEqual(current.products.map(p=>p.name),expected);
       assert.equal(queries[0].after,undefined);
       assert.equal(queries.length,1);
-      if (booth==='ア-14a') assert.deepEqual(rows.find(c=>c.day===3)?.products.map(p=>p.name),['共通本','カード']);
+      if (booth==='ア-14a') {
+        const third=rows.find(c=>c.day===3);
+        assert.deepEqual(third.products.map(p=>p.name),['共通本','カード']);
+        assert.equal(third.name,'架空の庭');
+        assert.equal(third.artist,'空色');
+        assert.equal(third.avatarCover,true);
+      }
     }
+    // Upgrade a saved entry with a menu but no profile, without another lookup.
+    await page.evaluate(async ({key,bytes})=>{
+      const state=JSON.parse(localStorage.getItem(key));
+      const third=state.local.circles.find(c=>c.day===3);
+      const source={name:'架空の庭',artist:'空色',id:'prior-day',day:1,booth:'ア-14a',hall:'东1',x:'qa_calendar',
+        products:[],avatarCover:true,recentCover:true,personalCover:{url:'https://pbs.twimg.com/profile_images/1234/test_normal.jpg'}};
+      const target={...third,id:'missing-profile',name:'@qa_calendar',artist:'',personalCover:null,avatarCover:false};
+      state.local.circles=[source,target];
+      localStorage.setItem(key,JSON.stringify(state));
+      await new Promise((resolve,reject)=>{
+        const request=indexedDB.open('comitomo-artwork');
+        request.onsuccess=()=>{
+          const db=request.result,tx=db.transaction('art','readwrite');
+          tx.objectStore('art').put({bytes:new Uint8Array(bytes).buffer,type:'image/png'},'circle:prior-day');
+          tx.oncomplete=()=>{db.close();resolve();};
+          tx.onabort=()=>reject(tx.error);
+        };
+      });
+    },{key,bytes:[...image]});
+    queries.length=0;
+    await page.reload();
+    await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key)).local.circles.find(c=>c.id==='missing-profile')?.avatarCover,key);
+    const repaired=(await saved()).find(c=>c.id==='missing-profile');
+    assert.equal(repaired.name,'架空の庭');
+    assert.equal(repaired.artist,'空色');
+    assert.equal(repaired.menuSource,sharedSource);
+    assert.equal(repaired.products.length,2);
+    assert.equal(queries.length,0);
     assert.deepEqual(errors,[]);
     console.log(engine.name(), 'multiple dates, deduplication and account correction PASS');
   } finally { await browser.close(); }

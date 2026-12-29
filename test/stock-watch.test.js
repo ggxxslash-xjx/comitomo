@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
-import {api} from '../worker/api.js';
+import {api,observeCircle} from '../worker/api.js';
 import {observedStock} from '../web/core.js';
 
 test('accepts sourced stock alerts from X and leaves an unrelated announcement out of the route state',async t=>{
@@ -86,4 +86,31 @@ test('accepts sourced stock alerts from X and leaves an unrelated announcement o
   assert.deepEqual(observedStock(circle,events).products.map(p=>p.stock),['limited','low','sold','available','available']);
   await call('watch',{circleId:circle.id},account.token);
   assert.equal(fetch.mock.callCount(),2);
+});
+
+test('a same-day sellout followed by a later-day restock only affects new books today',async t=>{
+  const at='2026-12-29T03:10:00Z';
+  t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-29T07:00:00Z')});
+  const env={xRead:{},X_BEARER_TOKEN:'mock'},circle={x:'test_circle',day:1};
+  const cursor='12345678903', urls=[];
+  t.mock.method(globalThis,'fetch',async url=>{
+    const u=new URL(url);
+    assert.equal(u.hostname,'api.x.com');
+    urls.push(u.searchParams);
+    const texts=['新刊全部無くなりました！！！！すみません！！！！\n3日目に少しあります！！！！','3日目は完売しました','C108 新刊全部完売！'];
+    return Response.json({data:texts.map((text,i)=>({id:String(12345678901+i),text,created_at:at,author_id:'p'})),
+      includes:{users:[{id:'p',username:'test_circle'}]}});
+  });
+  const known=[{name:'新刊 A',kind:'single'},{name:'新刊セット',kind:'set'},{name:'既刊',kind:'single'}];
+  const result=await observeCircle(env,circle,'C109',known,'12345678909',true);
+  assert.equal(result.cursor,'12345678909');
+  assert.equal(urls[0].get('start_time'),'2026-12-28T15:00:00Z');
+  assert.deepEqual(result.events.map(e=>[e.name,e.stock]),[['新刊 A','sold']]);
+  const fallback=await observeCircle(env,circle,'C109',known.slice(1),cursor,false);
+  assert.equal(urls[1].get('since_id'),cursor);
+  assert.equal(fallback.events[0].unlisted,true);
+  assert.equal(fallback.events[0].name,'新刊');
+  const later=await observeCircle(env,{...circle,day:3},'C109',known,null,false);
+  assert.deepEqual(later.events,[]);
+  assert.equal(urls.length,3);
 });

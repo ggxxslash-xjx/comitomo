@@ -27,10 +27,16 @@ for (const engine of [chromium,webkit]) {
     page.setDefaultTimeout(13000);
     const errors=[],sent=[];
     page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
-    await page.route('**/*',r=>{
+    await page.route('**/*',async r=>{
       const req=r.request(),url=new URL(req.url());
       if (url.protocol==='blob:' || url.protocol==='data:') return r.continue();
       if (url.origin!==origin || (url.pathname.startsWith('/api/') && !['/api/team','/api/team/chat','/api/purchase-task','/api/day-coordination','/api/capabilities','/api/member'].includes(url.pathname))) return r.abort();
+      if (url.pathname==='/api/day-coordination' || url.pathname==='/api/team' && req.method==='GET') {
+        const response=await r.fetch(),json=await response.json();
+        json.watches={[circle]:[{name:'新刊',kind:'single',stock:'sold',unlisted:true,
+          source:'https://x.com/i/web/status/1234567890123456789',at:Date.now()-3600000}]};
+        return r.fulfill({response,json});
+      }
       if (url.pathname==='/api/team/chat') sent.push(req.postDataJSON());
       return r.continue();
     });
@@ -155,9 +161,20 @@ for (const engine of [chromium,webkit]) {
       await submit(page,'purchase-task');
       await page.locator('#dialog[open]').waitFor({state:'hidden'});
     };
-    await mutate('claim');
-    assert.equal(await tag.count(),0);
     await nav(page,'route');
+    const soldAlert=page.locator('.route-stock-alerts');
+    assert.match(await soldAlert.innerText(),/新刊/);
+    assert.equal(await soldAlert.locator('a').getAttribute('href'),'https://x.com/i/web/status/1234567890123456789');
+    const toggleMap=act(page,'map-claims');
+    await toggleMap.click();
+    const pins=page.locator('.claim-pin');
+    await page.locator('#venue-hall').selectOption('东1');
+    assert.equal(await pins.count(),1);
+    await pins.first().evaluate(n=>n.dispatchEvent(new MouseEvent('click',{bubbles:true})));
+    await act(page.locator('#dialog'),'task-claim').click();
+    await submit(page,'purchase-task');
+    await page.locator('#dialog[open]').waitFor({state:'hidden'});
+    assert.equal(await pins.count(),0);
     const shop=page.locator('.route-checklist .stop').filter({hasText:'Sample'});
     await act(shop,'team-stock').click();
     await sample.check();
@@ -284,7 +301,7 @@ for (const engine of [chromium,webkit]) {
     await call('purchase-task',{action:'claim',day,key,revision:rev,buyer:'',allocations:[line('GuestB'),line('Owner')]},peer);
     await call('purchase-task',{action:'claim',day,key,revision:rev+1,buyer:'',allocations:[line('Peer'),line('Guest')]},guests[1]);
     await act(page,'sync').click();
-    await act(partial,'task-ask').click();
+    await act(partial,'task-take').click();
     const target=picker.locator('[name=target]');
     await target.selectOption(guests[1].myId);
     assert.equal(await qty('Peer').count(),1);
@@ -294,31 +311,19 @@ for (const engine of [chromium,webkit]) {
     assert.ok(await picker.evaluate(node=>node.scrollWidth<=node.clientWidth+1));
     await submit(page,'purchase-task');
     await page.locator('#dialog[open]').waitFor({state:'hidden'});
-    assert.ok((await partial.locator('.handover-detail .team-demand').allTextContents()).includes('GuestB × 1 → Owner'));
-    assert.ok((await assignments()).includes('GuestB × 1 → Peer'));
-    await act(page,'mode','prep').click();
-    await bell.click();
-    assert.match(await ticket.innerText(),/等待 Peer 确认/);
-    assert.match(await ticket.innerText(),/Sample × 1/);
-    assert.match(await ticket.innerText(),/GuestB × 1/);
-    await ticket.click();
-    await checkJump();
-    await act(partial,'task-cancel').waitFor();
-    await call('purchase-task',{action:'accept',day,key,revision:rev+3,buyer:''},peer);
-    await act(page,'sync').click();
-    await partial.locator('.handover-detail').waitFor({state:'hidden'});
+    assert.equal(await partial.locator('.handover-detail').count(),0);
     assert.ok((await assignments()).includes('GuestB × 1 → Owner'));
     assert.ok((await assignments()).includes('Owner × 1 → Peer'));
+    await call('purchase-task',{action:'take',day,key,revision:rev+3,buyer:owner.myId,allocations:[line('GuestB')]},peer);
+    await act(page,'sync').click();
+    await partial.locator('.team-demand').filter({hasText:'GuestB × 1 → Peer'}).waitFor();
+    assert.ok((await assignments()).includes('GuestB × 1 → Peer'));
     await bell.click();
-    assert.match(await ticket.innerText(),/通过|同意/);
-    await call('purchase-task',{action:'ask',day,key,revision:rev+4,buyer:owner.myId,allocations:[line('GuestB')]},peer);
-    await ticket.filter({hasText:'Peer 申请接手'}).waitFor({timeout:20000});
-    assert.match(await ticket.innerText(),/GuestB × 1/);
-    await call('purchase-task',{action:'cancel',day,key,revision:rev+5,buyer:''},peer);
-    await ticket.filter({hasText:'撤回'}).waitFor({timeout:20000});
-    await ticket.click();
+    const alert=ticket.filter({hasText:'Peer 已接手'});
+    assert.match(await alert.innerText(),/GuestB × 1/);
+    await alert.click();
+    await page.waitForFunction(()=>document.activeElement?.matches('.team-product'));
     assert.equal(await act(partial,'task-accept').count(),0);
-    assert.ok((await assignments()).includes('GuestB × 1 → Owner'));
     assert.deepEqual(errors,[]);
     console.log(engine.name(),'OK, synthetic PNG',original,'to',bytes,'bytes');
   } finally { await browser.close();await call('leave',{},owner); }

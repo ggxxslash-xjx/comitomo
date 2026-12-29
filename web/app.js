@@ -382,6 +382,11 @@ const priorityBadge=value=>{
 const priorityOptions=value=>circlePriorities.map(label=>option(label,tr(priorityLabels[label]),value)).join('');
 const ticketOptions=value=>option('',tr('Ticket undecided'),value)+entryTickets.map(ticket=>option(ticket,ticketLabel(ticket),value)).join('');
 const placementPending=circle=>!circle.day || !!circle.inheritedFrom && !(circle.hall && circle.booth);
+function takeoverAlerts() {
+  return teamTasks().flatMap(t=>(t.handovers || []).filter(h=>h.from===me()).map(h=>({
+    key:t.key,day:t.day,updatedAt:h.at,notify:h.from,taken:h
+  })));
+}
 function taskInbox(current,day) {
   const boards=new Map(current?[[ui.day,current]]:[]);
   return teamTasks().filter(task=>{
@@ -405,7 +410,7 @@ function persist() {
     if (!c.menuCheck && c.artworkMatch==='review') delete c.artworkMatch;
   }
   const previousNickname=token && saved.memberId===memberId?saved.previousNickname:undefined;
-  saved={local,token,memberId,previousNickname,pendingRename:token && needsSync()?pendingRename:null,pending:writePending,pendingSave,queuedRevision,conflict,monitor:ui.monitor,day:ui.day,allCircles:ui.allCircles,sortColumn:ui.sortColumn,sortDesc:ui.sortDesc};
+  saved={local,token,memberId,previousNickname,pendingRename:token && needsSync()?pendingRename:null,pending:writePending,pendingSave,queuedRevision,conflict,seen:ui.seen,monitor:ui.monitor,day:ui.day,allCircles:ui.allCircles,sortColumn:ui.sortColumn,sortDesc:ui.sortDesc};
   try {
     if (foldedItems.size) saved.foldedItems=[...foldedItems];
     const data=JSON.stringify(saved);
@@ -693,6 +698,7 @@ function applySnapshot(next) {
   const priorStock=new Map((snapshot?.members || []).flatMap(member=>member.circles.flatMap(c=>c.products.map(p=>[p.id,p.stockAt || 0]))));
   const priorReports=new Map((snapshot?.stockReports || []).map(row=>[row.key,row.at]));
   const priorMeetings=new Set((snapshot?.coordination?.meetings || []).map(m=>m.id));
+  const previousTransfers=new Set(takeoverAlerts().map(t=>JSON.stringify([t.key,t.updatedAt])));
   const priorTasks=new Map(teamTasks().map(task=>[task.day+':'+task.key,task.revision]));
   const previousReports=new Set((snapshot?.members || []).flatMap(member=>(member.shortfalls || []).map(report=>report.id)));
   if ((dialog.open || typing()) && snapshot?.members.some(m=>next.members.find(n=>n.id===m.id)?.name!==m.name))
@@ -793,15 +799,16 @@ function applySnapshot(next) {
   }
   const updates=teamTasks().filter(task=>priorTasks.get(task.day+':'+task.key)!==task.revision && Date.now()-task.updatedAt<15*60000 &&
     (task.target===me() || task.notify===me()));
+  updates.push(...takeoverAlerts().filter(t=>!previousTransfers.has(JSON.stringify([t.key,t.updatedAt])) && Date.now()-t.updatedAt<15*60000));
   for (const update of updates) {
     if (update.outcome==='accept' && update.notify===me()) restoreTaskStop(update);
     const notice=handoverNotice(update);
     if (!notice) continue;
-    const message=[notice.title,notice.item,notice.place].join(' · ');
+    const message=[notice.title,notice.item,notice.place,notice.members].filter(Boolean).join(' · ');
     flash(message);
     toast.innerHTML='<button type="button" data-action="handover-open" data-day="'+update.day+'" data-id="'+esc(update.key)+'">'+esc(message)+icon('chevron')+'</button>';
     if (typeof Notification!=='undefined' && Notification.permission==='granted') navigator.serviceWorker?.ready.then(reg=>
-      reg.showNotification(tr('Handover request'),{body:message,tag:'task:'+update.day+':'+update.key,icon:appBase+'hinata-192.png',data:{taskDay:update.day,taskAt:update.updatedAt,event:EVENT}})
+      reg.showNotification(tr('Purchase handovers'),{body:message,tag:'task:'+update.day+':'+update.key,icon:appBase+'hinata-192.png',data:{taskDay:update.day,taskAt:update.updatedAt,event:EVENT}})
     ).catch(()=>{});
   }
   if (dialog.open && dialog.querySelector('[data-handover-notices]')) {
@@ -979,7 +986,7 @@ function brandWithRelease() {
 const isQuotaNotice=n=>n.type==='x-credits' || n.type==='x-site-limit';
 function bellIndicator(board) {
   const supportUnread = supportRequests().some(r=>supportAttention(r) && r.updatedAt>ui.seen);
-  return supportUnread || taskInbox(board).length || local.notices.some(n=>isQuotaNotice(n)?!n.read:n.at>ui.seen) ? '<span class="notice-indicator"></span>' : '';
+  return supportUnread || taskInbox(board).length || takeoverAlerts().some(t=>t.updatedAt>ui.seen) || local.notices.some(n=>isQuotaNotice(n)?!n.read:n.at>ui.seen) ? '<span class="notice-indicator"></span>' : '';
 }
 function eventDayHint() {
   return ui.mode==='prep' && eventDays.some(day=>eventClock(EVENT,day).live);
@@ -1081,6 +1088,28 @@ function noticeDetails(notice) {
   const item=notice.item ?? notice.details?.replace(/已切货$/,'');
   const label=stockLabels[notice.stock || 'sold'];
   return [item,label,limitNote(notice)].filter(Boolean).join(' · ');
+}
+function routeStockAlerts(board) {
+  const watches=watchEvents(), alerts=new Map();
+  for (const group of board.groups) for (const {circle} of group.variants) {
+    const events=watches[circle.id] || [];
+    for (const event of events) {
+      if (event.type || event.stock!=='sold' || !postUrl(event.source)) continue;
+      const key=productKey(event);
+      const product=group.products.find(p=>productKey(p)===key);
+      if (product ? product.stock!=='sold' || product.stockAt>event.at :
+          !event.unlisted || events.some(e=>!e.type && productKey(e)===key && e.at>event.at)) continue;
+      alerts.set(group.key+':'+key,{...event,title:[group.name,group.booth].filter(Boolean).join(' · ')});
+    }
+  }
+  const control=ui.mode==='day' && (token || liveEdition())?
+    mini(tr('Manage X sync')+' · '+tr(ui.monitor?'On':'Off'),'monitor'):'';
+  if (!alerts.size) return control?'<div class="actions">'+control+'</div>':'';
+  const rows=[...alerts.values()].sort((a,b)=>b.at-a.at).map(e=>'<div class="update">'+stockBadge(e,true)+
+    '<div class="update-body"><strong>'+esc(e.title)+'</strong><p>'+esc(e.name)+' · <a href="'+esc(postUrl(e.source))+
+    '" target="_blank" rel="noopener noreferrer">'+tr('Original X post')+' ↗</a></p></div></div>');
+  return '<div class="route-stock-alerts" role="status">'+control+rows.slice(0,2).join('')+
+    (rows.length>2?'<details><summary>'+tr('Stock updates')+' ('+rows.length+')</summary>'+rows.slice(2).join('')+'</details>':'')+'</div>';
 }
 function updateList(limit,linkToRoute=false) {
   const list = notices().slice(0,limit);
@@ -1887,14 +1916,14 @@ function taskControls(circle,product,board) {
     const mine=product.routeLines.filter(l=>l.buyer===me()).reduce((sum,l)=>sum+l.qty,0);
     return '<div class="task-controls">'+(product.openQty?control('Claim purchase','claim'):'')+
       (mine?pill(tr('Assigned to me')+' × '+mine,'green')+control('Release assignment','release'):'')+
-      (product.routeLines.some(l=>l.buyer && l.buyer!==me())?control('Request handover','ask'):'')+'</div>';
+      (product.routeLines.some(l=>l.buyer && l.buyer!==me())?control('Take over purchase','take'):'')+'</div>';
   }
   if (task?.buyer===me()) return '<div class="task-controls">'+pill(tr('Assigned to me'),'green')+(available?control('Release assignment','release'):'')+'</div>';
   if (!available || !board.people.some(person=>person.id===me() && person.activeDays.includes(circle.day))) return '';
   if (!product.buyer || !product.explicit || product.buyer===me()) {
     return '<div class="task-controls">'+control(product.shortfall?'Claim remaining purchase':'Claim purchase','claim')+'</div>';
   }
-  return product.buyer===me()?'':'<div class="task-controls">'+control(ui.mode==='day'?'Offer to buy on the way':'Request handover','ask')+'</div>';
+  return product.buyer===me()?'':'<div class="task-controls">'+control('Take over purchase','take')+'</div>';
 }
 function taskShortcut(board) {
   if (!token) return '';
@@ -2091,9 +2120,12 @@ function routeView(board) {
     (hasPlanningGroup()?mini(tr('Pick meetup point'),'outing-pick',ui.mapHall || open.map(exact).find(h=>floorView(h,EVENT)) || 'all',ui.day):'')+'</div>'+
     (gps && !gps.pending?'<p class="venue-caption" role="status">'+esc(districtMessage(gps.zone))+'</p>':'')+
     (meeting?.pin && meeting.pin.hall===ui.mapHall?'<p class="meet-caption">'+esc(tr('Meeting point')+' · '+meeting.time+' JST · '+pinLabel(meeting.pin,EVENT,ui.day))+'</p>':'');
-  const map=venuePanel(open,start,{meetingTools,zone:gps?.zone,meetingPin:meeting?.pin,aisles:local.aisles,returnButton:mapReturn?.toList?returnButton:'',hall:ui.mapHall,zoom:ui.mapZoom,pin:ui.mapPin,event:EVENT,browse:stop=>visits.get(stop.key)?.browse,meetingPoint:meeting?.point,risk:stop=>routeRisk(stop,buyer)},esc);
+  const claimable=token && buyer===me() && board.people.some(p=>p.id===me() && p.activeDays.includes(ui.day))?
+    sharedByBooth(board).filter(c=>c.products.some(unclaimedCount)).map(c=>({key:c.key,name:c.name,booth:c.booth,
+      location:locateBooth(c,EVENT),hall:c.hall,day:c.day})):null;
+  const map=venuePanel(open,start,{claimable,showClaims:claimMapScope===assignmentScope(),meetingTools,zone:gps?.zone,meetingPin:meeting?.pin,aisles:local.aisles,returnButton:mapReturn?.toList?returnButton:'',hall:ui.mapHall,zoom:ui.mapZoom,pin:ui.mapPin,event:EVENT,browse:stop=>visits.get(stop.key)?.browse,meetingPoint:meeting?.point,risk:stop=>routeRisk(stop,buyer)},esc);
   return '<div class="stack"><section class="card"><div class="card-head"><div><h2>'+tr('Event route')+'</h2><p>'+esc(dateLabel())+'</p></div><div class="actions">'+outings.actionBar()+'</div></div><div class="panel">'+selectors+
-    dayFilterNote()+guidePanel+taskShortcut(board)+(local.circles.some(c=>placementPending(c) && inheritedEdition(c))?
+    dayFilterNote()+routeStockAlerts(board)+guidePanel+taskShortcut(board)+(local.circles.some(c=>placementPending(c) && inheritedEdition(c))?
       '<div class="route-task-link">'+button(tr('Review carried-over circles'),'open-inherited')+'</div>':'')+outings.nextReminder(route)+'<div class="route-map" tabindex="-1" data-map-day="'+ui.day+'">'+map+'</div></div></section>'+outings.meetingsCard(board,ui.day)+(localDemo?'':supportCard(board))+
     '<section class="card route-checklist"><div class="card-head"><div><h2>'+tr('Today’s stops and shopping list')+'</h2><p>'+esc(dateLabel())+'</p></div></div><div class="panel">'+(checklist?routeSearch()+checklist:'<p class="empty">'+tr('No stops left to shop.')+'</p>')+'</div></section>'+(mapReturn?.toList?'':returnButton)+'</div>';
 }
@@ -2290,9 +2322,33 @@ function changeGroupQuantity(key,day,delta) {
 }
 let pendingAssignmentsFor='';
 const assignmentScope=()=>JSON.stringify([EVENT,snapshot?.team?.id,ui.day]);
+const boothOrder=new Intl.Collator('ja',{numeric:true,sensitivity:'variant'});
+function sharedByBooth(board) {
+  const hallRank=h=>({东:0,西:1,南:2}[h?.[0]] ?? 3)*100+(Number(h?.slice(1)) || 99);
+  return board.groups.filter(c=>c.shared).map(c=>({c,rank:hallRank(locateBooth(c,EVENT)?.hall || c.hall)}))
+    .sort((a,b)=>a.rank-b.rank || boothOrder.compare(a.c.booth || '￿',b.c.booth || '￿') ||
+      boothOrder.compare(a.c.name,b.c.name)).map(row=>row.c);
+}
+let claimMapScope='';
+function unclaimedCount(p) {
+  if (p.stock==='sold' || p.task?.requester) return 0;
+  return p.routeLines?p.openQty:p.explicit && p.buyer?0:purchaseTotals(p.lines).remaining;
+}
+function mapClaimDetails(key,day) {
+  const board=stateBoard(day);
+  const c=board.groups.find(c=>c.shared && c.key===key);
+  const products=c?.products.filter(unclaimedCount);
+  if (!token || !products?.length) return flash(tr('The purchase assignment changed. Check the latest details.'));
+  const hall=locateBooth(c,EVENT)?.hall || c.hall;
+  modal(c.name,'<p class="form-note">'+esc([dateLabel(day),hall && zoneLabel(hall),c.booth].filter(Boolean).join(' · '))+'</p>'+
+    products.map(p=>'<div class="purchase">'+teamProductThumb(c,p)+'<div class="grow"><strong>'+esc(p.name)+'</strong><p>'+
+      esc(tr('Unassigned')+' × '+unclaimedCount(p)+(p.price!=null?' · '+yen(p.price):''))+'</p>'+
+      pendingAssignments(p).filter(l=>!l.buyer).map(l=>assignmentRow(board.people,l.owner,l.qty,'',false)).join('')+
+      mini(tr('Claim purchase'),'task-claim',purchaseTaskKey(c,p),day)+'</div></div>').join(''));
+}
 function teamView(board) {
   if (localDemo && !local.demoGroup) return '';
-  const shared=board.groups.filter(c=>c.shared).sort((a,b)=>priorityRank(a.priority)-priorityRank(b.priority));
+  const shared=sharedByBooth(board);
   const catalog=hasPlanningGroup() && shared.length?'<section class="card"><div class="card-head"><div><h2>'+tr('Circles shared with the group')+'</h2><p>'+esc(dateLabel())+'</p></div></div><div class="panel">'+
     shared.map(sharedCircleRow).join('')+'</div></section>':'';
   const ownRoute=routeForDate(ui.day,board,me()).open;
@@ -2304,7 +2360,7 @@ function teamView(board) {
   for (const c of shared) for (const p of c.products) {
     if (p.stock==='sold' || purchaseTotals(p.lines).remaining<=0) continue;
     if (p.task?.requester) pendingItems.set(p,'Handover pending');
-    else if (p.routeLines?p.openQty:!p.explicit || !p.buyer) pendingItems.set(p,'Unassigned');
+    else if (unclaimedCount(p)) pendingItems.set(p,'Unassigned');
   }
   if (!pendingItems.size || pendingAssignmentsFor!==assignmentScope()) pendingAssignmentsFor='';
   const filtered=!!pendingAssignmentsFor;
@@ -3063,6 +3119,46 @@ function dailyItems(items,day) {
     return !date || Number(date[1])!==edition.month || !edition.dates.includes(Number(date[2])) || edition.dates[day-1]===Number(date[2]);
   });
 }
+function uniqueProfileValue(values,account) {
+  const names=new Set(values.map(value=>cleanName(value || '')).filter(name=>name && !accountLabel(name,account)));
+  return names.size===1?[...names][0]:'';
+}
+async function repairMultiDayProfiles(planner,profile) {
+  const active=()=>local===planner && viewer?.id===profile && !backupRestoring;
+  if (!active()) return;
+  const byAccount=new Map();
+  for (const c of planner.circles) {
+    const account=handle(c.x);
+    if (!account || !c.day || inheritedEdition(c) || c.reviewBooth) continue;
+    if (!byAccount.has(account)) byAccount.set(account,[]);
+    byAccount.get(account).push(c);
+  }
+  let changed=false,share=false;
+  for (const [account,rows] of byAccount) {
+    if (rows.length<2 || new Set(rows.map(c=>c.day)).size!==rows.length) continue;
+    const name=uniqueProfileValue(rows.map(c=>c.name),account);
+    const artist=uniqueProfileValue(rows.map(c=>c.artist),account);
+    const source=rows.find(c=>c.personalCover?.url && !c.placementImage && !c.bookCover &&
+      (name || c.avatarCover) && localArtworkBlob('circle',c.id) && !menuPages(c).some(p=>p.url===c.personalCover.url));
+    for (const c of rows) {
+      if (!active()) return;
+      if (name && (!c.name || accountLabel(c.name,account))) { c.name=name; changed=true; share ||= c.shared; }
+      if (artist && (!c.artist || accountLabel(c.artist,account))) { c.artist=artist; changed=true; share ||= c.shared; }
+      if (!source || c===source || c.cover || c.personalCover || c.previewChange || localArtwork('circle',c.id) ||
+          menuPages(c).some(p=>p.url===source.personalCover.url)) continue;
+      const cover=source.personalCover, blob=localArtworkBlob('circle',source.id);
+      const current=()=>active() && planner.circles.includes(c) && planner.circles.includes(source) &&
+        handle(c.x)===account && handle(source.x)===account && source.personalCover===cover && !c.cover && !c.personalCover && !c.previewChange;
+      if (!blob || !await saveArtworkBatch(new Map([['circle:'+c.id,blob]]),()=>current() && !localArtwork('circle',c.id)).catch(()=>false) || !current()) continue;
+      c.personalCover={...cover};
+      c.personalCoverSource=source.personalCoverSource || '';
+      c.recentCover=true;
+      if (source.avatarCover) c.avatarCover=true;
+      changed=true;
+    }
+  }
+  if (changed && active()) modify(share,false);
+}
 function artworkForDay(result,day) {
   if (!result || result.placementConflict) return result;
   if (!day && result.placements?.length) day=result.placement?.day;
@@ -3072,14 +3168,21 @@ function artworkForDay(result,day) {
   if (!entry && (!sheet || result.placement?.day && result.placement.day!==day)) {
     return result.menuDay===day?{...result,items:dailyItems(result.items,day)}:result;
   }
-  const dated=entry?{...result,placement:entry.placement,placementSource:entry.source,circleName:entry.circleName,
-    matchedCircleNames:entry.circleName?[entry.circleName]:[]}:result;
+  const commonName=uniqueProfileValue([result.circleName,...(result.placements || []).map(e=>e.circleName)],result.account);
+  const circleName=entry?.circleName && !accountLabel(entry.circleName,result.account)?entry.circleName:commonName;
+  const dated=entry?{...result,placement:entry.placement,placementSource:entry.source,circleName,
+    matchedCircleNames:circleName?[circleName]:[]}:result;
   if (result.placement?.day===day && (!result.menuDay || result.menuDay===day) &&
       (!sheet || postNumber(sheet.source)<=postNumber(result.source))) {
     return {...dated,items:dailyItems(result.items,day)};
   }
   const same=sheet && sheet.source===result.source;
-  return {...dated,cover:undefined,coverSource:undefined,catalogLink:undefined,linkedMenuPost:undefined,
+  const reusable=entry && result.cover && !result.placementImage && !result.bookCover &&
+    (result.avatarCover || commonName && !menuPages(result).some(p=>p.url===result.cover.url));
+  const cover=reusable?result.cover:entry && profilePhoto(result.accountCover?.url)?result.accountCover:undefined;
+  return {...dated,cover,coverSource:reusable?result.coverSource:undefined,coverChoices:undefined,coverPlacement:undefined,
+    avatarCover:!!cover && (!reusable || !!result.avatarCover),recentCover:!!cover && (!reusable || !!result.recentCover),
+    placementImage:false,bookCover:false,catalogLink:undefined,linkedMenuPost:undefined,
     menuPlacement:sheet?.menuPlacement,menuDay:sheet?.day,source:sheet?.source,menuArt:sheet?.menuArt,
     items:dailyItems(same?result.items:sheet?.items,day),unchanged:same && result.unchanged,
     analysisIssue:same?result.analysisIssue:undefined,analysisRetryAt:same?result.analysisRetryAt:undefined,
@@ -3735,7 +3838,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
               if (!conflict && !result.placementConflict && !circle.shared && !circle.day && eventDays.includes(result.menuDay)) circle.day=result.menuDay;
               const confirmed=[result.placement,result.menuPlacement].some(p=>p?.day===circle.day && p.hall && p.booth);
               const fillName=!conflict && !result.searchError && cleanName(result.circleName) &&
-                accountLabel(circle.name,result.account) && !accountLabel(result.circleName,result.account) &&
+                (!circle.name || accountLabel(circle.name,result.account)) && !accountLabel(result.circleName,result.account) &&
                 (!circle.shared || (sameAccount && confirmed && /[ab]$/i.test(circle.booth) && circle.hall));
               if (fillName) circle.name=cleanName(result.circleName);
               if (circle.shared && (fillName || beforeArtist!==circle.artist)) modify(true,false);
@@ -3893,6 +3996,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
   } finally {
     if (artworkBatch===run) {
       artworkBatch=null;
+      await repairMultiDayProfiles(scope,profile);
       if (bulk && scope===local && viewer?.id===profile) {
         checkpointBatch();
         if (!remaining.size) {
@@ -4562,6 +4666,12 @@ function findTask(key,day,board=stateBoard(day)) {
 function handoverNotice(task,board=stateBoard(task.day)) {
   const {circle,product}=findTask(task.key,task.day,board);
   if (!product) return;
+  if (task.taken) {
+    const {to,lines}=task.taken;
+    return {title:tr('{name} took over from you',{name:person(board.people,to)}),
+      place:dateLabel(task.day)+' · '+circle.name,item:product.name+' × '+lines.reduce((sum,l)=>sum+l.qty,0),
+      members:lines.map(l=>person(board.people,l.lineId.split(':')[0])+' × '+l.qty).join(' · ')};
+  }
   const lines=handoverLines(product);
   let title;
   if (task.requester) {
@@ -4581,7 +4691,7 @@ function refreshHandoverNotices() {
   const panel=dialog.querySelector('[data-handover-notices]');
   if (!panel) return;
   const boards=new Map();
-  const tasks=teamTasks().filter(t=>t.requester?t.target===me() || t.requester===me():t.notify===me())
+  const tasks=teamTasks().filter(t=>t.requester?t.target===me() || t.requester===me():t.notify===me() && t.outcome!=='take').concat(takeoverAlerts())
     .sort((a,b)=>Number(b.target===me())-Number(a.target===me()) || Number(!!b.requester)-Number(!!a.requester) || b.updatedAt-a.updatedAt);
   const cards=tasks.map(task=>{
     if (!boards.has(task.day)) boards.set(task.day,stateBoard(task.day));
@@ -4591,7 +4701,7 @@ function refreshHandoverNotices() {
       '<span><b>'+esc(detail.title)+'</b><small>'+esc(detail.place)+'</small><strong>'+esc(detail.item)+'</strong>'+
       (detail.members?'<small>'+esc(detail.members)+'</small>':'')+'</span>'+icon('chevron')+'</button>';
   }).join('');
-  const html=cards?'<h3 class="subheading">'+tr('Handover request')+'</h3>'+cards:'';
+  const html=cards?'<h3 class="subheading">'+tr('Purchase handovers')+'</h3>'+cards:'';
   const next=panel.cloneNode(false);
   next.innerHTML=html;
   if (!panel.isEqualNode(next)) panel.replaceChildren(...next.childNodes);
@@ -4631,7 +4741,7 @@ function focusHandover(key,scroll) {
 }
 function openTaskAlert(day,at) {
   if (!at) return act('task-day',day);
-  const matches=teamTasks().filter(t=>t.day===day && t.updatedAt===at && (t.target===me() || t.notify===me()));
+  const matches=teamTasks().filter(t=>t.outcome!=='take').concat(takeoverAlerts()).filter(t=>t.day===day && t.updatedAt===at && (t.target===me() || t.notify===me()));
   if (matches.length===1) return openHandover(matches[0].key,day);
   if (!dialog.open) return act('notices');
 }
@@ -4647,10 +4757,10 @@ function restoreTaskStop({key,day}) {
 function purchaseTaskForm(action,key,day) {
   const {circle,product,board}=findTask(key,day);
   const task=teamTasks().find(task=>task.day===day && task.key===key);
-  const label=tr({claim:'Claim purchase',ask:'Request handover',accept:'Approve handover',decline:'Decline',cancel:'Withdraw request',release:'Release assignment'}[action]);
+  const label=tr({claim:'Claim purchase',take:'Take over purchase',accept:'Approve handover',decline:'Decline',cancel:'Withdraw request',release:'Release assignment'}[action]);
   const note=tr({
     claim:'Choose how many to buy for each member. These quantities go on your route and are filled in first when recording purchases.',
-    ask:'Choose whose copies to take over. The current buyer keeps them until approval.',
+    take:'Selected copies move to your route immediately. The previous buyer will be notified.',
     accept:'Only the copies shown above will move. Past purchases and costs stay unchanged.',
     decline:'Declining keeps the current assignment.',
     cancel:'Withdrawing keeps the current assignment.',
@@ -4658,7 +4768,7 @@ function purchaseTaskForm(action,key,day) {
   }[action]);
   if (!product) throw Error(tr('The buyer for this item has changed.'));
   const remaining=purchaseTotals(product.lines).remaining;
-  const claim=action==='claim',ask=action==='ask',picking=claim || ask;
+  const claim=action==='claim',ask=action==='take',picking=claim || ask;
   const pending=pendingAssignments(product);
   const others=new Map();
   if (ask) for (const l of pending) if (l.buyer && l.buyer!==me()) others.set(l.buyer,(others.get(l.buyer)||0)+l.qty);
@@ -5345,6 +5455,12 @@ async function act(action,target,day=ui.day) {
     }
   }
   else if (action==='map-gps') { if (!mapGPS?.pending) locateOnMap(); }
+  else if (action==='map-claims') {
+    claimMapScope=claimMapScope===assignmentScope()?'':assignmentScope();
+    render();
+    root.querySelector('[data-action=map-claims]')?.focus({preventScroll:true});
+  }
+  else if (action==='map-claim') mapClaimDetails(target,day);
   else if (action==='map-hall') { ui.mapHall=target; ui.mapZoom=1; ui.mapPin=null; render(); }
   else if (action==='aisle-undo') {
     const hall=root.querySelector('.venue-viewport')?.dataset.hall;
@@ -5431,7 +5547,7 @@ async function act(action,target,day=ui.day) {
   else if (action.startsWith('settlement-')) {
     settlementForm(action.slice('settlement-'.length),target);
   } else if (action==='notices') {
-    ui.seen=Date.now(); render();
+    ui.seen=Date.now(); persist(); render();
     const incoming=supportRequests().filter(supportVisible);
     const links=incoming.map(r=>'<div class="payment"><div class="grow"><strong>'+esc(r.requester===me()?tr('My cash request'):r.requesterName+(' '+tr('Request cash')))+'</strong><p>'+esc(DAYS[r.day-1]+' · '+zoneLabel(r.zone)+' · '+supportStatuses[r.status])+'</p></div>'+button(tr('View request'),'support-day',{id:r.day})+'</div>').join('');
     modal(tr('Notifications'),'<section data-handover-notices aria-live="polite"></section><section data-quota-notices></section>'+(links?('<h3 class="subheading">'+tr('Cash help')+'</h3>')+links+'<div class="rule"></div>':'')+('<h3 class="subheading">'+tr('Today’s booth and stock updates')+'</h3>')+updateList(100,true));
@@ -6104,10 +6220,10 @@ dialog.addEventListener('submit',async event=>{
         request.allocations=context.claimIds.map(lineId=>({lineId,qty:Number(field('claim-'+lineId))})).filter(row=>row.qty);
         if (!request.allocations.length) throw Error(tr('Select at least one unit.'));
       }
-      if (request.action==='ask' && field('target')) request.buyer=field('target');
+      if (request.action==='take' && field('target')) request.buyer=field('target');
       await teamMutation('purchase-task',request);
-      if (context.purchaseTask.action==='claim') restoreTaskStop(context.purchaseTask);
-      finish(tr({claim:'Purchase claimed.',ask:'Handover requested.',accept:'Handover approved.',decline:'Handover declined.',cancel:'Handover withdrawal confirmed.',release:'Assignment released.'}[context.purchaseTask.action]));
+      if (['claim','take'].includes(request.action)) restoreTaskStop(context.purchaseTask);
+      finish(tr({claim:'Purchase claimed.',take:'Purchase taken over. Previous buyer notified.',accept:'Handover approved.',decline:'Handover declined.',cancel:'Handover withdrawal confirmed.',release:'Assignment released.'}[context.purchaseTask.action]));
     } else if (type==='settlement') {
       await teamMutation('settlement',context.settlement);
       finish(tr({send:'Payment recorded. Waiting for the recipient to confirm.',confirm:'Receipt confirmed and balance updated.',cancel:'Payment record cancelled.'}[context.settlement.action]));
@@ -6625,6 +6741,7 @@ function openViewer(profile) {
   ui.day=eventDays.includes(saved.day)?saved.day:defaultDay;
   // Keep undated imports discoverable, but discard stale all-days filters on a dated list.
   ui.allCircles=saved.allCircles!==false && local.circles.some(circle=>!circle.day);
+  ui.seen=Number(saved.seen) || 0;
   ui.monitor=!!saved.monitor;
   ui.sortColumn=Object.hasOwn(sortColumns,saved.sortColumn)?saved.sortColumn:'';
   ui.sortDesc=!!saved.sortDesc;
@@ -6649,6 +6766,7 @@ function openViewer(profile) {
   // before scheduling any network work, including when launched offline.
   const planner=local;
   artworkReady=loadArtwork(viewer).then(async()=>{
+    await repairMultiDayProfiles(planner,profile.id);
     let repairing=false;
     for (const circle of planner.circles) {
       if (local!==planner || viewer?.id!==profile.id || backupRestoring) return;

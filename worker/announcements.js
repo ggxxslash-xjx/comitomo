@@ -12,7 +12,7 @@ export function conflictsWithComitia(post,event) {
 export const menuWords=/品書き|おしながき|おし書き|お品がき|オシナガキ|お品書|頒布(?:物|品)?\s*(?:の\s*)?(?:一覧|リスト|メニュー|menu(?![a-z]))/i;
 export const menuPreview=/今夜公開予定|後日公開|作成中|準備中|後日.{0,6}公開|頒布(?:物|品)?[^\n]{0,16}(?:公開予定|投稿予定|明日公開)/i;
 const stockSignals={
-  sold:/完売(?!間近|寸前|しそう|見込|まで)|売り切(?!れそう)|品切(?!れそう)|売切|售罄|切货|(?<!almost )sold[ -]?out(?! soon)/i,
+  sold:/(?:無|な)くなりました|完売(?!間近|寸前|しそう|見込|まで)|売り切(?!れそう)|品切(?!れそう)|売切|售罄|切货|(?<!almost )sold[ -]?out(?! soon)/i,
   low:/残り|残部|残少|僅少|在庫少|完売間近|あと(?:わずか|少し)|少量|告急|low stock|almost sold out|few left/i,
   limited:/限数|制限|一人|ひとり|一会計|\d\s*限|限购|per person|purchase limit/i,
   available:/補充|再入荷|在庫復活|解除|restock|back in stock|limit lifted/i
@@ -47,10 +47,23 @@ function onEventDate(post,event,day) {
 }
 export function announcementDay(post,event,day) {
   const named=menuEditions(post.text);
-  const days=[...post.text.normalize('NFKC').matchAll(/(?:第\s*)?([123])\s*日目/g)];
-  return !conflictsWithComitia(post,event) && (named.includes(event) || !named.length && onEventDate(post,event,day)) && !days.some(match=>Number(match[1])!==day) &&
+  const days=[...post.text.normalize('NFKC').matchAll(/(?:第\s*)?([123一二三])\s*日目/g)];
+  return !conflictsWithComitia(post,event) && (named.includes(event) || !named.length && onEventDate(post,event,day)) && !days.some(match=>(Number(match[1]) || ' 一二三'.indexOf(match[1]))!==day) &&
     (!onEventDate(post,event) || onEventDate(post,event,day));
 }
+// A later date can introduce a separate statement about remaining stock.
+export function watchPostForDay(post,event,day) {
+  if (!Number.isFinite(Date.parse(post.at))) return;
+  if (announcementDay(post,event,day)) return post;
+  if (!onEventDate(post,event,day) || conflictsWithComitia(post,event) ||
+      menuEditions(post.text).some(id=>id!==event)) return;
+  const text=post.text.normalize('NFKC');
+  const next=text.search(/(?<=[。!、,\n])\s*(?:第\s*)?[123一二三]\s*日目/);
+  if (next<1) return;
+  const current={...post,text:text.slice(0,next).trim()};
+  if (stockSignals.sold.test(current.text) && announcementDay(current,event,day)) return current;
+}
+export const newBooksSold=text=>/^新刊[はが]?(?:全部|すべて|全て|全種)[がは]?(?:(?:無|な)くなりました|完売(?:しました|です)?)(?:[!。\s]+すみません)?[!。\s]*$/u.test(text.normalize('NFKC').trim());
 const sourceOf=post=>'https://x.com/i/web/status/'+post.id;
 const eventBase=post=>({source:sourceOf(post),at:Date.parse(post.at)});
 function evidencePost(posts,update) {
@@ -66,7 +79,8 @@ function compactLimits(text) {
 // A short onsite clause can be resolved without guessing a title when exactly
 // one known product matches its category. Leave ambiguous categories to review.
 function stockClause(clause,known) {
-  const match=clause.trim().match(/^(.{1,48}?)(?:の数)?[はもが]?(?:残り(?:少|わずか|僅)|完売(?:しました|です|！|!|$))/u);
+  clause=clause.trim().replace(/(?:無|な)くなりました$/,'完売しました');
+  const match=clause.match(/^(.{1,48}?)(?:の数)?[はもが]?(?:残り(?:少|わずか|僅)|完売(?:しました|です|！|!|$))/u);
   if (!match) return;
   const [,subject]=match;
   const stock=clause.includes('完売')?'sold':'low';
@@ -104,13 +118,19 @@ function contradictsSellout(text,name) {
     named.some(sentence=>/まだあり|在庫あり|残って|残り.{0,3}(?:少|わずか)|[1-9]\d?限(?!定|月)|販売中|頒布中/.test(sentence));
 }
 export function watchObservations(posts,known,items,booth,event,day) {
-  const valid=posts.filter(post=>announcementDay(post,event,day) && Number.isFinite(Date.parse(post.at)));
+  const valid=posts.map(post=>watchPostForDay(post,event,day)).filter(Boolean);
   const events=[];
   for (const post of valid.filter(post=>onEventDate(post,event,day))) {
     for (const line of post.text.normalize('NFKC').split(/\n/)) {
       if (/昨日|明日|予定.*限|限.*予定|通販|だった|解除|かも|ではありま|ではな|じゃな|[?？]|[「」]/.test(line)) continue;
       for (const clause of line.split(/[、。！!]/)) {
         if (/通販|もし|そう|ではな|ていま[せん]|見込|間近|次第|したら|しそう|残り.*完売/.test(clause)) continue;
+        if (newBooksSold(clause)) {
+          const books=known.filter(p=>p.kind==='single' && /^新刊(?!セット)/.test(p.name) && !/セット|グッズ|既刊/.test(p.name));
+          for (const item of books.length?books:[{name:'新刊',kind:'single',unlisted:true}])
+            events.push({...item,stock:'sold',limit:null,...eventBase(post)});
+          continue;
+        }
         const stock=stockClause(clause,known);
         if (stock) events.push({...stock,...eventBase(post)});
       }

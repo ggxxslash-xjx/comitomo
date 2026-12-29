@@ -1,5 +1,12 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Take over purchases directly, find unassigned booths on the map and sort by booth. Improved stock alerts and multi-day circle details.": ["購入担当を直接引き継ぎ、地図で未担当のサークルを探せます。グループを配置順に並べ、完売通知と複数日参加の情報を改善しました。", "代买可直接接手，地图可查看待领取社团，拼团清单按馆号和摊位排序。改进切货提醒和跨日社团资料。", "代買可直接接手，地圖可查看待領取社團，拼團清單按館號和攤位排序。改進售罄提醒和跨日社團資料。", "Take over purchases directly, find unassigned booths on the map and sort by booth. Improved stock alerts and multi-day circle details.", "구매 담당을 바로 인계받고 지도에서 미배정 부스를 확인하세요. 부스 순 정렬, 품절 알림과 여러 날 참가하는 서클 정보를 개선했습니다."],
+  "Show unclaimed group booths": ["担当募集中のスペースを表示", "显示待领取拼团社团", "顯示待領取團購社團", "Show unclaimed group booths", "미배정 그룹 부스 표시"],
+  "Purchase taken over. Previous buyer notified.": ["引き継ぎました。元の担当者に通知しました。", "已接手，已通知原代买人。", "已接手，已通知原代購人。", "Purchase taken over. Previous buyer notified.", "인수 완료. 이전 담당자에게 알림을 보냈습니다."],
+  "Selected copies move to your route immediately. The previous buyer will be notified.": ["選んだ分はすぐに自分のルートに移り、元の担当者に通知されます。", "所选份数立即转入你的路线，并通知原代买人，无需对方确认。", "所選份數會立即轉入你的路線，並通知原代購人，無需對方確認。", "Selected copies move to your route immediately. The previous buyer will be notified.", "선택한 수량이 내 경로로 바로 이동하고 이전 담당자에게 알림을 보냅니다."],
+  "{name} took over from you": ["{name}さんが引き継ぎました", "{name} 已接手你的代买", "{name} 已接手你的代購", "{name} took over from you", "{name}님이 대신 구매합니다"],
+  "Take over purchase": ["引き継ぐ", "直接接手", "直接接手", "Take over purchase", "바로 인수"],
+  "Purchase handovers": ["購入担当の変更", "代买交接", "代購交接", "Purchase handovers", "구매 인계"],
   "Event route opens at the selected day. Mark sold-out items at each stop.": ["当日ルートを開くと選択中の日付が表示され、各スペースで完売を登録できます。", "当日路线打开时定位到所选日期，每站可直接标记切货。", "當日路線開啟時定位到所選日期，每站可直接標記售罄。", "Event route opens at the selected day. Mark sold-out items at each stop.", "당일 경로를 열면 선택한 날짜가 표시되며 각 부스에서 품절을 표시할 수 있습니다."],
   "Check sold-out items. Uncheck to restore. Only your route changes.": ["完売した商品にチェックを入れ、再入荷したら外してください。自分のルートだけに反映されます。", "勾选切货商品，取消勾选可恢复有货。只更新你的路线。", "勾選售罄商品，取消勾選可恢復有貨。只更新你的路線。", "Check sold-out items. Uncheck to restore. Only your route changes.", "품절 상품을 선택하고 재입고되면 선택을 해제하세요. 내 경로에만 반영됩니다."],
   "Open handover notifications to jump to the requested item.": ["引き継ぎ申請の通知から対象商品に直接移動できます。", "点接手申请通知，直接跳到对应日期和商品。", "點選接手申請通知，直接跳到對應日期和商品。", "Open handover notifications to jump to the requested item.", "인수 신청 알림에서 해당 상품으로 바로 이동할 수 있습니다."],

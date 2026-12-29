@@ -220,12 +220,25 @@ function aisleControls(hall,rules) {
     '</select>'+(marks.length?'<button class="mini-btn" data-action="aisle-undo">'+t('Undo last mark')+'</button>':'')+'</div></details>';
 }
 
-function detailed(hall,route,zoom,pin,event,risk,mark='',picker=false) {
+function detailed(hall,route,zoom,pin,event,risk,mark='',picker=false,claims=[],escape=String) {
   const plan=floorView(hall,event);
   const width=plan.view[2], height=plan.view[3];
   const [sx,sy,sw,sh]=regionBounds(plan.region,event);
   const radius=Math.max(5,width/57);
   const markers = route.mapped.filter(({location})=>location?.hall===hall);
+  const occupied=new Map();
+  for (const {location} of markers) {
+    const key=location.point.join();
+    occupied.set(key,(occupied.get(key)||0)+1);
+  }
+  const plus=claims.filter(c=>c.location?.hall===hall).map(c=>{
+    const [x,y]=c.location.point, key=c.location.point.join();
+    const n=occupied.get(key)||0;
+    occupied.set(key,n+1);
+    const cx=x+(x>plan.view[0]+width/2?-1:1)*n*radius*1.9;
+    return '<g class="venue-marker claim-pin" data-action="map-claim" data-id="'+escape(c.key)+'" role="button" tabindex="0" aria-label="'+
+      escape(t('Claim purchase')+' · '+c.booth+' '+c.name)+'"><circle cx="'+cx+'" cy="'+y+'" r="'+radius+'"/><text x="'+cx+'" y="'+y+'" font-size="'+radius*1.55+'">+</text></g>';
+  }).join('');
   let prevPoint = '';
   if (route.initial?.hall===hall) {
     const [x,y]=route.initial.point;
@@ -244,7 +257,7 @@ function detailed(hall,route,zoom,pin,event,risk,mark='',picker=false) {
       return (tick ? line([tick,[x,y]],'venue-table-pointer') : '')+
         '<g class="venue-marker'+(index===1?' first':'')+(urgency?' stock-'+urgency:'')+'" data-action="map-stop" data-id="'+index+'" role="button" tabindex="0" aria-label="'+t('Stop {number}',{number:index})+'"><circle cx="'+pointX+'" cy="'+y+'" r="'+radius+'"/><text x="'+pointX+'" y="'+y+'" font-size="'+radius*1.25+'">'+index+'</text></g>';
     }).join('')+
-    route.rules.filter(r=>r.hall===hall).map(({point:[x,y],mode})=>
+    plus+route.rules.filter(r=>r.hall===hall).map(({point:[x,y],mode})=>
       '<g class="aisle-mark" transform="translate('+x+' '+y+')"><circle r="'+aisleRadius+'"/><text font-size="'+aisleRadius*1.8+'">'+aisleSymbols[mode]+'</text></g>').join('')+
     (pin?.hall===hall?'<circle class="venue-start" cx="'+pin.point[0]+'" cy="'+pin.point[1]+'" r="'+radius+'"/>':'')+
     (picker?'<g class="meet-entry" transform="translate('+plan.entry.join(' ')+')"><circle r="'+radius+'"/>'+
@@ -258,6 +271,19 @@ export function venuePanel(stops,start,options,escape) {
   const mark=stop=>({limited:t('Purchase limit'),low:t('Low stock')}[risk(stop)] || '');
   const hall=options.hall || route.mapped.find(p=>p.location)?.location.hall || 'all';
   const selection=mapMarker(options.meetingPin,hall,event);
+  const claims=options.showClaims && options.claimable || [];
+  const extra=new Map();
+  for (const c of claims) {
+    const key=c.location?.hall || c.hall;
+    extra.set(key,(extra.get(key)||0)+1);
+  }
+  const claimPanel=options.claimable?'<div class="claim-map"><button type="button" data-action="map-claims" aria-pressed="'+!!options.showClaims+'">'+
+    '<span aria-hidden="true">+</span>'+escape(t('Show unclaimed group booths'))+' · '+options.claimable.length+'</button>'+
+    (claims.length?'<div class="venue-stops">'+claims.filter(c=>hall==='all' || !c.location || c.location.hall===hall).map(c=>
+      '<button type="button" class="venue-stop-chip" data-action="map-claim" data-id="'+escape(c.key)+'">'+
+      escape([c.location?floorLabel(c.location.hall):t('· Not located'),c.booth,c.name].filter(Boolean).join(' · '))+'</button>').join('')+
+      '</div>'+(hall!=='all' && claims.some(c=>c.location && c.location.hall!==hall)?
+        '<button type="button" class="mini-btn" data-action="map-hall" data-id="all">'+escape(t('All halls'))+' · '+claims.length+'</button>':''):'')+'</div>':'';
   const choices = ['all',...hallsFor(event)];
   const counts=new Map([['all',route.mapped.length]]);
   for (const {location,stop} of route.mapped) {
@@ -269,13 +295,13 @@ export function venuePanel(stops,start,options,escape) {
   const pending=route.mapped.filter(({location})=>hall==='all' || !location || location.hall===hall);
   const expires=route.rules.length?Math.min(...route.rules.map(r=>r.until)):0;
   return ('<div class="venue-panel"'+(expires?' data-aisle-expiry="'+expires+'"':'')+'><div class="venue-controls"><label>'+t('Map area')+'<select id="venue-hall">')+
-    choices.map(choice=>'<option value="'+choice+'"'+(choice===hall?' selected':'')+'>'+(choice==='all'?t('All halls'):floorLabel(choice))+' ('+(counts.get(choice)||0)+')</option>').join('')+
+    choices.map(choice=>'<option value="'+choice+'"'+(choice===hall?' selected':'')+'>'+(choice==='all'?t('All halls'):floorLabel(choice))+' ('+(counts.get(choice)||0)+')'+(extra.has(choice)?'  +'+extra.get(choice):'')+'</option>').join('')+
     '</select></label>'+
     (hall==='all'?'':('<div class="venue-zoom" aria-label="'+t('Map zoom')+'"><button type="button" class="mini-btn" data-action="map-zoom" data-id="-1" aria-label="'+t('Zoom out')+'"')+(options.zoom<=1?' disabled':'')+('>−</button><button type="button" class="mini-btn" data-action="map-zoom" data-id="1" aria-label="'+t('Zoom in')+'"')+(options.zoom>=4?' disabled':'')+'>+</button></div>')+
     '<a href="'+mapPage(hall,event)+('" target="_blank" rel="noopener noreferrer">'+t('Official map ↗')+'</a></div>')+
     (options.meetingTools || '')+(options.returnButton || '')+
     (hall==='all'?'':aisleControls(hall,route.rules))+
-    (hall==='all'?overview(route.visits,options.meetingPoint,options.zone,selection,event):detailed(hall,route,options.zoom,options.pin,event,risk,selection))+
+    (hall==='all'?overview(route.visits,options.meetingPoint,options.zone,selection,event):detailed(hall,route,options.zoom,options.pin,event,risk,selection,false,claims,escape))+claimPanel+
     (hall==='all' && route.visits.length>1?'<p class="venue-trail">'+route.visits.map(floorLabel).join(' → ')+'</p>':'')+
     (pending.length?('<div class="venue-stops" aria-label="'+t('Map stops')+'">')+pending.map(({stop,index,location})=>
       '<button type="button" class="venue-stop-chip" data-action="map-stop" data-id="'+index+'"><span>'+index+'</span><b>'+escape(stop.booth || t('Booth not set'))+'</b> '+escape(stop.name)+(options.browse?.(stop)?' · '+t('Browse only'):'')+(mark(stop)?'<small class="venue-stock">'+mark(stop)+'</small>':'')+(location?'':(' '+t('· Not located')))+'</button>').join('')+'</div>':'')+
