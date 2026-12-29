@@ -334,6 +334,16 @@ input[type=checkbox]:checked:after{content:'✓';color:white;font-size:14px;font
 .form-error{color:var(--red);font-size:.85rem}
 .product-list{margin-top:13px;border-top:1px solid var(--line);padding-top:10px}
 .toast{position:fixed;z-index:15;bottom:22px;right:24px;max-width:min(410px,calc(100vw - 24px));padding:12px 15px;border-radius:10px;background:#252949;color:white;box-shadow:0 8px 24px #25294935;font-size:.88rem;line-height:1.45}
+.handover-notice,.toast button{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:start;overflow-wrap:anywhere;font:inherit;color:inherit}
+.toast button{padding:0;background:none;border:0}
+.handover-notice{padding:12px;margin-bottom:8px;border-radius:12px;border:1px solid var(--line);background:white}
+.handover-notice.incoming{background:#f4f6ff;border-color:#c7ceff}
+.handover-notice span{display:grid;gap:3px;min-width:0}
+.handover-notice b,.handover-notice .icon{color:var(--blue)}
+.handover-notice small{color:var(--muted)}
+.handover-notice .icon,.toast .icon{flex:none}
+#team-tasks{scroll-margin-top:85px}
+.team-product:focus,.handover-detail:focus{outline:2px solid var(--blue);outline-offset:3px;background:#f4f6ff}
 .notice-indicator{width:8px;height:8px;border-radius:50%;background:#ff775d;position:absolute;right:7px;top:6px}
 @media (min-width:781px) and (max-width:1024px){
   .top-nav .nav-btn .icon,.mode-btn .icon{display:none}

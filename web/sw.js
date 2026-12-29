@@ -57,6 +57,7 @@ self.addEventListener('notificationclick',event=>{
   const data=event.notification.data || {};
   const day=data.supportDay ?? data.taskDay ?? data.meetingDay ?? data.stockDay;
   const type=data.supportDay?'cash':data.taskDay?'task':data.meetingDay?'meeting':'stock';
+  const taskAt=type==='task' && Number.isSafeInteger(data.taskAt)?data.taskAt:0;
   const edition=data.event==='C108'?'C108':'C109';
   if (!data.provider && ![1,2,3].includes(day)) return;
   event.notification.close();
@@ -66,10 +67,10 @@ self.addEventListener('notificationclick',event=>{
       return url.origin===self.location.origin && url.pathname.startsWith(basePath) && (url.searchParams.get('event')||'C109')===edition;
     });
     if (client) {
-      if (!data.provider) client.postMessage({type,day,event:edition});
+      if (!data.provider) client.postMessage({type,day,event:edition,...(taskAt?{taskAt}:{})});
       return client.focus();
     }
     if (data.provider) return self.clients.openWindow(basePath+'?event='+edition);
-    return self.clients.openWindow(basePath+'?event='+edition+'#'+(type==='cash'?'support':type)+'='+day);
+    return self.clients.openWindow(basePath+'?event='+edition+'#'+(type==='cash'?'support':type)+'='+day+(taskAt?'&at='+taskAt:''));
   }));
 });

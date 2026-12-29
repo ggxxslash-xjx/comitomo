@@ -382,7 +382,14 @@ const priorityBadge=value=>{
 const priorityOptions=value=>circlePriorities.map(label=>option(label,tr(priorityLabels[label]),value)).join('');
 const ticketOptions=value=>option('',tr('Ticket undecided'),value)+entryTickets.map(ticket=>option(ticket,ticketLabel(ticket),value)).join('');
 const placementPending=circle=>!circle.day || !!circle.inheritedFrom && !(circle.hall && circle.booth);
-const taskInbox=()=>teamTasks().filter(task=>task.target===me());
+function taskInbox(current,day) {
+  const boards=new Map(current?[[ui.day,current]]:[]);
+  return teamTasks().filter(task=>{
+    if (!task.requester || task.target!==me() || (day && task.day!==day)) return false;
+    if (!boards.has(task.day)) boards.set(task.day,stateBoard(task.day));
+    return !!findTask(task.key,task.day,boards.get(task.day)).product?.task?.requester;
+  });
+}
 function flash(message) {
   clearTimeout(timer);
   toast.textContent = message;
@@ -788,13 +795,18 @@ function applySnapshot(next) {
     (task.target===me() || task.notify===me()));
   for (const update of updates) {
     if (update.outcome==='accept' && update.notify===me()) restoreTaskStop(update);
-    const message=update.target===me()?tr('You have a handover request.'):
-      tr({accept:'Handover approved. Your route has been updated.',decline:'Handover request declined.',cancel:'Handover request withdrawn.'}[update.outcome]);
-    if (!message) continue;
+    const notice=handoverNotice(update);
+    if (!notice) continue;
+    const message=[notice.title,notice.item,notice.place].join(' · ');
     flash(message);
+    toast.innerHTML='<button type="button" data-action="handover-open" data-day="'+update.day+'" data-id="'+esc(update.key)+'">'+esc(message)+icon('chevron')+'</button>';
     if (typeof Notification!=='undefined' && Notification.permission==='granted') navigator.serviceWorker?.ready.then(reg=>
-      reg.showNotification(tr('Handover request'),{body:message,tag:'task:'+update.day+':'+update.key,icon:appBase+'hinata-192.png',data:{taskDay:update.day,event:EVENT}})
+      reg.showNotification(tr('Handover request'),{body:message,tag:'task:'+update.day+':'+update.key,icon:appBase+'hinata-192.png',data:{taskDay:update.day,taskAt:update.updatedAt,event:EVENT}})
     ).catch(()=>{});
+  }
+  if (dialog.open && dialog.querySelector('[data-handover-notices]')) {
+    refreshHandoverNotices();
+    refreshBell();
   }
   persist();
 }
@@ -965,9 +977,9 @@ function brandWithRelease() {
     '<button class="release-link" type="button" data-action="changelog" aria-haspopup="dialog" aria-controls="dialog"><strong>v'+releases[0].version+'</strong> '+tr('Changelog')+'</button></div>';
 }
 const isQuotaNotice=n=>n.type==='x-credits' || n.type==='x-site-limit';
-function bellIndicator() {
+function bellIndicator(board) {
   const supportUnread = supportRequests().some(r=>supportAttention(r) && r.updatedAt>ui.seen);
-  return supportUnread || taskInbox().length || local.notices.some(n=>isQuotaNotice(n)?!n.read:n.at>ui.seen) ? '<span class="notice-indicator"></span>' : '';
+  return supportUnread || taskInbox(board).length || local.notices.some(n=>isQuotaNotice(n)?!n.read:n.at>ui.seen) ? '<span class="notice-indicator"></span>' : '';
 }
 function eventDayHint() {
   return ui.mode==='prep' && eventDays.some(day=>eventClock(EVENT,day).live);
@@ -975,8 +987,8 @@ function eventDayHint() {
 function refreshDayHint() {
   root.querySelector('.mode-btn[data-id="day"]')?.classList.toggle('is-today',eventDayHint());
 }
-function heading() {
-  const notification=bellIndicator();
+function heading(board) {
+  const notification=bellIndicator(board);
   return '<header class="top"><div class="top-inner">'+brandWithRelease()+('<nav class="top-nav" aria-label="'+tr('Main navigation')+'">')+nav()+('</nav><div class="head-actions"><div class="mode" aria-label="'+tr('Mode')+'"><button type="button" class="mode-btn ')+(ui.mode==='prep'?'active':'')+'" data-action="mode" data-id="prep" aria-pressed="'+(ui.mode==='prep')+'">'+icon('clip')+(tr('Preparation')+'</button><button type="button" class="mode-btn ')+(ui.mode==='day'?'active':eventDayHint()?'is-today':'')+'" data-action="mode" data-id="day" aria-pressed="'+(ui.mode==='day')+'">'+icon('bolt')+(tr('Event day')+'</button></div><button type="button" class="icon-btn" aria-label="'+tr('Notifications')+'" data-action="notices">')+icon('bell')+notification+'</button></div></div></header>';
 }
 function summary(board,books) {
@@ -1036,6 +1048,9 @@ function refreshQuotaNotices() {
     if (document.visibilityState==='visible') local.notices.filter(isQuotaNotice).forEach(n=>n.read=true);
   }
   persist();
+  refreshBell();
+}
+function refreshBell() {
   const bell=root.querySelector('[data-action="notices"]');
   if (bell) {
     bell.querySelector('.notice-indicator')?.remove();
@@ -1839,14 +1854,19 @@ function assignmentRow(people,owner,qty,buyer,bought=false,sold=false) {
     esc(person(people,owner))+' × '+qty+'</span> <span aria-hidden="true">→</span> <strong>'+
     esc(who)+(bought?' · '+tr('Bought'):'')+'</strong></div>';
 }
+function handoverLines(product) {
+  const task=product.task;
+  if (!task?.requester) return [];
+  return pendingAssignments(product).filter(l=>l.buyer===task.target).flatMap(l=>{
+    const qty=task.transfer?task.transfer.find(r=>r.lineId===l.id)?.qty:l.qty;
+    return qty?[{owner:l.owner,qty}]:[];
+  });
+}
 function handoverRows(product,people) {
   const task=product.task;
   if (!task?.requester) return '';
-  const rows=pendingAssignments(product).filter(l=>l.buyer===task.target).map(l=>{
-    const qty=task.transfer?task.transfer.find(r=>r.lineId===l.id)?.qty:l.qty;
-    return qty?assignmentRow(people,l.owner,qty,task.requester):'';
-  }).join('');
-  return '<div class="handover-detail"><b>'+esc(tr('Requested transfer'))+' · '+
+  const rows=handoverLines(product).map(l=>assignmentRow(people,l.owner,l.qty,task.requester)).join('');
+  return '<div class="handover-detail" tabindex="-1"><b>'+esc(tr('Requested transfer'))+' · '+
     esc(person(people,task.target))+' → '+esc(person(people,task.requester))+'</b>'+rows+'</div>';
 }
 function taskControls(circle,product,board) {
@@ -1877,10 +1897,13 @@ function taskControls(circle,product,board) {
   return product.buyer===me()?'':'<div class="task-controls">'+control(ui.mode==='day'?'Offer to buy on the way':'Request handover','ask')+'</div>';
 }
 function taskShortcut(board) {
-  if (!token || (!taskInbox().some(task=>task.day===ui.day) && !board.groups.some(c=>c.shared && c.products.some(p=>p.stock!=='sold' && p.lines.some(l=>l.bought<l.qty))))) return '';
-  const incoming=taskInbox().filter(task=>task.day===ui.day).length;
-  const label=incoming?tr('View handover requests')+' · '+incoming:tr('See group items you can buy');
-  return '<div class="route-task-link">'+button(label,'nav',{id:'team',icon:'team'})+'</div>';
+  if (!token) return '';
+  const incoming=taskInbox(board,ui.day);
+  if (!incoming.length && !board.groups.some(c=>c.shared && c.products.some(p=>p.stock!=='sold' && p.lines.some(l=>l.bought<l.qty)))) return '';
+  const label=incoming.length?tr('View handover requests')+' · '+incoming.length:tr('See group items you can buy');
+  const link=incoming.length===1?button(label,'handover-open',{id:incoming[0].key,day:ui.day,icon:'team'}):
+    incoming.length?button(label,'notices',{icon:'bell'}):button(label,'nav',{id:'team',icon:'team'});
+  return '<div class="route-task-link">'+link+'</div>';
 }
 // Search is local to the displayed checklist. Never filter the route model:
 // stop numbers, map markers, purchases and the offline sheet use the full day.
@@ -2299,7 +2322,7 @@ function teamView(board) {
         const buyer=!p.routeLines && !p.explicit && p.buyer && remaining && p.stock!=='sold'?
           tr('Suggested buyer {name}',{name:person(board.people,p.buyer)}):'';
         const draft=pending.get(p.key);
-        return '<div class="purchase team-product" data-team-product="'+esc(purchaseTaskKey(c,p))+'">'+teamProductThumb(c,p)+'<div class="grow">'+marker+'<strong>'+esc(p.name)+' × '+wanted+'</strong>'+
+        return '<div class="purchase team-product" tabindex="-1" data-team-product="'+esc(purchaseTaskKey(c,p))+'">'+teamProductThumb(c,p)+'<div class="grow">'+marker+'<strong>'+esc(p.name)+' × '+wanted+'</strong>'+
           (buyer?'<p>'+esc(buyer)+'</p>':'')+
           (p.stock!=='sold' && (p.shoppingLines || p.lines).some(l=>l.owner===me() && l.buyer===me() && l.qty>l.bought && (p.routeLines?!l.claimed:!p.explicit))?
             '<p>'+esc(tr('Unclaimed copies stay on your route.'))+'</p>':'')+
@@ -2412,7 +2435,7 @@ function dayWorkspace(content) {
       '<span>'+icon('pin')+tr('My starting hall')+' · '+esc(start?zoneLabel(start):tr('Not set'))+'</span></button></div></div>'+content+'</div></fieldset>';
 }
 // @standard
-const authReturn=()=>editionPath(EVENT)+(showArchive?'&archive=1':'')+(location.hash.match(/^#(?:invite=[a-f0-9]{64}|team|(?:support|task|stock|meeting)=[123])$/)?.[0] || '');
+const authReturn=()=>editionPath(EVENT)+(showArchive?'&archive=1':'')+(location.hash.match(/^#(?:invite=[a-f0-9]{64}|team|(?:support|task|stock|meeting)=[123]|task=[123]&at=\d{13})$/)?.[0] || '');
 const signInPath=(returnTo=authReturn())=>'/signin-with-chatgpt?return_to='+encodeURIComponent(returnTo);
 let attemptedAppLogin=false;
 let loginCloseTimer;
@@ -2536,6 +2559,8 @@ function render() {
     root.replaceChildren();
     root.dataset.view='workspace';
   }
+  const focusedTask=ui.tab==='team' && document.activeElement?.matches('.handover-detail,.team-product')?
+    document.activeElement.closest('[data-team-product]'):null;
   const expanded=new Set([...root.querySelectorAll('details[open][data-book-details]')].map(details=>details.dataset.bookDetails));
   const viewport = root.querySelector('.venue-viewport');
   const oldScroll = viewport && [viewport.scrollLeft,viewport.scrollTop,viewport.scrollWidth,viewport.scrollHeight];
@@ -2548,7 +2573,7 @@ function render() {
   const editionTools=ui.tab==='circles'?editionCircleTools():ui.tab==='team'?rooms.header(board)+teamManagementView()+archivedGroupView():'';
   const afterDay=ledgers?ledgers.event:ui.tab==='circles'?inheritedView():'';
   const next=document.createElement('template');
-  next.innerHTML = heading()+'<main class="page">'+(localDemo?demoNotice():'')+'<section class="hero"><div class="hero-copy"><div class="hero-meta">'+icon('pin')+(tr('Tokyo Big Sight ·')+' ')+edition.range+'</div><h1>'+label+'</h1><p>'+(ui.mode==='prep'?tr('Organize circles, budget, and group purchases.'):tr('See the next stop, shopping list, and stock updates.'))+'</p></div><div class="ticket" aria-hidden="true"><strong>'+EVENT+'</strong><span>COMIC MARKET</span></div></section>'+editionBar()+'<div class="sync-state" role="status">'+icon(token?'wifi':'shield')+'<span>'+esc(connectionStatus())+'</span></div>'+editionTools+dayWorkspace(dayContent)+afterDay+('<footer class="footer"><span>'+tr('コミとも · Unofficial tool')+'</span><nav><a href="')+editionInfo(EVENT)+'" target="_blank" rel="noopener noreferrer">'+EVENT+(' '+tr('Official information')+'</a><a href="https://docs.circle.ms/webcatalog/ctn/reader/012_02.html" target="_blank" rel="noopener noreferrer">'+tr('Web Catalog export')+'</a></nav></footer></main><nav class="mobile-nav" aria-label="'+tr('Main navigation')+'">')+nav()+'</nav>';
+  next.innerHTML = heading(board)+'<main class="page">'+(localDemo?demoNotice():'')+'<section class="hero"><div class="hero-copy"><div class="hero-meta">'+icon('pin')+(tr('Tokyo Big Sight ·')+' ')+edition.range+'</div><h1>'+label+'</h1><p>'+(ui.mode==='prep'?tr('Organize circles, budget, and group purchases.'):tr('See the next stop, shopping list, and stock updates.'))+'</p></div><div class="ticket" aria-hidden="true"><strong>'+EVENT+'</strong><span>COMIC MARKET</span></div></section>'+editionBar()+'<div class="sync-state" role="status">'+icon(token?'wifi':'shield')+'<span>'+esc(connectionStatus())+'</span></div>'+editionTools+dayWorkspace(dayContent)+afterDay+('<footer class="footer"><span>'+tr('コミとも · Unofficial tool')+'</span><nav><a href="')+editionInfo(EVENT)+'" target="_blank" rel="noopener noreferrer">'+EVENT+(' '+tr('Official information')+'</a><a href="https://docs.circle.ms/webcatalog/ctn/reader/012_02.html" target="_blank" rel="noopener noreferrer">'+tr('Web Catalog export')+'</a></nav></footer></main><nav class="mobile-nav" aria-label="'+tr('Main navigation')+'">')+nav()+'</nav>';
   for (const details of next.content.querySelectorAll('details[data-book-details]')) {
     details.open=expanded.has(details.dataset.bookDetails);
   }
@@ -2561,6 +2586,7 @@ function render() {
       current.replaceChildren(...replacement.childNodes);
     } else current.replaceWith(replacement);
   });
+  if (focusedTask && !focusedTask.isConnected) focusHandover(focusedTask.dataset.teamProduct,false);
   syncOnTeamEntry();
   if (ui.tab==='circles') updateBatchIndicator();
   if (routeQuery && root.querySelector('#route-query')) filterRoute(routeQuery);
@@ -4505,13 +4531,88 @@ async function teamMutation(endpoint,data) {
   } finally { teamMutationBusy=false; }
 }
 const supportMutation=data=>teamMutation('support',data);
-function findTask(key,day) {
-  const board=stateBoard(day);
+function findTask(key,day,board=stateBoard(day)) {
   for (const circle of board.groups.filter(c=>c.shared)) {
     const product=circle.products.find(p=>purchaseTaskKey(circle,p)===key);
     if (product) return {circle,product,board};
   }
   return {board};
+}
+function handoverNotice(task,board=stateBoard(task.day)) {
+  const {circle,product}=findTask(task.key,task.day,board);
+  if (!product) return;
+  const lines=handoverLines(product);
+  let title;
+  if (task.requester) {
+    if (!lines.length) return;
+    title=task.target===me()?tr('{name} wants to take over',{name:person(board.people,task.requester)}):
+      tr('Awaiting approval from {name}',{name:person(board.people,task.target)});
+  } else {
+    const result={accept:'Handover approved. Your route has been updated.',decline:'Handover request declined.',cancel:'Handover request withdrawn.'}[task.outcome];
+    if (!result) return;
+    title=tr(result);
+  }
+  return {title,place:dateLabel(task.day)+' · '+circle.name,
+    item:product.name+(lines.length?' × '+lines.reduce((sum,l)=>sum+l.qty,0):''),
+    members:lines.map(l=>person(board.people,l.owner)+' × '+l.qty).join(' · ')};
+}
+function refreshHandoverNotices() {
+  const panel=dialog.querySelector('[data-handover-notices]');
+  if (!panel) return;
+  const boards=new Map();
+  const tasks=teamTasks().filter(t=>t.requester?t.target===me() || t.requester===me():t.notify===me())
+    .sort((a,b)=>Number(b.target===me())-Number(a.target===me()) || Number(!!b.requester)-Number(!!a.requester) || b.updatedAt-a.updatedAt);
+  const cards=tasks.map(task=>{
+    if (!boards.has(task.day)) boards.set(task.day,stateBoard(task.day));
+    const detail=handoverNotice(task,boards.get(task.day));
+    if (!detail) return '';
+    return '<button type="button" class="handover-notice'+(task.target===me()?' incoming':'')+'" data-action="handover-open" data-id="'+esc(task.key)+'"'+dayAttribute(task.day)+'>'+
+      '<span><b>'+esc(detail.title)+'</b><small>'+esc(detail.place)+'</small><strong>'+esc(detail.item)+'</strong>'+
+      (detail.members?'<small>'+esc(detail.members)+'</small>':'')+'</span>'+icon('chevron')+'</button>';
+  }).join('');
+  const html=cards?'<h3 class="subheading">'+tr('Handover request')+'</h3>'+cards:'';
+  const next=panel.cloneNode(false);
+  next.innerHTML=html;
+  if (!panel.isEqualNode(next)) panel.replaceChildren(...next.childNodes);
+}
+function openHandover(key,day) {
+  if (!eventDays.includes(day)) return;
+  if (dialog.open) return requestDialogClose(()=>{dialog.close();openHandover(key,day);});
+  toast.hidden=true;
+  pendingAssignmentsFor='';
+  ui.day=day; ui.tab='team'; ui.mapHall=''; ui.mapPin=null; ui.mapFocus=null;
+  persist(); render();
+  requestAnimationFrame(()=>{
+    if (ui.tab!=='team' || ui.day!==day) return;
+    focusHandover(key,true);
+  });
+}
+function focusHandover(key,scroll) {
+  const row=[...root.querySelectorAll('#team-tasks [data-team-product]')].find(el=>el.dataset.teamProduct===key);
+  if (!row) {
+    if (scroll) {
+      root.querySelector('#team-tasks')?.scrollIntoView({block:'start'});
+      flash(tr('The purchase assignment changed. Check the latest details.'));
+    }
+    return;
+  }
+  const target=row.querySelector('.handover-detail') || row;
+  target.focus({preventScroll:true});
+  if (!scroll) return;
+  target.scrollIntoView({block:'center'});
+  // On mobile the previous view's scroll can settle after the first paint.
+  requestAnimationFrame(()=>{
+    const active=document.activeElement;
+    if (active?.closest('[data-team-product]')?.dataset.teamProduct!==key) return;
+    const rect=active.getBoundingClientRect();
+    if (rect.bottom<80 || rect.top>innerHeight-80) active.scrollIntoView({block:'center'});
+  });
+}
+function openTaskAlert(day,at) {
+  if (!at) return act('task-day',day);
+  const matches=teamTasks().filter(t=>t.day===day && t.updatedAt===at && (t.target===me() || t.notify===me()));
+  if (matches.length===1) return openHandover(matches[0].key,day);
+  if (!dialog.open) return act('notices');
 }
 function restoreTaskStop({key,day}) {
   if (!local.visited[day]?.length && !local.routeOrder?.[day]?.later?.length) return;
@@ -5257,6 +5358,7 @@ async function act(action,target,day=ui.day) {
   else if (action==='route-map-return' && day===ui.day && mapReturn?.key===target) {
     jumpRouteStop(target,!mapReturn.toList,true);
   }
+  else if (action==='handover-open') openHandover(target,day);
   else if (action==='team-stock') groupStockForm(target,day);
   else if (action.startsWith('task-') && action!=='task-day') purchaseTaskForm(action.slice(5),target,day);
   else if (action==='task-day') {
@@ -5309,13 +5411,8 @@ async function act(action,target,day=ui.day) {
     ui.seen=Date.now(); render();
     const incoming=supportRequests().filter(supportVisible);
     const links=incoming.map(r=>'<div class="payment"><div class="grow"><strong>'+esc(r.requester===me()?tr('My cash request'):r.requesterName+(' '+tr('Request cash')))+'</strong><p>'+esc(DAYS[r.day-1]+' · '+zoneLabel(r.zone)+' · '+supportStatuses[r.status])+'</p></div>'+button(tr('View request'),'support-day',{id:r.day})+'</div>').join('');
-    const tasks=taskInbox().map(task=>{
-      const {circle,product}=findTask(task.key,task.day);
-      return '<div class="payment"><div class="grow"><strong>'+esc(product?.name || tr('Handover request'))+'</strong><p>'+esc([dateLabel(task.day),circle?.name].filter(Boolean).join(' · '))+'</p></div>'+
-        mini(tr('View handover requests'),'task-day',task.day)+'</div>';
-    }).join('');
-    modal(tr('Notifications'),'<section data-quota-notices></section>'+(tasks?'<h3 class="subheading">'+tr('Handover request')+'</h3>'+tasks:'')+(links?('<h3 class="subheading">'+tr('Cash help')+'</h3>')+links+'<div class="rule"></div>':'')+('<h3 class="subheading">'+tr('Today’s booth and stock updates')+'</h3>')+updateList(100,true));
-    refreshQuotaNotices();
+    modal(tr('Notifications'),'<section data-handover-notices aria-live="polite"></section><section data-quota-notices></section>'+(links?('<h3 class="subheading">'+tr('Cash help')+'</h3>')+links+'<div class="rule"></div>':'')+('<h3 class="subheading">'+tr('Today’s booth and stock updates')+'</h3>')+updateList(100,true));
+    refreshHandoverNotices(); refreshQuotaNotices();
   } else if (action==='import') importForm();
   else if (action==='personal-booth') {
     const circle=local.circles.find(c=>c.id===target && !c.shared);
@@ -6522,8 +6619,13 @@ function openViewer(profile) {
   });
   artworkReady.then(()=>{ if (viewer?.id===profile.id) { if (!dialog.open && !typing()) render(); } }).catch(()=>{});
   if (!localDemo && location.hash.startsWith('#invite=')) act('join').catch(error=>flash(error.message));
-  const link=location.hash.match(/^#(support|task|stock|meeting)=([123])$/);
-  if (link && eventDays.includes(Number(link[2]))) act(link[1]==='meeting'?'outing-meeting-day':link[1]+'-day',link[2]);
+  const link=location.hash.match(/^#(support|task|stock|meeting)=([123])(?:&at=(\d{13}))?$/);
+  if (link && eventDays.includes(Number(link[2]))) {
+    if (link[1]==='task') {
+      history.replaceState(history.state,'',location.pathname+location.search);
+      openTaskAlert(Number(link[2]),Number(link[3]));
+    } else act(link[1]==='meeting'?'outing-meeting-day':link[1]+'-day',link[2]);
+  }
   if (token && !localViewOnly) reconnect();
 }
 function loadCapabilities(background=false) {
@@ -6593,7 +6695,10 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('message',event=>{
     const {type,event:edition,day}=event.data || {};
     const action={cash:'support-day','cash-support':'support-day',task:'task-day',stock:'stock-day',meeting:'outing-meeting-day'}[type];
-    if (action && edition===EVENT && eventDays.includes(day)) act(action,day);
+    if (action && edition===EVENT && eventDays.includes(day)) {
+      if (type==='task') openTaskAlert(day,event.data.taskAt);
+      else act(action,day);
+    }
   });
 }
 function reconnect() {
