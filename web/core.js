@@ -15,6 +15,15 @@ export const corporateHalls=Object.keys(corporateIds);
 const corporateIndex=new Map(corporateHalls.flatMap(h=>corporateIds[h].split(' ').map(code=>[code,h])));
 export const corporateHall=(code,event=defaultEdition)=>event==='C109'?corporateIndex.get(norm(code)):undefined;
 
+// Each visit has its own sales window. Undated entries can still resolve to a later visit.
+export function visitEnded(circle,event,at=Date.now()) {
+  const {year,month,dates}=editions[event];
+  const date=dates[circle.day-1] ?? dates.at(-1);
+  const corporate=corporateHalls.includes(circle.hall) || corporateHall(circle.booth,event);
+  const close=corporate && date!==dates.at(-1)?17:16;
+  return at>=Date.UTC(year,month-1,date,close-9);
+}
+
 export const id = () => crypto.randomUUID();
 export const yen = n => '¥' + n.toLocaleString('ja-JP');
 export const integer = (n, min = 0, max = 9999999) => Math.min(max, Math.max(min, Math.trunc(Number(n) || 0)));

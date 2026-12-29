@@ -25,6 +25,7 @@ for(const engine of [chromium,webkit]){
  try{
  const p=await browser.newPage({viewport:{width:390,height:844},locale:'ja-JP',serviceWorkers:'block'})
  p.setDefaultTimeout(6000)
+ await p.clock.setFixedTime(new Date('2026-12-29T02:00Z'))
  await p.addInitScript(()=>localStorage.setItem('comitomo-try:auto:C109','yes'))
  let errors=[],calls=[],imgs=0,uploads=0
  p.on('pageerror',e=>{errors.push(e.message);console.log('pageerror',e.message)})
@@ -109,6 +110,12 @@ for(const engine of [chromium,webkit]){
  await p.waitForTimeout(4500)
  assert.equal(calls.at(-1).action,'watch')
  assert.deepEqual(calls.at(-1).items,[{name:'雲の旅',kind:'single'}])
+ const beforeClose=calls.length
+ await p.clock.setFixedTime(new Date('2026-12-29T07:00Z'))
+ await act('poll-now').click()
+ await p.getByText('这些摊位已闭场，现场跟踪已停止。',{exact:true}).first().waitFor()
+ assert.equal(calls.length,beforeClose)
+ await p.clock.setFixedTime(new Date('2026-12-29T02:00Z'))
  await go();await p.waitForTimeout(600)
  assert.ok(await p.locator("#rows img").count()>=2);assert.match(await p.locator('#rows').innerText(),/售罄|完售|售完|切货/)
  await act('circle-open').click()

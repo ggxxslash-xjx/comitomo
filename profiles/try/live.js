@@ -108,7 +108,9 @@ async function localWatch(force){
  if(!scope||watchBusy||backupRestoring||!navigator.onLine)return
  const active=()=>local===scope&&!backupRestoring&&(force||ui.monitor&&ui.mode==='day'&&document.visibilityState==='visible')
  if(!active()||!force&&trialQuota.day===japanDay()&&trialQuota.left===0)return
- const circles=scope.circles.filter(c=>trialService.real(c)&&c.day===ui.day&&handle(c.x))
+ const selected=scope.circles.filter(c=>trialService.real(c)&&c.day===ui.day&&handle(c.x))
+ const circles=selected.filter(c=>!visitEnded(c,EVENT))
+ if(selected.length&&!circles.length){if(force)flash(tr('Stock checks have ended for these booths.'));return}
  if(!circles.length){if(force)flash(tr('Live empty'));return}
  watchBusy=true
  try{
@@ -121,6 +123,7 @@ async function localWatch(force){
      const previous=c.liveStock?.account===account&&c.liveStock.day===day?c.liveStock:{}
      await trialService.pace()
      if(!active()||!scope.circles.includes(c)||account!==handle(c.x)||day!==ui.day||day!==c.day)break
+     if(visitEnded(c,EVENT))continue
      const data=await liveRequest('watch',{account,day,items,initial:force,cursor:previous.cursor})
      if(!active()||!scope.circles.includes(c)||account!==handle(c.x)||c.day!==day)break
      watchNext.set(c.id,Date.now()+120000)

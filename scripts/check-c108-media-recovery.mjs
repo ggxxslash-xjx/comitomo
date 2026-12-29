@@ -10,6 +10,7 @@ const artists=circles.filter(c=>['fixture_04','fixture_23'].includes(c.x));
 for(const engine of [webkit,chromium]){
   const browser=await engine.launch(),p=await browser.newPage({serviceWorkers:'block'});
   try{
+    await p.clock.setFixedTime(new Date('2026-08-15T02:00Z'));
     p.setDefaultTimeout(12000);
     const errors=[],lookups=[];
     p.on('pageerror',e=>errors.push(e.message));
@@ -39,9 +40,7 @@ for(const engine of [webkit,chromium]){
     });
     await p.goto(origin+'/?event=C108&lang=en');
     await importCircles(p,artists);
-    await p.waitForTimeout(600);
-    assert.equal(lookups.length,0);
-    await act(p,'batch-open').click();
+    // CSV import starts the first check automatically.
     await p.waitForFunction(()=>{
       const rows=JSON.parse(localStorage.getItem('comike-together-v1:C108'))?.local.circles;
       return rows?.length===2 && rows.every(c=>c.mediaDownloadRetryAt>0);

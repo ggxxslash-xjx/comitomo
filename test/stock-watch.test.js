@@ -3,7 +3,22 @@ import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {api,observeCircle} from '../worker/api.js';
-import {observedStock} from '../web/core.js';
+import {observedStock,visitEnded} from '../web/core.js';
+
+test('sales cutoff uses the Tokyo visit date and the final-day corporate closing time',()=>{
+  const first=Date.parse('2026-12-29T16:00:00+09:00');
+  const last=Date.parse('2026-12-31T16:00:00+09:00');
+  const visit={day:1,x:'test_circle',hall:'东1'};
+  assert.equal(visitEnded(visit,'C109',first-1),false);
+  assert.equal(visitEnded(visit,'C109',first),true);
+  assert.equal(visitEnded({...visit,day:3},'C109',first),false);
+  assert.equal(visitEnded({day:1,hall:'西3'},'C109',first),false);
+  assert.equal(visitEnded({day:1,booth:'2121'},'C109',first+3600000),true);
+  assert.equal(visitEnded({day:3,hall:'西3'},'C109',last),true);
+  assert.equal(visitEnded({day:0},'C109',first),false);
+  assert.equal(visitEnded({day:0},'C109',last),true);
+  assert.equal(visitEnded({day:1},'C108',Date.parse('2026-08-15T07:00Z')),true);
+});
 
 test('accepts sourced stock alerts from X and leaves an unrelated announcement out of the route state',async t=>{
   const sqlite=new DatabaseSync(':memory:');
@@ -86,6 +101,10 @@ test('accepts sourced stock alerts from X and leaves an unrelated announcement o
   assert.deepEqual(observedStock(circle,events).products.map(p=>p.stock),['limited','low','sold','available','available']);
   await call('watch',{circleId:circle.id},account.token);
   assert.equal(fetch.mock.callCount(),2);
+  t.mock.timers.tick(5*3600000);
+  assert.deepEqual((await call('watch',{circleId:circle.id,initial:true},account.token)).events,events);
+  assert.equal(fetch.mock.callCount(),2);
+  assert.equal(sqlite.prepare('SELECT run_at FROM watch').get().run_at,stamp);
 });
 
 test('a same-day sellout followed by a later-day restock only affects new books today',async t=>{

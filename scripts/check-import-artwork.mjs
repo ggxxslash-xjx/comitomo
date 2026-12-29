@@ -9,6 +9,7 @@ for (const engine of [webkit,chromium]) {
   const browser=await engine.launch();
   try {
     const page=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:844}});
+    await page.clock.setFixedTime(new Date('2026-12-29T02:00Z'));
     page.setDefaultTimeout(6500);
     const calls=[],errors=[];
     page.on('pageerror',e=>errors.push(e.message));
@@ -180,6 +181,29 @@ for (const engine of [webkit,chromium]) {
     await page.waitForTimeout(300);
     assert.deepEqual(photos,['sample_400x400.png','sample.png']);
     assert.equal(calls.length,count);
+    // Resume a saved queue after day one, keeping only the later visit for a shared account.
+    paid=true;
+    await page.clock.setFixedTime(new Date('2026-12-29T07:00Z'));
+    await page.evaluate(()=>{
+      const key='comike-together-v1',state=JSON.parse(localStorage.getItem(key));
+      const entry=(x,day)=>({id:crypto.randomUUID(),day,x,name:x,hall:'东1',booth:'ア-14a',products:[]});
+      const circles=[entry('qa_past',1),entry('qa_both',1),entry('qa_both',3),entry('qa_future',2)];
+      state.local.circles=circles;
+      state.local.mediaBatch={ids:circles.map(c=>c.id),total:4};
+      state.local.mediaFailedIds=[circles[0].id];
+      localStorage.setItem(key,JSON.stringify(state));
+    });
+    calls.length=0;
+    await page.reload();
+    await click('batch-open');
+    await page.waitForFunction(()=>!JSON.parse(localStorage.getItem('comike-together-v1')).local.mediaBatch);
+    assert.deepEqual(calls.map(c=>c.account).sort(),['qa_both','qa_future']);
+    const visits=await page.evaluate(()=>JSON.parse(localStorage.getItem('comike-together-v1')).local.circles);
+    assert.deepEqual(visits.filter(c=>c.artworkCheckedAt).map(c=>c.day).sort(),[2,3]);
+    await page.clock.setFixedTime(new Date('2026-12-31T07:00Z'));
+    await click('batch-open');
+    await page.getByText(/All listed visits have ended/).first().waitFor();
+    assert.equal(calls.length,2);
     assert.deepEqual(errors,[]);
     console.log(engine.name(),'single X import, all-day CSV, temporary cover upgrade and reload PASS');
   } finally { await browser.close(); }

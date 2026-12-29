@@ -4,7 +4,7 @@ import {conflictsWithComitia,menuEditions,menuScore,menuSources,menuWords,menuPr
 import {sendSiteEmail,emailAuthRoute,emailLoginConfigured,findEmailInvite,emailInviteViewer,activeEmailViewer} from './email-auth.js';
 import {c108Artwork,c108Samples} from '../web/c108-samples.js';
 import {passageDay,defaultEdition,editions,mentionsComitia,editionExists,editionEnded} from '../web/events.js';
-import {accountLabel,boothName,corporateHalls,corporateHall,xPhotoSize,buildBoard,ledger,settlement,stockState,stockLimit,observedStock,purchaseTaskKey,purchaseTotals,circlePriority,entryTicket,activeEntryTickets,announcedPlacement,datedBooths,sharedMenuDays,announcedCircleName,compatiblePlacement,xDisplayName,shortageReasons} from '../web/core.js';
+import {accountLabel,boothName,corporateHalls,corporateHall,xPhotoSize,buildBoard,ledger,settlement,stockState,stockLimit,observedStock,visitEnded,purchaseTaskKey,purchaseTotals,circlePriority,entryTicket,activeEntryTickets,announcedPlacement,datedBooths,sharedMenuDays,announcedCircleName,compatiblePlacement,xDisplayName,shortageReasons} from '../web/core.js';
 import {queueStates,queueLifetime,meetingPoints,scheduleStates,clockMinutes} from '../web/day-plans.js';
 
 const json = (data, status = 200) => Response.json(data, {status, headers:{'Cache-Control':'no-store'}});
@@ -1259,6 +1259,10 @@ export async function observeCircle(env,circle,event,knownItems,cursorBefore,ini
 async function refreshWatch(db, env, member, input) {
   const circle = await findCircle(db,member.team_id,input.circleId);
   if (!circle?.shared || !circle.x) throw bad('This shared circle has no X account set.');
+  if (visitEnded(circle,member.event)) {
+    const saved=await db.prepare('SELECT events FROM watch WHERE team_id=? AND circle_id=?').bind(member.team_id,circle.id).first();
+    return {events:JSON.parse(saved?.events || '[]')};
+  }
   if (!env.OPENAI_API_KEY || !env.X_BEARER_TOKEN) throw bad('Configure the X and OpenAI APIs first.',503);
   const knownItems = circle.products.map(p=>({name:p.name,kind:p.kind}));
   const stamp = now();
