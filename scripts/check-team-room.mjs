@@ -166,9 +166,17 @@ for (const engine of [chromium,webkit]) {
     assert.match(await soldAlert.innerText(),/新刊/);
     assert.equal(await soldAlert.locator('a').getAttribute('href'),'https://x.com/i/web/status/1234567890123456789');
     const toggleMap=act(page,'map-claims');
+    const hall=page.locator('#venue-hall');
+    await hall.selectOption('东2');
+    assert.match(await toggleMap.innerText(),/· 0$/);
     await toggleMap.click();
+    assert.equal(await page.locator('.claim-map .venue-stop-chip').count(),0);
+    await hall.selectOption('all');
+    assert.match(await toggleMap.innerText(),/· 1$/);
+    assert.equal(await page.locator('.claim-map .venue-stop-chip').count(),1);
     const pins=page.locator('.claim-pin');
     await page.locator('#venue-hall').selectOption('东1');
+    assert.match(await toggleMap.innerText(),/· 1$/);
     assert.equal(await pins.count(),1);
     await pins.first().evaluate(n=>n.dispatchEvent(new MouseEvent('click',{bubbles:true})));
     await act(page.locator('#dialog'),'task-claim').click();
@@ -176,6 +184,9 @@ for (const engine of [chromium,webkit]) {
     await page.locator('#dialog[open]').waitFor({state:'hidden'});
     assert.equal(await pins.count(),0);
     const shop=page.locator('.route-checklist .stop').filter({hasText:'Sample'});
+    await act(shop,'visit').click();
+    assert.equal(await page.locator('#dialog [name=skip-clear]').count(),0);
+    await close(page);
     await act(shop,'team-stock').click();
     await sample.check();
     await submit(page,'team-stock');

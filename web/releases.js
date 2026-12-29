@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:183, date:'2026-12-29', notes:['Optionally remove unpurchased items and put a circle on hold when skipping. Unclaimed booth counts follow the selected hall.']},
   {version:182, date:'2026-12-29', notes:['Take over purchases directly, find unassigned booths on the map and sort by booth. Improved stock alerts and multi-day circle details.']},
   {version:181, date:'2026-12-29', notes:['Event route opens at the selected day. Mark sold-out items at each stop.']},
   {version:180, date:'2026-12-29', notes:['Open handover notifications to jump to the requested item.']},

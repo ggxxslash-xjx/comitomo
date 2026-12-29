@@ -271,19 +271,21 @@ export function venuePanel(stops,start,options,escape) {
   const mark=stop=>({limited:t('Purchase limit'),low:t('Low stock')}[risk(stop)] || '');
   const hall=options.hall || route.mapped.find(p=>p.location)?.location.hall || 'all';
   const selection=mapMarker(options.meetingPin,hall,event);
-  const claims=options.showClaims && options.claimable || [];
+  const claimable=options.claimable || [];
+  const inHall=claimable.filter(c=>hall==='all' || (c.location?.hall || c.hall)===hall);
+  const claims=options.showClaims?inHall:[];
   const extra=new Map();
-  for (const c of claims) {
+  if (options.showClaims) for (const c of claimable) {
     const key=c.location?.hall || c.hall;
     extra.set(key,(extra.get(key)||0)+1);
   }
   const claimPanel=options.claimable?'<div class="claim-map"><button type="button" data-action="map-claims" aria-pressed="'+!!options.showClaims+'">'+
-    '<span aria-hidden="true">+</span>'+escape(t('Show unclaimed group booths'))+' · '+options.claimable.length+'</button>'+
-    (claims.length?'<div class="venue-stops">'+claims.filter(c=>hall==='all' || !c.location || c.location.hall===hall).map(c=>
+    '<span aria-hidden="true">+</span>'+escape(t('Show unclaimed group booths'))+' · '+inHall.length+'</button>'+
+    (claims.length?'<div class="venue-stops">'+claims.map(c=>
       '<button type="button" class="venue-stop-chip" data-action="map-claim" data-id="'+escape(c.key)+'">'+
       escape([c.location?floorLabel(c.location.hall):t('· Not located'),c.booth,c.name].filter(Boolean).join(' · '))+'</button>').join('')+
-      '</div>'+(hall!=='all' && claims.some(c=>c.location && c.location.hall!==hall)?
-        '<button type="button" class="mini-btn" data-action="map-hall" data-id="all">'+escape(t('All halls'))+' · '+claims.length+'</button>':''):'')+'</div>':'';
+      '</div>':'')+(options.showClaims && claimable.length>inHall.length?
+        '<button type="button" class="mini-btn" data-action="map-hall" data-id="all">'+escape(t('All halls'))+'</button>':'')+'</div>':'';
   const choices = ['all',...hallsFor(event)];
   const counts=new Map([['all',route.mapped.length]]);
   for (const {location,stop} of route.mapped) {

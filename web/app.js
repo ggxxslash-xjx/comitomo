@@ -1822,6 +1822,37 @@ function routeTools({day,open,deferred,revisits,next}) {
       return '<div role="status" class="route-change"'+(due?' data-revisit-due':' data-remind-at="'+at+'"')+'><span>'+esc(label)+' · <b>'+esc(name)+'</b></span>'+mini(tr('Go here next'),'route-next',key,day)+'</div>';
     }).join('');
 }
+function skipPlan(stop) {
+  // Resolve the local variant, never the merged group catalog or another day's booth.
+  const mine=stop.variants.filter(v=>v.owner===me());
+  if (mine.length!==1) return;
+  const variant=mine[0].circle;
+  const circle=local.circles.find(c=>c.id===variant.id && c.day===stop.day);
+  if (!circle || (variant.shared && token && !snapshot)) return;
+  const held=new Map();
+  for (const product of stop.products) for (const line of pendingAssignments(product)) {
+    if (line.owner===me() && line.buyer && line.buyer!==me())
+      held.set(line.product.id,(held.get(line.product.id) || 0)+line.qty);
+  }
+  const changes=[];
+  for (const p of variant.products) {
+    if (p.privateHistory) continue;
+    const keep=boughtQuantity(p)+(held.get(p.id) || 0);
+    if (!keep || keep<p.qty) changes.push({id:p.id,name:p.name,qty:p.qty,keep});
+  }
+  return {id:circle.id,shared:!!circle.shared,changes};
+}
+function skipDialog(stop,day) {
+  const plan=skipPlan(stop);
+  const count=plan?.changes.length;
+  const label=count?tr('Remove my unpurchased items ({count}) and put this circle on hold',{count}):tr('Put this circle on hold');
+  const warning=tr('Purchased copies, copies assigned to others and other members’ requests are kept. Restoring the stop will not restore deleted items.');
+  modal(tr('Skip stop'),'<div class="form"><strong>'+esc([dateLabel(day),stop.booth,stop.name].filter(Boolean).join(' · '))+'</strong>'+
+    (plan?check(esc(label),'skip-clear'):'')+
+    (count?'<p class="form-note" data-skip-warning hidden>'+esc(warning)+'</p>':'')+
+    '<div class="dialog-actions">'+button(tr('Cancel skip'),'close')+button(tr('Skip stop'),'skip-confirm',{class:'primary',day,id:stop.key})+'</div></div>',
+    {skip:{plan,key:stop.key,day,owner:me(),scope:local}});
+}
 function changeRoute(action,key,day) {
   const route=routeForDate(day,stateBoard(day),me());
   const stop=[...route.open,...route.deferred].find(c=>c.key===key);
@@ -1833,8 +1864,35 @@ function changeRoute(action,key,day) {
       (route.next || route.revisits.length?choice('Restore automatic order','route-auto'):'')+
       '<p class="form-note">'+esc(tr('Only this day on this device. Revisit reminders appear on the route screen. Automatic order clears reminders but keeps skipped stops.'))+'</p></div>');
   }
-  const skipping=action==='visit' && route.open.includes(stop);
-  if (skipping && !confirm(tr('Skip “{name}”? You can restore this stop later.',{name:stop.name}))) return;
+  if (action==='visit' && route.open.includes(stop)) return skipDialog(stop,day);
+  const skipping=action==='skip-confirm';
+  let cleared,share=false;
+  const removedArt=new Map();
+  if (skipping) {
+    const previous=currentModal.skip;
+    if (!dialog.open || !previous || previous.scope!==local || previous.owner!==me() ||
+        previous.day!==day || previous.key!==key || !route.open.includes(stop)) return;
+    if (dialog.querySelector('[name="skip-clear"]')?.checked) {
+      const plan=skipPlan(stop);
+      if (!plan || JSON.stringify(plan)!==JSON.stringify(previous.plan)) {
+        skipDialog(stop,day);
+        return flash(tr('The purchase assignment changed. Check the latest details.'));
+      }
+      const circle=local.circles.find(c=>c.id===plan.id);
+      const changes=new Map(plan.changes.map(row=>[row.id,row.keep]));
+      circle.products=circle.products.filter(p=>{
+        if (!changes.has(p.id)) return true;
+        const keep=changes.get(p.id);
+        if (keep) { p.qty=keep; return true; }
+        if (localArtwork('product',p.id)) removedArt.set('product:'+p.id,null);
+        return false;
+      });
+      circle.priority='hold';
+      circle.priorityEdited=true;
+      share=circle.shared;
+      cleared=circle.name;
+    }
+  }
   const orders=local.routeOrder ||= {};
   if (action==='route-auto') delete orders[day];
   else {
@@ -1849,7 +1907,12 @@ function changeRoute(action,key,day) {
     local.visited[day]=[...skipped];
   }
   if (dialog.open) dialog.close();
-  if (!modify()) return;
+  if (!modify(share)) return;
+  if (removedArt.size) {
+    const scope=local;
+    saveArtworkBatch(removedArt,()=>local===scope).catch(()=>flash(tr('Could not remove the saved item images.')));
+  }
+  if (cleared) return flash(tr('On hold')+' · '+cleared);
   if (action==='route-next') {
     const row=root.querySelector('#route-stop-'+day+'-1');
     row?.focus({preventScroll:true});
@@ -5714,7 +5777,7 @@ async function act(action,target,day=ui.day) {
       if (localArtwork('product',p.id)) await saveArtwork('product',p.id,null);
       c.products=c.products.filter(item=>item.id!==target); modify(sharedProduct(c,p)); circleForm(c);
     } else if (action==='product') productForm(c,p);
-  } else if (['visit','stop-options','route-restore','route-next','route-auto','route-later'].includes(action)) changeRoute(action,target,day);
+  } else if (['visit','skip-confirm','stop-options','route-restore','route-next','route-auto','route-later'].includes(action)) changeRoute(action,target,day);
   else if (action==='route-restock' || action==='route-restock-confirm') restoreStock(target,day,action==='route-restock-confirm');
   else if (action==='complete-stop') markStopComplete(target,day);
   else if (action==='support-day') {
@@ -5818,6 +5881,13 @@ dialog.addEventListener('change',event=>{
     field.querySelector('input').required=event.target.checked;
   }
   const target=event.target;
+  if (target.name==='skip-clear' && currentModal.skip) {
+    const warning=dialog.querySelector('[data-skip-warning]');
+    if (warning) warning.hidden=!target.checked;
+    const confirmButton=dialog.querySelector('[data-action="skip-confirm"]');
+    confirmButton.textContent=tr(target.checked && warning?'Delete and skip':'Skip stop');
+    confirmButton.className=target.checked && warning?'btn danger':'btn primary';
+  }
   if (target.name==='shared' && target.form?.dataset.form==='circle') {
     const circle=local.circles.find(c=>c.id===currentModal.cid);
     if (circle) refreshShareOptions(circle);

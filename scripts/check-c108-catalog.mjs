@@ -93,7 +93,7 @@ for(const engine of [webkit,chromium]){
     await dlg(page).getByRole('button',{name:'Booth hours',exact:true}).click();await field(page,'status').selectOption('closes');
     await field(page,'time').fill('14:00');await field(page,'shared').check();await submit(page,'outing-edit');await close(page);
     await nav(page,'route');assert.match(await page.locator('.route-checklist').innerText(),/14:00/);
-    await act(page,'visit').click();assert.match(await page.locator('.route-checklist').innerText(),/Skipped stops/);
+    await act(page,'visit').click();await act(dlg(page),'skip-confirm').click();assert.match(await page.locator('.route-checklist').innerText(),/Skipped stops/);
     await act(page,'visit').click();
     assert.equal(await page.locator('#start').count(),0);
     const settings=page.locator('.date-ticket [data-action=profile]');
