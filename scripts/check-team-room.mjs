@@ -335,6 +335,45 @@ for (const engine of [chromium,webkit]) {
     await alert.click();
     await page.waitForFunction(()=>document.activeElement?.matches('.team-product'));
     assert.equal(await act(partial,'task-accept').count(),0);
+
+    // Both members want this item, but neither volunteered to buy the other's copies.
+    const other=await call('join',{event:'C109',invite:owner.invite,name:'Other'});
+    await call('member',{revision:0,doc:{name:'Other',activeDays:[day],tickets:{[day]:'am'},
+      circles:[{id:id(),shared:true,day,hall:'东1',booth:'ア-10a',name:'Test booth',
+        products:[{id:id(),name:'Personal book',qty:3,price:600}]}]}},other,'PUT');
+    await act(page,'profile').click();
+    await page.locator('[name=ticket2]').selectOption('am');
+    await submit(page,'profile');
+    await page.locator('#dialog[open]').waitFor({state:'hidden'});
+    await act(page,'sync').click();
+    const book=rows.filter({hasText:'Personal book'});
+    await act(book,'team-plus').click();
+    await act(book,'team-plus').click();
+    await act(page,'sync').click();
+    await act(page,'mode','day').click();
+    await nav(page,'route');
+    const self=page.locator('.route-checklist .stop').filter({hasText:'Personal book'});
+    await act(self,'purchase-batch').click();
+    const ownCount=batch.locator('.allocation-list input');
+    await ownCount.first().waitFor();
+    assert.equal(await ownCount.count(),1);
+    assert.equal(await batch.locator('[name=total]').inputValue(),'2');
+    assert.equal(await ownCount.inputValue(),'2');
+    await batch.locator('[name=total]').fill('1');
+    assert.equal(await ownCount.inputValue(),'1');
+    await close(page);
+    await nav(page,'team');
+    await act(book,'purchase-batch').click();
+    assert.equal(await ownCount.inputValue(),'2');
+    await submit(page,'purchase-batch');
+    await page.locator('#dialog[open]').waitFor({state:'hidden'});
+    await act(page,'sync').click();
+    const result=await call('team',undefined,owner,'GET');
+    const me=result.members.find(m=>m.id===owner.myId);
+    const item=me.circles.flatMap(c=>c.products).find(p=>p.name==='Personal book');
+    assert.equal(me.claims[me.id+':'+item.id].qty,2);
+    assert.equal(me.claims[me.id+':'+item.id].paid,600);
+    assert.match(await book.innerText(),/待买 × 3/);
     assert.deepEqual(errors,[]);
     console.log(engine.name(),'OK, synthetic PNG',original,'to',bytes,'bytes');
   } finally { await browser.close();await call('leave',{},owner); }

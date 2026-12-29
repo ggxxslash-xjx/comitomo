@@ -5204,6 +5204,10 @@ function purchaseBatchRows(product) {
     return {line,current,receipt,max:current+myOutstanding(line)};
   }).filter(row=>row.max>0);
 }
+// With no claim, each member shops only for their own outstanding copies.
+function selfPurchase(rows) {
+  return rows.every(row=>row.current===row.max || row.line.owner===me());
+}
 function allocationState(rows) {
   return JSON.stringify(rows.map(r=>[r.line.id,r.current,r.max,r.receipt?.paid]).sort(([a],[b])=>a.localeCompare(b)));
 }
@@ -5214,13 +5218,15 @@ function purchaseBatchForm(key,day) {
   const rows=purchaseBatchRows(product);
   const max=rows.reduce((sum,row)=>sum+row.max,0);
   const recorded=rows.reduce((sum,row)=>sum+row.current,0);
-  const maximum=product.limit && !recorded?Math.min(product.limit,max):max;
+  const own=selfPurchase(rows);
+  const autoAllocate=product.routeLines || own;
+  const maximum=product.limit && (!recorded || own)?Math.max(recorded,Math.min(product.limit,max)):max;
   const reasonOptions=option('',tr('Leave blank if complete'),'')+
     shortageReasons.map(reason=>option(reason,tr(shortageLabels[reason]),'')).join('');
   modal(tr('Record and allocate purchases'),form('purchase-batch',
     '<p class="panel-text">'+esc(circle.name+' · '+product.name)+'<br>'+esc(dateLabel(day))+'</p>'+
     '<p class="form-note">'+tr('Enter the total you’ve bought so far and allocate it to group members. Previously recorded unit prices are kept.')+'</p>'+
-    '<div class="fields">'+input(tr('Total units I bought'),'total',product.routeLines?maximum:recorded || maximum,'required type="number" inputmode="numeric" min="0" max="'+max+'"')+
+    '<div class="fields">'+input(tr('Total units I bought'),'total',autoAllocate?maximum:recorded || maximum,'required type="number" inputmode="numeric" min="0" max="'+max+'"')+
     input(tr('Actual unit price (JPY)'),'paid',product.price??'','type="number" inputmode="numeric" min="0" max="9999999"')+'</div>'+
     '<div class="actions">'+button(tr('Allocate in proportion to demand'),'purchase-proportional')+'</div>'+
     '<div class="allocation-list">'+rows.map(({line,current,max:capacity})=>
@@ -5228,7 +5234,7 @@ function purchaseBatchForm(key,day) {
         'required type="number" inputmode="numeric" min="0" max="'+capacity+'"')).join('')+'</div>'+
     select(tr('Reason for shortfall'),'reason',reasonOptions),
     tr(localDemo?'Save purchase':'Save and sync allocation')),{key,day,taskRevision:product.task?.revision,allocationState:allocationState(rows)});
-  if (product.routeLines) {
+  if (autoAllocate) {
     const total=dialog.querySelector('[name="total"]');
     total.addEventListener('input',()=>{ if (total.validity.valid) fillProportionalPurchase(); });
     fillProportionalPurchase();
@@ -5242,7 +5248,7 @@ function fillProportionalPurchase() {
   const total=formNode.elements.namedItem('total');
   if (!total.reportValidity()) return;
   const recorded=rows.reduce((sum,row)=>sum+row.current,0);
-  const preserve=product.routeLines && Number(total.value)>=recorded;
+  const preserve=(product.routeLines || selfPurchase(rows)) && Number(total.value)>=recorded;
   const proportions=preserve
     ?proportionalPurchase(Number(total.value)-recorded,rows.map(r=>r.max-r.current)).map((n,i)=>n+rows[i].current)
     :proportionalPurchase(Number(total.value),rows.map(row=>row.max));

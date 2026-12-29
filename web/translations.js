@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Prefill your own quantity when recording a purchase without a group claim.": ["自分で買う商品の購入記録に、自分の希望数を自動入力します。", "自行购买时，确认购买会自动填入自己的待买数量。", "自行購買時，確認購買會自動填入自己的待買數量。", "Prefill your own quantity when recording a purchase without a group claim.", "대리 구매를 맡지 않은 경우 구매 기록에 본인 수량을 자동으로 입력합니다."],
   "Skipping only removes your own pending items at that stop. Unselected menu items are kept.": ["スキップ時に削除するのは、その場で自分が買う予定の自分の分だけです。未選択の商品は残ります。", "跳过时只删除本站由自己购买的个人待买品项，保留未勾选的品书项。", "跳過時只刪除本站由自己購買的個人待買品項，保留未勾選的品書項。", "Skipping only removes your own pending items at that stop. Unselected menu items are kept.", "건너뛸 때 이곳에서 직접 구매할 본인 품목만 삭제하고 선택하지 않은 품목은 보존합니다."],
   "List order": ["リストの表示順", "清单显示顺序", "清單顯示順序", "List order", "목록 표시 순서"],
   "By route": ["巡回順", "按路线", "按路線", "By route", "동선순"],
