@@ -37,6 +37,26 @@ async function fixture(t,config={},beforeWrite) {
   return {call,sqlite,files};
 }
 
+test('group names come from the server even after legacy writes and concurrent renames',async t=>{
+  const {call}=await fixture(t);
+  const a=await call('team',null,{event:'C109',team:'Group',name:'Alpha'},201);
+  const b=await call('join',null,{event:'C109',invite:a.invite,name:'Old'},201);
+  const member=data=>data.members.find(m=>m.id===b.myId);
+  const put=(input,code=200)=>call('member',b,{writeId:crypto.randomUUID(),...input},code,'PUT');
+  const state=await call('team',a);
+  const doc={name:'Old',circles:[],activeDays:[2],tickets:{2:'am'}};
+  await put({revision:0,doc,rename:{from:'Old',to:'New'}});
+  const refreshed=await call('team',a,null,200,'GET',{'X-Team-Version':state.version});
+  assert.equal(member(refreshed).name,'New');
+  const legacy=await put({revision:1,doc});
+  assert.equal(member(legacy).name,'New');
+  const renamed=await put({revision:1,rename:{from:'New',to:'Next'}});
+  assert.equal(member(renamed).tickets[2],'am');
+  const conflict=await put({revision:2,rename:{from:'New',to:'Other'}},409);
+  assert.equal(member(conflict.current).name,'Next');
+  assert.equal(member(await call('team',a)).name,'Next');
+});
+
 test('reusable group codes survive joins and exits until explicitly rotated, revoked or disbanded',async t=>{
   const {call,sqlite}=await fixture(t);
   const owner=await call('team',null,{event:'C109',team:'group',name:'Owner',inviteMode:'reusable'},201);

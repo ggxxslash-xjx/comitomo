@@ -341,6 +341,16 @@ async function snapshot(db, member, env) {
       visibleTasks.push(task);
     }
   }
+  // Keep historical labels only for members who have left.
+  const names=new Map(docs.map(m=>[m.id,m.name]));
+  for (const r of requests) {
+    r.requesterName=names.get(r.requester) || r.requesterName;
+    r.supporterName=names.get(r.supporter) || r.supporterName;
+  }
+  for (const p of payments) {
+    p.fromName=names.get(p.from) || p.fromName;
+    p.toName=names.get(p.to) || p.toName;
+  }
   const coordination=await coordinationSnapshot(db,member,scope,stamp);
   return {team,myId:member.id,writeId,members:docs,watches,payments,tasks:visibleTasks,support:{reports,requests},coordination};
 }
@@ -2324,11 +2334,27 @@ async function handleApi(request, env, pathname, context) {
     }
     if (pathname === '/api/member' && request.method === 'PUT') {
       const input = await body(request);
-      const doc = cleanDoc(input.doc,member.event);
+      const prior=JSON.parse(member.doc);
+      if (input.rename && (!str(input.rename.to,32) || !uuid(input.writeId))) throw bad('Enter the group name and your nickname.');
+      if (input.rename && !input.doc) {
+        const doc=prior,name=str(input.rename.to,32);
+        // Check the actual name, so unrelated changes on another device survive.
+        if (doc.name===input.rename.from && doc._writeId!==input.writeId) {
+          const out=await db.prepare('UPDATE members SET doc=?,revision=revision+1 WHERE id=? AND revision=? AND doc=?')
+            .bind(JSON.stringify({...doc,name,_writeId:input.writeId}),member.id,member.revision,member.doc).run();
+          if (out.meta.changes) return json(await snapshot(db,member,env));
+        }
+        const current=await snapshot(db,member,env);
+        if (current.members.find(m=>m.id===member.id)?.name===name) return json(current);
+        return json({error:"This member's shared list has already been updated.",current},409);
+      }
+      // A shared list may come from an old device. Only an explicit profile edit can rename a member.
+      const name=input.rename?.from===prior.name?str(input.rename.to,32):prior.name;
+      const doc = cleanDoc({...input.doc,name},member.event);
       const {results:peers}=await db.prepare('SELECT id,doc FROM members WHERE team_id=? AND id<>?').bind(member.team_id,member.id).all();
       const scope=sharedActivityScope([{...doc,id:member.id},...peers.map(row=>({...JSON.parse(row.doc),id:row.id}))]);
       restrictSharedActivity(doc,scope,now(),member.id);
-      const priorReports=new Map((JSON.parse(member.doc).shortfalls || []).map(report=>[report.id,report.publishedAt || report.at]));
+      const priorReports=new Map((prior.shortfalls || []).map(report=>[report.id,report.publishedAt || report.at]));
       for (const report of doc.shortfalls) report.publishedAt=priorReports.get(report.id) || now();
       if (uuid(input.writeId)) doc._writeId=input.writeId;
       const out=await saveSharedDoc(db,env.BUCKET,member,int(input.revision,Number.MAX_SAFE_INTEGER) ?? -1,doc);

@@ -241,7 +241,7 @@ let token='',snapshot=null,memberId='';
 let can={},emailForCode='',backupExporting=false,backupRestoring=false;
 let ui = {tab:'circles',mode:'prep',allCircles:false,priority:'all',day:defaultDay,q:'',visibility:'all',stock:'all',buyer:'',partner:'',seen:0,monitor:false,mapHall:'',mapZoom:1};
 let status='', timer, syncPromise, refreshPromise, watchBusy=false, writePending=false, lastRefresh=0, teamMutationBusy=false;
-let conflict=false,pendingSave=null,networkDown=false,queuedRevision=null;
+let conflict=false,pendingSave=null,networkDown=false,queuedRevision=null,pendingRename=null;
 const needsSync = () => writePending || !!pendingSave;
 function memberRevision(state) { return state?.members.find(member=>member.id===state.myId)?.rev ?? null; }
 let watchNext = new Map();
@@ -396,7 +396,8 @@ function persist() {
         c.menuCheck.day!==c.day || c.menuCheck.hall!==c.hall || c.menuCheck.booth!==c.booth)) delete c.menuCheck;
     if (!c.menuCheck && c.artworkMatch==='review') delete c.artworkMatch;
   }
-  saved={local,token,memberId,pending:writePending,pendingSave,queuedRevision,conflict,monitor:ui.monitor,day:ui.day,allCircles:ui.allCircles,sortColumn:ui.sortColumn,sortDesc:ui.sortDesc};
+  const previousNickname=token && saved.memberId===memberId?saved.previousNickname:undefined;
+  saved={local,token,memberId,previousNickname,pendingRename:token && needsSync()?pendingRename:null,pending:writePending,pendingSave,queuedRevision,conflict,monitor:ui.monitor,day:ui.day,allCircles:ui.allCircles,sortColumn:ui.sortColumn,sortDesc:ui.sortDesc};
   try {
     if (foldedItems.size) saved.foldedItems=[...foldedItems];
     const data=JSON.stringify(saved);
@@ -661,12 +662,28 @@ async function requestPublic(path,data,options) {
     }
   }
 }
+function syncNickname(next) {
+  if (!token || !next || next.myId!==memberId || (pendingRename && needsSync())) return;
+  const name=next.members.find(m=>m.id===memberId)?.name;
+  if (!name) return;
+  // An old client could have sent the original placeholder with an unrelated edit.
+  // Keep the local alternative private until this member explicitly saves it.
+  if (name!=='我') delete saved.previousNickname;
+  else if (local.name && local.name!==name && saved.memberId===memberId) saved.previousNickname=local.name;
+  if (local.name===name) return;
+  local.name=name;
+  const input=dialog.querySelector('form[data-form="profile"] input[name="name"]');
+  if (dialog.open && input && input.value===input.defaultValue) input.value=input.defaultValue=name;
+}
 function applySnapshot(next) {
   const prior = new Map(supportRequests().map(r=>[r.id,r.status]));
   const priorStock=new Map((snapshot?.members || []).flatMap(member=>member.circles.flatMap(c=>c.products.map(p=>[p.id,p.stockAt || 0]))));
   const priorMeetings=new Set((snapshot?.coordination?.meetings || []).map(m=>m.id));
   const priorTasks=new Map(teamTasks().map(task=>[task.day+':'+task.key,task.revision]));
   const previousReports=new Set((snapshot?.members || []).flatMap(member=>(member.shortfalls || []).map(report=>report.id)));
+  if ((dialog.open || typing()) && snapshot?.members.some(m=>next.members.find(n=>n.id===m.id)?.name!==m.name))
+    artworkRedrawPending=true;
+  syncNickname(next);
   snapshot = next;
   resetPreviews(); queueTeamImages();
   networkDown=false;
@@ -819,6 +836,16 @@ async function refresh(conditional=false) {
 }
 function typing() { return /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName); }
 function setConflict(current) {
+  if (pendingRename && current.members.find(m=>m.id===memberId)?.name!==pendingRename.from) {
+    const only=pendingRename.only;
+    pendingRename=null;
+    if (only) {
+      pendingSave=null; writePending=false; queuedRevision=null; status=tr('Synced');
+      applySnapshot(current);
+      flash(tr('Nickname changed on another device. Using the group nickname.'));
+      return;
+    }
+  }
   pendingSave=null; writePending=true; queuedRevision=memberRevision(current); conflict=true;
   applySnapshot(current);
   flash(tr('Another device made changes. Open the group page to review which list to keep.'));
@@ -838,7 +865,7 @@ async function sync() {
           pendingSave=null;
           if (next.writeId===attempted.id) {
             queuedRevision=writePending ? memberRevision(next) : null;
-          } else if (memberRevision(next)===attempted.revision) {
+          } else if (pendingRename?.only || memberRevision(next)===attempted.revision) {
             writePending=true; queuedRevision=attempted.revision;
           } else {
             setConflict(next);
@@ -850,13 +877,15 @@ async function sync() {
       while (writePending && active===token) {
         const revision=queuedRevision ?? memberRevision(snapshot);
         const writeId=id();
-        const doc=sanitizeForTeam();
+        const changes=pendingRename?.only?{}:{doc:sanitizeForTeam()};
+        if (pendingRename) changes.rename={from:pendingRename.from,to:local.name};
         writePending=false; queuedRevision=null; pendingSave={id:writeId,revision};
         persist();
-        const next=await request('member',{revision,writeId,doc},{method:'PUT',using:active});
+        const next=await request('member',{revision,writeId,...changes},{method:'PUT',using:active});
         if (active!==token) return;
         pendingSave=null;
         if (writePending) queuedRevision=memberRevision(next);
+        else pendingRename=null;
         applySnapshot(next);
       }
       status=tr('Synced');
@@ -865,17 +894,23 @@ async function sync() {
       if (active!==token) return;
       networkDown=!error.code;
       status=error.code===401?tr('Group access expired'):tr('Waiting to sync');
-      if (error.code===409 && error.data.current) setConflict(error.data.current);
+      if (error.code===409 && error.data.current) {
+        setConflict(error.data.current);
+        if (!conflict) return;
+      }
       throw error;
     } finally { persist(); if (!dialog.open && !typing()) render(); }
   })();
   try { await syncPromise; } finally { syncPromise=null; }
 }
 const quietlySync = () => sync().catch(()=>{});
-function modify(share=false,redraw=true) {
+function modify(share=false,redraw=true,rename=null) {
   repairArtworkMatches(local);
   const queue=share && token;
   if (queue) {
+    if (!needsSync()) pendingRename=null;
+    if (rename) pendingRename={from:pendingRename?.from || rename.from,only:rename.only && (!needsSync() || Boolean(pendingRename?.only))};
+    else if (pendingRename) pendingRename.only=false;
     if (!writePending) queuedRevision=pendingSave ? pendingSave.revision+1 : memberRevision(snapshot);
     writePending=true; status=navigator.onLine?tr('Syncing'):tr('Waiting to sync');
   }
@@ -892,7 +927,7 @@ function connectionStatus() {
 }
 function stateBoard(day=ui.day) {
   const observed=c=>observedStock(c,watchEvents()[c.id]);
-  const members=activeMembers().map(m=>m.id===me()?{...m,name:local.name,starts:local.starts,tickets:local.tickets || {},claims:local.claims,activeDays:local.activeDays,completed:shareableCompletions()}:{...m,circles:m.circles.map(observed)});
+  const members=activeMembers().map(m=>m.id===me()?{...m,name:token?m.name:local.name,starts:local.starts,tickets:local.tickets || {},claims:local.claims,activeDays:local.activeDays,completed:shareableCompletions()}:{...m,circles:m.circles.map(observed)});
   return buildBoard({...local,circles:local.circles.map(observed)},members,me(),day,{},teamTasks());
 }
 const dateLabel = (day=ui.day) => DAYS[day-1];
@@ -1197,6 +1232,8 @@ function profileForm() {
   }).join('');
   modal(tr('Attendance, tickets and starting halls'),form('profile',
     input(tr('My nickname'),'name',current.name,'required maxlength="32"')+
+    (token && saved.memberId===memberId && saved.previousNickname && current.name==='我'?
+      button(tr('Use previous nickname')+' · '+saved.previousNickname,'previous-nickname'):'')+
     '<p class="form-note">'+tr('Choose a ticket and starting hall for each day. The starting hall helps plan routes and suggest buyers.')+'</p>'+
     (hasPlanningGroup()?'<p class="form-note">'+tr('Only attending members with a ticket set for the day are suggested as buyers.')+'</p>':'')+
     days+'<a href="'+editionTickets(EVENT)+'" target="_blank" rel="noopener noreferrer">'+tr('Official entry information')+' ↗</a>',
@@ -2548,7 +2585,7 @@ const input = (label,name,value='',extra='')=>'<label>'+label+'<input name="'+na
 const select = (label,name,options)=>'<label>'+label+'<select name="'+name+'">'+options+'</select></label>';
 const check = (label,name,checked)=>'<label class="check"><input type="checkbox" name="'+name+'" '+(checked?'checked':'')+'>'+label+'</label>';
 const textArea = (label,name,value='',extra='')=>'<label>'+label+'<textarea name="'+name+'" '+extra+'>'+esc(value)+'</textarea></label>';
-const finish = (message, share=false) => { dialog.close(); if (modify(share) && message) flash(message); };
+const finish = (message, share=false,rename=null) => { dialog.close(); if (modify(share,true,rename) && message) flash(message); };
 function groupSummary(record) {
   const role=record.members?(record.owner?tr('Group leader'):tr('Member')):'';
   return [record.name,role,record.members?tr('Group members')+' × '+record.members:'',
@@ -4888,6 +4925,7 @@ async function connectTeam(path,payload) {
   pendingSave=null; queuedRevision=null; conflict=false;
   local.shortfalls=[];
   can.membership={id:memberId,event:EVENT,name:payload.team};
+  pendingRename=null;
   local.name=payload.name;
   writePending=true; ui.tab='team'; status=tr('Syncing');
   persist();
@@ -5409,6 +5447,9 @@ async function act(action,target,day=ui.day) {
     const field=dialog.querySelector(target==='copy-code'?'#copy-code':'#copy-link');
     try { await navigator.clipboard.writeText(field.value); flash(tr(target==='copy-code'?'Join code copied.':'Invite link copied.')); }
     catch { field.focus(); field.select(); flash(tr('Copy the selected link.')); }
+  } else if (action==='previous-nickname') {
+    const input=dialog.querySelector('form[data-form="profile"] input[name="name"]');
+    if (input && token && saved.memberId===memberId && saved.previousNickname) input.value=saved.previousNickname;
   } else if (action==='profile') {
     profileForm();
   } else if (action==='sync') {
@@ -5416,6 +5457,7 @@ async function act(action,target,day=ui.day) {
     if (conflict) {
       if (!confirm(tr('Replace the server\'s shared list for this member with the list on this device?'))) return;
       const current=await request('team');
+      if (pendingRename && current.members.find(m=>m.id===current.myId)?.name!==pendingRename.from) pendingRename=null;
       queuedRevision=memberRevision(current); conflict=false; applySnapshot(current);
     }
     if (needsSync()) await sync(); else await refresh();
@@ -6209,12 +6251,18 @@ dialog.addEventListener('submit',async event=>{
       } else { line.product.bought=qty; line.product.paid=paid; }
       finish(tr('Purchase updated.'),c.shared);
     } else if (type==='profile') {
-      local.name=field('name').slice(0,32);
+      const name=field('name').slice(0,32);
+      if (!name) throw Error(tr('Enter the group name and your nickname.'));
+      const original=formNode.elements.namedItem('name').defaultValue;
+      const attendance=()=>JSON.stringify([local.activeDays,local.tickets || {},local.starts || {}]);
+      const before=attendance();
+      if (name!==original) local.name=name;
       local.attendanceSet=true;
       local.activeDays=eventDays.filter(n=>fields.has('day'+n));
       local.tickets=Object.fromEntries(eventDays.map(day=>[day,entryTicket(field('ticket'+day))]).filter(([,ticket])=>ticket));
       local.starts=Object.fromEntries(eventDays.map(day=>[day,hallName(field('start'+day))]).filter(([,hall])=>hall));
-      finish(tr('Attendance, tickets and starting halls saved.'),true);
+      const rename=name!==original && snapshot?{from:original,only:before===attendance()}:null;
+      finish(tr('Attendance, tickets and starting halls saved.'),true,rename);
     } else if (type==='create' || type==='join') {
       const invite=field('invite').match(/(?:^|#invite=)([a-f0-9]{64})$/)?.[1];
       if (type==='join'&&!invite) throw Error(tr('Enter a valid invite link or code.'));
@@ -6333,9 +6381,11 @@ function openViewer(profile) {
   snapshot=token?saved.snapshot || read(snapshotKey):null;
   memberId=snapshot?.myId || saved.memberId || '';
   writePending=!!saved.pending;
+  pendingRename=token && saved.memberId===memberId && (writePending || saved.pendingSave)?saved.pendingRename || null:null;
   conflict=!!saved.conflict;
   pendingSave=saved.pendingSave || null;
   queuedRevision=saved.queuedRevision ?? (writePending?memberRevision(snapshot):null);
+  syncNickname(snapshot);
   ui.day=eventDays.includes(saved.day)?saved.day:defaultDay;
   // Keep undated imports discoverable, but discard stale all-days filters on a dated list.
   ui.allCircles=saved.allCircles!==false && local.circles.some(circle=>!circle.day);

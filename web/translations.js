@@ -1,5 +1,8 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Nickname changed on another device. Using the group nickname.": ["別の端末で変更されたグループのニックネームを反映しました。", "其他设备已改名，已采用拼团最新昵称。", "其他裝置已改名，已採用拼團最新暱稱。", "Nickname changed on another device. Using the group nickname.", "다른 기기에서 변경된 그룹 닉네임을 적용했습니다."],
+  "Group nicknames stay in sync when another device updates attendance.": ["別の端末で出席情報を変更しても、グループのニックネームが古い名前に戻らなくなりました。", "拼团昵称跨设备同步，修改出席信息时不再写回旧名。", "拼團暱稱跨裝置同步，修改出席資訊時不再寫回舊名。", "Group nicknames stay in sync when another device updates attendance.", "다른 기기에서 참석 정보를 변경해도 그룹 닉네임이 이전 이름으로 돌아가지 않습니다."],
+  "Use previous nickname": ["以前のニックネームを使う", "使用之前的昵称", "使用之前的暱稱", "Use previous nickname", "이전 닉네임 사용"],
   "A matching date, weekday and booth in the profile can resolve a misprinted day number on a menu.": ["日付と曜日が表示名の参加日・スペースと一致すれば、何日目かに誤記があってもお品書きを取り込めます。", "品书日期和星期与昵称中的参展日、摊位一致时，即使写错第几天也能导入切图。", "品書日期和星期與暱稱中的參展日、攤位一致時，即使寫錯第幾天也能匯入切圖。", "A matching date, weekday and booth in the profile can resolve a misprinted day number on a menu.", "날짜와 요일이 표시 이름의 참가일 및 부스와 일치하면 행사 일차에 오타가 있어도 메뉴를 가져옵니다."],
   "Shared menus now respect sale dates and day-specific items in the original post.": ["複数日の共通お品書きで、投稿本文の頒布日と日別限定品を反映します。", "多日共用品书按原帖标明的日期和限定商品分天导入。", "多日共用品書按原文標明的日期和限定商品分日匯入。", "Shared menus now respect sale dates and day-specific items in the original post.", "여러 날 공통으로 쓰는 메뉴에서 원문에 표시된 판매일과 날짜별 한정 상품을 구분합니다."],
   "The profile lists a different booth. Check your saved booth.": ["プロフィールのスペースと異なります。保存済みの番号をご確認ください。", "账号资料中的摊位号不同，请核对已保存的摊位。", "帳號資料中的攤位號不同，請核對已儲存的攤位。", "The profile lists a different booth. Check your saved booth.", "프로필의 부스 번호가 다릅니다. 저장한 부스 번호를 확인하세요."],

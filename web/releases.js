@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:177, date:'2026-12-29', notes:['Group nicknames stay in sync when another device updates attendance.']},
   {version:176, date:'2026-12-29', notes:['A matching date, weekday and booth in the profile can resolve a misprinted day number on a menu.']},
   {version:175, date:'2026-12-29', notes:['Shared menus now respect sale dates and day-specific items in the original post.']},
   {version:174, date:'2026-12-28', notes:['New members get a random nickname. You can change it when creating or joining a group.']},
