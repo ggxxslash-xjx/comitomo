@@ -325,7 +325,13 @@ async function snapshot(db, member, env) {
     .bind(team.id).all();
   for (const task of tasks) {
     if (!task.plans) delete task.plans;
-    else task.plans=JSON.parse(task.plans).filter(p=>docs.some(m=>m.id===p.buyer));
+    else {
+      const plans=JSON.parse(task.plans);
+      if (task.requester && plans.some(p=>p.transfer)) {
+        task.transfer=plans.filter(p=>p.buyer===task.target && p.transfer).map(p=>({lineId:p.lineId,qty:p.transfer}));
+      }
+      task.plans=plans.filter(p=>docs.some(m=>m.id===p.buyer)).map(({transfer,...p})=>p);
+    }
   }
   // The inbox and assignment controls must agree when a buyer finishes or stops attending.
   const visibleTasks=[];
@@ -511,34 +517,48 @@ async function purchaseTaskMutation(db,member,input) {
   let plans='';
   if (input.allocations!==undefined || task?.plans) {
     const changed=()=>bad('The purchase assignment changed. Check the latest details.',409);
-    if (!product || (action!=='claim' && !task?.plans)) throw changed();
-    const rows=product.routeLines || product.lines.map(l=>({...l,buyer:'',qty:l.qty-l.bought}));
+    const asking=action==='ask' && input.allocations!==undefined;
+    if (!product || (action!=='claim' && !task?.plans && !(asking && product.explicit))) throw changed();
+    const rows=product.routeLines || product.lines.filter(l=>l.bought<l.qty).map(l=>({...l,buyer:asking?product.buyer:'',qty:l.qty-l.bought}));
     const holds=id=>id && rows.some(r=>r.buyer===id);
     const assignments=rows.filter(r=>r.buyer).map(r=>({buyer:r.buyer,lineId:r.id,qty:r.qty}));
-    if (action==='claim') {
-      if (!open || !canShop(actor) || requester || expectedBuyer!==product.buyer ||
-          (!task?.plans && (buyer || (product.explicit && product.buyer!==actor)))) throw changed();
+    const selected=holder=>{
       const wanted=input.allocations;
       if (!Array.isArray(wanted) || !wanted.length || wanted.length>product.lines.length) throw bad('Invalid quantities.');
       const seen=new Set();
       for (const entry of wanted) {
         if (!entry || !Number.isSafeInteger(entry.qty) || entry.qty<1 || seen.has(entry.lineId)) throw bad('Invalid quantities.');
-        const free=rows.find(r=>r.id===entry.lineId && !r.buyer);
-        if (!free || entry.qty>free.qty) throw changed();
+        const row=rows.find(r=>r.id===entry.lineId && r.buyer===holder);
+        if (!row || entry.qty>row.qty) throw changed();
         seen.add(entry.lineId);
-        assignments.push({buyer:actor,lineId:entry.lineId,qty:entry.qty});
       }
+      return wanted;
+    };
+    if (action==='claim') {
+      if (!open || !canShop(actor) || requester || expectedBuyer!==product.buyer ||
+          (!task?.plans && (buyer || (product.explicit && product.buyer!==actor)))) throw changed();
+      for (const {lineId,qty} of selected('')) assignments.push({buyer:actor,lineId,qty});
     } else if (action==='release') {
       if (requester || !holds(actor)) throw changed();
     } else if (action==='ask') {
       if (!open || !canShop(actor) || requester || expectedBuyer===actor || !holds(expectedBuyer)) throw changed();
+      if (asking) for (const {lineId,qty} of selected(expectedBuyer)) {
+        assignments.find(r=>r.buyer===expectedBuyer && r.lineId===lineId).transfer=qty;
+      }
       requester=actor;
       target=expectedBuyer;
     } else {
       if (action==='cancel'?requester!==actor:target!==actor) throw bad('Only the requester or current buyer can act on the handover.',403);
       if (action==='accept') {
         if (!open || !holds(actor) || !canShop(requester)) throw changed();
-        for (const row of assignments) if (row.buyer===actor) row.buyer=requester;
+        // Approval applies the stored request only. Never trust a replacement split from the approver.
+        const transfer=effective.transfer || assignments.filter(r=>r.buyer===actor);
+        for (const {lineId,qty} of transfer) {
+          const row=assignments.find(r=>r.buyer===actor && r.lineId===lineId);
+          if (!row || qty>row.qty) throw changed();
+          row.qty-=qty;
+          assignments.push({lineId,qty,buyer:requester});
+        }
       }
       outcome=action;
       notify=action==='cancel'?target:requester;
@@ -546,7 +566,7 @@ async function purchaseTaskMutation(db,member,input) {
     }
     const merged=[];
     for (const row of assignments) {
-      if (action==='release' && row.buyer===actor) continue;
+      if (!row.qty || (action==='release' && row.buyer===actor)) continue;
       const existing=merged.find(r=>r.lineId===row.lineId && r.buyer===row.buyer);
       if (existing) existing.qty+=row.qty;
       else {

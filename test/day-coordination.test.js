@@ -439,6 +439,54 @@ test('day room rate limits apply across channels and retries are idempotent',asy
   assert.deepEqual(await call('team/chat',owner,last),saved);
 });
 
+test('handover reserves only the requested copies, keeping receipts and invalidating stale requests',async t=>{
+  const {call}=await fixture(t);
+  const a=await call('team',null,{event:'C109',team:'Group',name:'Alpha',inviteMode:'reusable'},201);
+  const join=name=>call('join',null,{event:'C109',invite:a.invite,name},201);
+  const b=await join('Beta'),c=await join('Gamma');
+  const docs=[];
+  for (const [who,name] of [[a,'Alpha'],[b,'Beta'],[c,'Gamma']]) {
+    const doc={name,activeDays:[2],tickets:{2:'am'},circles:[{id:crypto.randomUUID(),day:2,shared:true,
+      name:'Shared',hall:'东1',booth:'ア-14a',products:[{id:crypto.randomUUID(),name:'Book',qty:3,price:500}]}]};
+    docs.push(doc);
+    await call('member',who,{revision:0,doc},200,'PUT');
+  }
+  const read=async()=>{
+    const state=await call('team',a);
+    const board=buildBoard(state.members.find(m=>m.id===a.myId),state.members,a.myId,2,{},state.tasks);
+    const circle=board.groups[0],p=circle.products[0];
+    return {board,p,key:purchaseTaskKey(circle,p)};
+  };
+  const {key,p}=await read();
+  const line=(owner,qty)=>({lineId:p.lines.find(l=>l.owner===owner.myId).id,qty});
+  const update=(who,revision,action,allocations,status=200,buyer=a.myId)=>call('purchase-task',who,
+    {day:2,key,revision,action,buyer,allocations},status);
+  await update(a,0,'claim',[line(a,3),line(b,3),line(c,2)],200,p.buyer);
+  await update(b,1,'ask',[],400);
+  await update(b,1,'ask',[line(c,3)],409);
+  await update(b,1,'ask',[line(c,1),line(c,1)],400);
+  await update(b,1,'ask',[line(b,1),line(c,2)]);
+  const requested=(await read()).p;
+  assert.equal(requested.task.transfer.length,2);
+  assert.equal(requested.routeLines.filter(r=>r.buyer===b.myId).length,0);
+  await update(c,2,'accept',undefined,403);
+  await update(a,2,'accept',[line(a,3)]);
+  const moved=(await read()).p;
+  const qty=(buyer,owner)=>moved.routeLines.find(r=>r.buyer===buyer.myId && r.owner===owner.myId)?.qty || 0;
+  assert.deepEqual([qty(a,a),qty(a,b),qty(b,b),qty(b,c),moved.openQty],[3,2,1,2,1]);
+  await update(b,3,'ask',[line(b,2)]);
+  await call('member',a,{revision:1,doc:{...docs[0],claims:{[line(b).lineId]:{qty:1,paid:500,part:true,at:Date.now()}}}},200,'PUT');
+  const changed=await read();
+  assert.equal(changed.p.task.requester,'');
+  assert.equal(ledger(changed.board).offsets[0].amount,500);
+  await update(a,4,'accept',undefined,403);
+  await update(b,4,'ask',[line(b,1)]);
+  await update(a,5,'accept');
+  const after=await read();
+  assert.equal(after.p.routeLines.find(r=>r.buyer===b.myId && r.owner===b.myId).qty,2);
+  assert.equal(ledger(after.board).offsets[0].amount,500);
+});
+
 test('six copies can be shared by recipient, purchased, handed over and released independently',async t=>{
   const {call}=await fixture(t);
   const a=await call('team',null,{event:'C109',team:'Group',name:'Alpha'},201);

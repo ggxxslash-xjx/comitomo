@@ -1053,4 +1053,10 @@ html.standalone-app{
 .claim-list label,.claim-columns { grid-template-columns:minmax(0,1fr) 94px; overflow-wrap:anywhere; padding-block:3px }
 .claim-columns { display:grid; gap:6px; align-items:end; font-size:.84rem; font-weight:700; color:var(--muted); border-bottom:1px solid var(--line) }
 .claim-columns span:last-child { text-align:center }
+.assignment-lines,.handover-detail{display:grid;gap:4px;margin:7px 0;font-size:.82rem}
+.team-demand{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:6px;padding:5px 8px;border-radius:7px;overflow-wrap:anywhere;background:var(--pale)}
+.team-demand>strong{font-size:inherit;color:var(--blue-dark)}
+.team-demand.open{background:#fff6e5}.team-demand.open>strong{color:#864d00}
+.team-demand.done{background:#eef8f4}.team-demand.done>strong{color:#186348}
+.handover-detail{border-left:3px solid #7863ce;padding-left:8px;overflow-wrap:anywhere}
 .claim-count { display:block; padding:10px 12px; border-radius:10px; font-weight:700; color:var(--blue-dark); background:var(--pale) }

@@ -836,8 +836,11 @@ export function buildBoard(local, members, myId, day, overrides = {}, tasks = []
   const needed=p=>p.stock!=='sold' && p.lines.some(pending);
   const checkHandover=(p,held)=>{
     const task=p.task;
-    if (task?.requester && (!held || !needed(p) || !attending.some(m=>m.id===task.requester))) {
+    const stale=task?.transfer && (!task.transfer.length || task.transfer.some(({lineId,qty})=>
+      !p.routeLines?.some(row=>row.id===lineId && row.buyer===task.target && row.qty>=qty)));
+    if (task?.requester && (stale || !held || !needed(p) || !attending.some(m=>m.id===task.requester))) {
       p.task={...task,requester:'',target:''};
+      delete p.task.transfer;
     }
   };
   const anchors=new Map();

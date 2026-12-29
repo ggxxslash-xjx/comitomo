@@ -20,6 +20,7 @@ async function addProduct(p,c,item,qty,price,share=true){
 async function teamDay(p,d,mode='prep'){await sync(p);await day(p,d);await act(p,'mode',mode).click();await nav(p,'team');}
 async function task(p,action,name){
   await act(p.locator('.team-product').filter({hasText:name}),'task-'+action).click();
+  if(action==='ask' && await dlg(p).locator('button[type=submit]').isDisabled()) await dlg(p).locator('[data-claim-toggle]').click();
   await submit(p,'purchase-task');await dlg(p).waitFor({state:'hidden'});
 }
 async function buy(p,item,recipient,count,reason){

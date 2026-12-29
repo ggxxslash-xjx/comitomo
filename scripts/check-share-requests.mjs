@@ -135,13 +135,12 @@ for (const engine of [webkit,chromium]) {
     // Following a circle copies its menu privately. The assigned buyer and
     // the members requesting copies are different roles.
     const book=(p,index=3)=>team(p).filter({hasText:names[index]});
-    assert.match(await book(b).innerText(),/No buyer assigned/);
-    assert.deepEqual(await book(b).locator('.team-demand').allInnerTexts(),['Owner · To buy × 1']);
+    assert.deepEqual(await book(b).locator('.team-demand').allTextContents(),['Owner × 1 → Unassigned']);
     // A member with no personal catalog can request one copy without claiming the task.
     const peerRow=b.locator('#rows .circle-entry').filter({hasText:'Fixture Studio'});
     await act(book(b),'team-plus').click();
     await check(b,4);await check(a,4);
-    assert.deepEqual((await book(a).locator('.team-demand').allInnerTexts()).sort(),['Owner · To buy × 1','Peer · To buy × 1']);
+    assert.deepEqual((await book(a).locator('.team-demand').allTextContents()).sort(),['Owner × 1 → Unassigned','Peer × 1 → Unassigned']);
     await b.reload();await nav(b,'circles');await day(b,3);
     await peerRow.waitFor();
     assert.equal(await peerRow.locator('.gallery-product').count(),4);
@@ -151,11 +150,11 @@ for (const engine of [webkit,chromium]) {
     await dlg(b).locator('img[data-team-image]').waitFor();await close(b);
     await check(b,4);
     await act(book(b),'team-plus').click();await check(b,4);await check(a,4);
-    assert.match(await book(a).innerText(),/Peer · To buy × 2/);
+    assert.ok((await book(a).locator('.team-demand').allTextContents()).includes('Peer × 2 → Unassigned'));
     assert.match(await book(a).innerText(),/Group total · To buy × 3/);
     await act(book(b),'team-minus').click();await act(book(b),'team-minus').click();
     await check(b,4);await check(a,4);
-    assert.deepEqual(await book(a).locator('.team-demand').allInnerTexts(),['Owner · To buy × 1']);
+    assert.deepEqual(await book(a).locator('.team-demand').allTextContents(),['Owner × 1 → Unassigned']);
     await nav(b,'circles');await day(b,3);await act(peerRow,'circle-open').click();
     b.once('dialog',prompt=>prompt.accept());
     await act(dlg(b),'circle-delete').click();await dlg(b).waitFor({state:'hidden'});
@@ -168,14 +167,14 @@ for (const engine of [webkit,chromium]) {
     assert.match(await dlg(b).innerText(),/will also share this circle/);await close(b);
     await check(a,4);
     assert.equal(await team(a).locator('[data-action=share-item]').count(),0);
-    assert.deepEqual(await book(a).locator('.team-demand').allInnerTexts(),['Owner · To buy × 1']);
+    assert.deepEqual(await book(a).locator('.team-demand').allTextContents(),['Owner × 1 → Unassigned']);
     await review();await submit(b,'share-requests');await dlg(b).waitFor({state:'hidden'});
     await check(b,4);await check(a,4);
     for (const page of [a,b]) {
       assert.equal(await book(page).count(),1);
       assert.match(await book(page).innerText(),/Group total · To buy × 2/);
-      assert.deepEqual((await book(page).locator('.team-demand').allInnerTexts()).sort(),['Owner · To buy × 1','Peer · To buy × 1']);
-      assert.deepEqual(await book(page,4).locator('.team-demand').allInnerTexts(),['Owner · To buy × 1']);
+      assert.deepEqual((await book(page).locator('.team-demand').allTextContents()).sort(),['Owner × 1 → Unassigned','Peer × 1 → Unassigned']);
+      assert.deepEqual(await book(page,4).locator('.team-demand').allTextContents(),['Owner × 1 → Unassigned']);
     }
     assert.equal(await book(b).locator('[data-action=share-item]').count(),0);
     assert.equal(await book(b,4).locator('[data-action=share-item]').count(),1);

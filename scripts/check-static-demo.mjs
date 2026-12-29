@@ -104,7 +104,7 @@ try {
       await modal.locator('[name=assignee]').selectOption('ren');
       await submit('circle');
       await nav('team');
-      assert.match(await page.locator('.team-stop').filter({hasText:'紙ひこうき観測所'}).locator('.team-product p').first().innerText(), /レン/);
+      assert.match(await page.locator('.team-stop').filter({hasText:'紙ひこうき観測所'}).locator('.team-product .assignment-lines').first().innerText(), /レン/);
       assert.match(await page.locator('#team-tasks').innerText(), /ミオ|レン|ソラ/);
       assert.ok(await page.locator('.team-product').count()>0);
       for (const [selector,files] of [
