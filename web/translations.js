@@ -1,5 +1,10 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "See daily group rankings by net purchases for others in settlement.": ["精算に、その日の代理購入の差額で並ぶ助っ人ランキングを追加しました。", "当日结算新增好人榜，按当天帮人买的金额减去别人帮买的金额排名。", "當日結算新增好人榜，按當天幫人買的金額減去別人幫買的金額排名。", "See daily group rankings by net purchases for others in settlement.", "정산에서 당일 대신 사 준 금액과 다른 사람이 대신 사 준 금액의 차이로 순위를 확인할 수 있습니다."],
+  "Daily helpers": ["本日の助っ人ランキング", "好人榜", "好人榜", "Daily helpers", "오늘의 도우미 순위"],
+  "Ranked by the amount spent for others minus what others spent for each member. Only confirmed prices for the day count.": ["今日の代理購入額から、代わりに買ってもらった金額を引き、差額の大きい順に表示します。価格未定の分は除きます。", "按帮人买的金额减去别人帮买的金额，从高到低排名。只计当天已购买且价格已确认的商品。", "按幫人買的金額減去別人幫買的金額，從高到低排名。只計當天已購買且價格已確認的商品。", "Ranked by the amount spent for others minus what others spent for each member. Only confirmed prices for the day count.", "오늘 대신 사 준 금액에서 다른 사람이 대신 사 준 금액을 뺀 값이 큰 순서입니다. 가격이 확정된 구매만 포함합니다."],
+  "Bought for others": ["代理で買った分", "帮人买", "幫人買", "Bought for others", "사 준 금액"],
+  "Bought by others": ["買ってもらった分", "别人帮买", "別人幫買", "Bought by others", "도움받은 금액"],
   "Prefill your own quantity when recording a purchase without a group claim.": ["自分で買う商品の購入記録に、自分の希望数を自動入力します。", "自行购买时，确认购买会自动填入自己的待买数量。", "自行購買時，確認購買會自動填入自己的待買數量。", "Prefill your own quantity when recording a purchase without a group claim.", "대리 구매를 맡지 않은 경우 구매 기록에 본인 수량을 자동으로 입력합니다."],
   "Skipping only removes your own pending items at that stop. Unselected menu items are kept.": ["スキップ時に削除するのは、その場で自分が買う予定の自分の分だけです。未選択の商品は残ります。", "跳过时只删除本站由自己购买的个人待买品项，保留未勾选的品书项。", "跳過時只刪除本站由自己購買的個人待買品項，保留未勾選的品書項。", "Skipping only removes your own pending items at that stop. Unselected menu items are kept.", "건너뛸 때 이곳에서 직접 구매할 본인 품목만 삭제하고 선택하지 않은 품목은 보존합니다."],
   "List order": ["リストの表示順", "清单显示顺序", "清單顯示順序", "List order", "목록 표시 순서"],

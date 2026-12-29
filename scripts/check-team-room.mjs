@@ -374,6 +374,19 @@ for (const engine of [chromium,webkit]) {
     assert.equal(me.claims[me.id+':'+item.id].qty,2);
     assert.equal(me.claims[me.id+':'+item.id].paid,600);
     assert.match(await book.innerText(),/待买 × 3/);
+    await nav(page,'ledger');
+    const board=page.locator('.daily-ledger .contribution-board');
+    const helpers=board.locator('.contribution-row');
+    await board.scrollIntoViewIfNeeded();
+    assert.equal(await helpers.count(),result.members.length);
+    assert.equal(await helpers.first().getAttribute('data-member-id'),owner.myId);
+    assert.equal(await board.locator('.is-self .contribution-net').innerText(),'+¥1,000');
+    assert.equal(await helpers.last().getAttribute('data-member-id'),peer.myId);
+    assert.equal(await helpers.last().locator('.contribution-net').innerText(),'−¥1,000');
+    assert.ok(await board.evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+    await snap('leaderboard');
+    await page.locator('#day-tag-1').click();
+    assert.equal(await board.locator('.is-self .contribution-net').innerText(),'¥0');
     assert.deepEqual(errors,[]);
     console.log(engine.name(),'OK, synthetic PNG',original,'to',bytes,'bytes');
   } finally { await browser.close();await call('leave',{},owner); }

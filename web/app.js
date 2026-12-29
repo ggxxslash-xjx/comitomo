@@ -2496,6 +2496,22 @@ const direction = (from,to,nameFor) => esc(nameFor(from)+' → '+nameFor(to));
 const netDirection = (row,nameFor) => row.amount?direction(row.from,row.to,nameFor):tr(row.unknown?'Amount unconfirmed':'Offset in full');
 const paymentDate = new Intl.DateTimeFormat(languageTag,{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
 const countNote = (qty,label) => qty?esc(tr('Plus')+' '+qty+' '+tr(label)):'';
+function contributionBoard(rows=[],nameFor) {
+  if(!hasPlanningGroup() || rows.length<2) return '';
+  return '<section class="contribution-board"><h3 class="subheading">'+tr('Daily helpers')+'</h3>'+
+    '<p class="book-note">'+tr('Ranked by the amount spent for others minus what others spent for each member. Only confirmed prices for the day count.')+'</p>'+
+    '<ol>'+rows.map(row=>{
+      const self=row.id===me();
+      const net=(row.net>0?'+':row.net<0?'−':'')+yen(Math.abs(row.net));
+      return '<li class="contribution-row'+(self?' is-self':'')+'" data-member-id="'+esc(row.id)+'">'+
+        '<span class="contribution-rank">'+row.rank+'</span>'+
+        '<div class="contribution-person"><strong class="contribution-name">'+esc(nameFor(row.id))+'</strong>'+(self?pill(tr('You'),'blue'):'')+'</div>'+
+        '<strong class="contribution-net'+(row.net>0?' positive':'')+'">'+net+'</strong>'+
+        '<div class="contribution-detail"><span class="contribution-helped">'+tr('Bought for others')+' '+yen(row.helped)+'</span>'+
+        '<span class="contribution-received">'+tr('Bought by others')+' '+yen(row.received)+'</span>'+
+        (row.unknown?'<span class="contribution-unknown">'+tr('{count} unpriced',{count:row.unknown})+'</span>':'')+'</div></li>';
+    }).join('')+'</ol></section>';
+}
 function dailyLedger(board,books,nameFor) {
   const here=books.totals[me()];
   const metrics=[
@@ -2517,7 +2533,7 @@ function dailyLedger(board,books,nameFor) {
   return '<section class="card daily-ledger" data-ledger-day="'+ui.day+'"><div class="card-head"><div><h2>'+tr('Daily details')+'</h2><p>'+esc(dateLabel())+'</p></div>'+pill('JPY','blue')+'</div>'+
     '<div class="panel"><div class="book-totals">'+metrics.map(([label,amount,note])=>'<div><span>'+label+'</span><strong>'+yen(amount)+'</strong>'+(note?'<small>'+note+'</small>':'')+'</div>').join('')+'</div>'+
     (purchases || cash?'<h3 class="subheading">'+tr('Group purchases and cash support')+'</h3><p class="book-note">'+tr('Arrows point from the person who owes money to the person who receives it.')+'</p>'+purchases+cash:'')+
-    (subtotals?'<h3 class="subheading">'+tr('Daily net subtotal')+'</h3>'+subtotals:'<p class="panel-text">'+tr('No group purchase or cash support charges for this day.')+'</p>')+budgets+'</div></section>';
+    (subtotals?'<h3 class="subheading">'+tr('Daily net subtotal')+'</h3>'+subtotals:'<p class="panel-text">'+tr('No group purchase or cash support charges for this day.')+'</p>')+budgets+contributionBoard(books.contributions,nameFor)+'</div></section>';
 }
 function eventLedger(pairs,nameFor,board) {
   const states={

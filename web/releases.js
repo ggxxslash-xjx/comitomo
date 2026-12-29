@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:186, date:'2026-12-29', notes:['See daily group rankings by net purchases for others in settlement.']},
   {version:185, date:'2026-12-29', notes:['Prefill your own quantity when recording a purchase without a group claim.']},
   {version:184, date:'2026-12-29', notes:['View the shopping list in booth order without changing the route or map numbers.',"Skipping only removes your own pending items at that stop. Unselected menu items are kept."]},
   {version:183, date:'2026-12-29', notes:['Optionally remove unpurchased items and put a circle on hold when skipping. Unclaimed booth counts follow the selected hall.']},

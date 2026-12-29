@@ -1006,6 +1006,25 @@ export function makeRoute(board, buyer, start, visited, mapDistance, visits, nex
   }
   return route;
 }
+function dailyContributions(people, transfers) {
+  const rows=people.map(({id})=>({id,helped:0,received:0,net:0,unknown:0,rank:0}));
+  const members=new Map(rows.map(row=>[row.id,row]));
+  for (const {from,to,qty,unit} of transfers) {
+    const buyer=members.get(from), owner=members.get(to);
+    if (unit===null) {
+      buyer.unknown+=qty;
+      owner.unknown+=qty;
+      continue;
+    }
+    buyer.helped+=qty*unit;
+    owner.received+=qty*unit;
+  }
+  for (const row of rows) row.net=row.helped-row.received;
+  rows.sort((a,b)=>b.net-a.net);
+  for (const [i,row] of rows.entries()) row.rank=i && row.net===rows[i-1].net ? rows[i-1].rank : i+1;
+  return rows;
+}
+
 export function ledger(board, supportRequests = []) {
   const totals = Object.fromEntries(board.people.map(p => [p.id,{budget:0, unknown:0, paid:0, spent:0, paidUnknown:0, spentUnknown:0}]));
   const offsets = new Map(), transfers = [];
@@ -1042,7 +1061,7 @@ export function ledger(board, supportRequests = []) {
   }
   const cash = supportRequests.filter(r=>r.status === 'received' && r.supporter && r.requester !== r.supporter);
   for (const r of cash) addDebt(r.requester,r.supporter,r.amount);
-  return { totals, offsets:[...offsets.values()].map(p => ({from:p.amount >= 0 ? p.first:p.second,to:p.amount >= 0?p.second:p.first,amount:Math.abs(p.amount),unknown:p.unknown})), transfers, cash };
+  return { totals, offsets:[...offsets.values()].map(p => ({from:p.amount >= 0 ? p.first:p.second,to:p.amount >= 0?p.second:p.first,amount:Math.abs(p.amount),unknown:p.unknown})), contributions:dailyContributions(board.people,transfers), transfers, cash };
 }
 
 export function settlement(dailyBooks, payments, memberId) {

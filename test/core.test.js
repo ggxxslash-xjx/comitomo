@@ -6,6 +6,29 @@ const item=(id,name,price,qty,stock='available',kind='single')=>({id,name,price,
 const stop=(id,name,hall,booth,products,shared=true,extra={})=>({id,name,hall,booth,products,shared,day:2,priority:'normal',...extra});
 const member=(id,circles,claims={})=>({id,name:id,circles,claims,starts:{2:'东1'},tickets:{2:'am'},activeDays:[2]});
 
+test('daily helpers use actual purchases for others, excluding self, pending items and cash support',()=>{
+  const a=member('a',[stop('ca','A','东1','ア-10a',[item('book','Book',1000,1),item('own','Self',300,1)])],
+    {'b:set':{qty:2,paid:700,at:1},'a:own':{qty:1,paid:300,at:2}});
+  const b=member('b',[stop('cb','B','东2','ア-20a',[item('set','Set',900,4)])],{'a:book':{qty:1,paid:500,at:3}});
+  const people=[b,member('c',[]),a,member('d',[])];
+  const books=ledger(buildBoard(a,people,'a',2),[{status:'received',supporter:'b',requester:'a',amount:3000}]);
+  assert.deepEqual(books.contributions.map(r=>[r.rank,r.helped,r.received,r.net]),[
+    [1,1400,500,900],[2,0,0,0],[2,0,0,0],[4,500,1400,-900]
+  ]);
+  assert.equal(books.contributions[0].id,'a');
+  assert.equal(books.contributions.at(-1).id,'b');
+  assert.ok(ledger(buildBoard(a,people,'a',1)).contributions.every(r=>r.net===0 && r.rank===1));
+});
+
+test('unpriced purchases count for both members until priced and free items are known',()=>{
+  const a=member('a',[stop('ca','A','东1','ア-10a',[item('book','Book',700,2),item('gift','Gift',300,1)])]);
+  const b=member('b',[],{'a:book':{qty:2,paid:null,at:1},'a:gift':{qty:1,paid:0,at:2}});
+  const rows=()=>ledger(buildBoard(a,[a,b],'a',2)).contributions.map(r=>[r.net,r.unknown]);
+  assert.deepEqual(rows(),[[0,2],[0,2]]);
+  b.claims['a:book'].paid=600;
+  assert.deepEqual(rows(),[[1200,0],[-1200,0]]);
+});
+
 test('shows all selected days in order, including personal items and excluding purchase history',()=>{
   const first=stop('first','Day one','南1','a-39ab',[item('a','Shirt',3000,2),item('a0','Skipped',500,0)],false,{day:1});
   const second=stop('second','Day two','东2','ア-49ab',[item('b','Set',3500,1),{...item('b0','Past purchase',100,4),privateHistory:true}]);
@@ -169,6 +192,7 @@ test('transfers the remaining quantity per product and preserves each buyer’s 
   c.claims['a:set'].qty=3;
   const overbooked=updated();
   assert.deepEqual(overbooked.groups[0].products[0].lines[0].receipts.map(r=>[r.buyer,r.qty,r.rawQty]),[['b',1,1],['c',2,3]]);
+  assert.deepEqual(ledger(overbooked).contributions.map(r=>[r.id,r.net]),[['c',3000],['b',1200],['a',-4200]]);
   assert.equal(ledger(overbooked).totals.c.paid,3000);
 });
 
