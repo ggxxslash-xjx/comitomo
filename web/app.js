@@ -1999,6 +1999,7 @@ function routeDayChecklist(route) {
     const browse=visits.get(c.key)?.browse?pill(tr('Browse only'),'gray'):'';
     const head='<div class="stop-content"><span class="stop-index '+(!i&&!skipped?'next':'')+'">'+(skipped?'✓':i+1)+'</span>'+title+
       '<div class="stop-details"><div class="route-priority">'+priorityBadge(c.priority)+browse+
+      (c.shared && token?groupStockButton(c):myRoute && c.products.length?mini(tr('Booth stock'),'local-stock',c.key,day):'')+
       (!skipped && urgent?pill(tr('Visit sooner')+' · '+stockLabels[urgent],stockColors[urgent]):'')+
       (remaining?'<span class="stop-total">'+esc(tr('To buy total'))+' '+esc(total)+'</span>':'')+'</div>'+
       '<p>'+esc([place?zoneLabel(place):'',c.booth].filter(Boolean).join(' · ') || tr('Booth not set'))+
@@ -2039,7 +2040,7 @@ function routeDayChecklist(route) {
     (deferred.length?'<h4 class="subheading">'+tr('Skipped stops')+'</h4>'+stops(deferred,true):'')+
     waiting('Unassigned',delegated.filter(({l})=>!l.buyer))+
     waiting('Waiting to be bought by a teammate',delegated.filter(({l})=>l.buyer))+
-    (sold.length?'<h4 class="subheading">'+tr('Removed from route when sold out')+'</h4>'+sold.map(({c,p})=>'<div class="payment route-sold"'+routeFields(c,[p.name])+'><div class="grow"><strong>'+esc(p.name)+'</strong><p>'+esc(c.name)+'</p></div>'+pill(tr('Sold out'),'red')+(myRoute?restock(p)+outings.laterButton(c,p,day):'')+'</div>').join(''):'')+
+    (sold.length?'<h4 class="subheading">'+tr('Removed from route when sold out')+'</h4>'+sold.map(({c,p})=>'<div class="payment route-sold"'+routeFields(c,[p.name])+'><div class="grow"><strong>'+esc(p.name)+'</strong><p>'+esc(c.name)+'</p></div>'+pill(tr('Sold out'),'red')+(c.shared && token?groupStockButton(c):myRoute?restock(p):'')+(myRoute?outings.laterButton(c,p,day):'')+'</div>').join(''):'')+
     (bought.length?'<h4 class="subheading">'+tr('Recorded purchases')+'</h4>'+bought.map(({c,p,l,receipt})=>'<div class="payment"'+routeFields(c,[p.name])+'><div class="grow"><strong>'+esc(p.name)+' × '+receipt.qty+'</strong><p>'+esc(c.name)+' · '+esc(person(board.people,l.owner))+'</p></div>'+(myRoute?mini(tr('Correct'),'buy',l.id,day):'')+'</div>').join(''):'')+checkIn+'</section>';
 }
 let mapGPS=null;
@@ -2185,18 +2186,18 @@ function reportedStock(p,board) {
   const name=board.people.find(m=>m.id===p.stockReporter)?.name || tr('Group member');
   return '<small class="reported-stock">'+esc(name+' · '+time+' JST')+'</small>';
 }
-function groupStockForm(key,day) {
+function boothStockForm(key,day,group) {
   const board=stateBoard(day);
-  const c=board.groups.find(row=>row.shared && row.key===key);
-  if (!token || !c?.products.length) return;
+  const c=board.groups.find(row=>row.key===key);
+  if (!c?.products.length || Boolean(token && c.shared)!==group) return;
   const items=c.products.map(p=>({key:purchaseTaskKey(c,p),at:p.stockAt,sold:p.stock==='sold'}));
   const controls='<div class="actions"><button type="button" class="mini-btn" data-sold="all">'+esc(tr('Mark all sold out'))+
     '</button><button type="button" class="mini-btn" data-sold="none">'+esc(tr('Clear all sold-out marks'))+'</button></div>';
   const rows=c.products.map((p,i)=>check('<span class="grow">'+esc(p.name)+reportedStock(p,board)+'</span>'+
     '<span class="sold-flag">'+esc(tr('Sold out'))+'</span>','sold'+i,items[i].sold)).join('');
-  modal(c.name+' · '+tr('Booth stock'),form('team-stock',
-    '<p class="form-note">'+esc([dateLabel(day),c.booth].filter(Boolean).join(' · '))+'</p><p>'+esc(tr('Check sold-out items. Uncheck to restore. Saving updates the whole group’s routes.'))+
-    '</p>'+controls+'<div class="stock-checks">'+rows+'</div>',tr('Save for group')),{day,key,items,team:token});
+  modal(c.name+' · '+tr('Booth stock'),form(group?'team-stock':'local-stock',
+    '<p class="form-note">'+esc([dateLabel(day),c.booth].filter(Boolean).join(' · '))+'</p><p>'+esc(tr(group?'Check sold-out items. Uncheck to restore. Saving updates the whole group’s routes.':'Check sold-out items. Uncheck to restore. Only your route changes.'))+
+    '</p>'+controls+'<div class="stock-checks">'+rows+'</div>',tr(group?'Save for group':'Save')),{day,key,items,team:token});
   const formNode=dialog.querySelector('form');
   const boxes=[...formNode.querySelectorAll('input[type=checkbox]')];
   const refresh=()=>{ formNode.querySelector('[type=submit]').disabled=boxes.every((box,i)=>box.checked===items[i].sold); };
@@ -2548,6 +2549,13 @@ function renderLocked() {
       (attemptedAppLogin?'<p><a class="btn" href="'+esc(signInPath())+'" target="_top">'+tr('Still signed out? Continue in this window')+'</a></p>':''))+'</div></section></main>';
 }
 // @endstandard
+function showRouteStart() {
+  const day=root.querySelector('.day-btn.active');
+  const header=root.querySelector('header.top');
+  if (!day || !header) return;
+  const scroller=standalone?root.querySelector('main.page'):window;
+  scroller.scrollBy(0,day.getBoundingClientRect().top-header.getBoundingClientRect().bottom-10);
+}
 let artworkRedrawPending=false;
 function render() {
   rooms.state();
@@ -2562,6 +2570,10 @@ function render() {
   const focusedTask=ui.tab==='team' && document.activeElement?.matches('.handover-detail,.team-product')?
     document.activeElement.closest('[data-team-product]'):null;
   const expanded=new Set([...root.querySelectorAll('details[open][data-book-details]')].map(details=>details.dataset.bookDetails));
+  const previousScope=routeScope;
+  const list=ui.tab==='route' && root.querySelector('.route-checklist');
+  const bounds=list && list.getBoundingClientRect();
+  const readingList=bounds && bounds.top<innerHeight*0.65 && bounds.bottom>root.querySelector('header.top').getBoundingClientRect().bottom+50;
   const viewport = root.querySelector('.venue-viewport');
   const oldScroll = viewport && [viewport.scrollLeft,viewport.scrollTop,viewport.scrollWidth,viewport.scrollHeight];
   const board = stateBoard();
@@ -2600,6 +2612,15 @@ function render() {
     const [x,y]=ui.mapFocus;
     nextViewport.scrollTo((x-plan[0])*nextViewport.scrollWidth/plan[2]-nextViewport.clientWidth/2,(y-plan[1])*nextViewport.scrollHeight/plan[3]-nextViewport.clientHeight/2);
     ui.mapFocus=null;
+  }
+  // A shorter route after a sync can leave only the member list on screen.
+  if (readingList && previousScope===routeScope && !list.isConnected) {
+    const updated=root.querySelector('.route-checklist');
+    const bottom=updated?.getBoundingClientRect().bottom;
+    if (updated && (bottom<root.querySelector('header.top').getBoundingClientRect().bottom+50 ||
+        bottom<innerHeight/2 && bounds.bottom-bottom>innerHeight/3)) {
+      updated.scrollIntoView({block:'end'});
+    }
   }
 }
 let currentModal = {};
@@ -5359,7 +5380,7 @@ async function act(action,target,day=ui.day) {
     jumpRouteStop(target,!mapReturn.toList,true);
   }
   else if (action==='handover-open') openHandover(target,day);
-  else if (action==='team-stock') groupStockForm(target,day);
+  else if (action==='team-stock' || action==='local-stock') boothStockForm(target,day,action==='team-stock');
   else if (action.startsWith('task-') && action!=='task-day') purchaseTaskForm(action.slice(5),target,day);
   else if (action==='task-day') {
     dialog.close(); ui.day=Number(target); ui.tab='team'; ui.mapHall=''; ui.mapPin=null; ui.mapFocus=null; persist(); render();
@@ -5388,12 +5409,14 @@ async function act(action,target,day=ui.day) {
     if (target==='circles' && ui.tab!=='circles') ui.allCircles=false;
     ui.tab=target;
     render();
+    if (target==='route') showRouteStart();
   }
   else if (action==='mode') {
     ui.allCircles=false;
     ui.mode=target;
     ui.tab=target==='day'?'route':'circles';
     render();
+    if (target==='day') showRouteStart();
     runWatch();
   } else if (action==='day') {
     const date=Number(target);
@@ -6046,14 +6069,33 @@ dialog.addEventListener('submit',async event=>{
     else if (type==='support-create') {
       await supportMutation({action:'create',id:context.supportId,day:context.supportDay,zone:field('zone'),target:field('target'),amount:value('amount'),meeting:field('meeting')});
       finish(tr('Cash help requested.'));
-    } else if (type==='team-stock') {
-      if (!token || token!==context.team) throw Error(tr('Invalid stock update.'));
-      if (!navigator.onLine) throw Error(tr('Connect to share stock updates.'));
+    } else if (type==='team-stock' || type==='local-stock') {
+      if (token!==context.team) throw Error(tr('Invalid stock update.'));
       const changes=context.items.flatMap(({key,at,sold},i)=>{
         const checked=fields.has('sold'+i);
         return checked===sold?[]:[{key,at,status:checked?'sold':'available'}];
       });
       if (!changes.length) return;
+      if (type==='local-stock') {
+        const booth=stateBoard(context.day).groups.find(row=>row.key===context.key);
+        if (!booth || (token && booth.shared)) throw Error(tr('Invalid stock update.'));
+        const circle=local.circles.find(c=>c.id===booth.id && c.day===context.day);
+        const updates=changes.map(change=>{
+          const item=booth.products.find(p=>purchaseTaskKey(booth,p)===change.key);
+          const products=circle?.products.filter(p=>productKey(p)===item?.key && (!token || !sharedProduct(circle,p)));
+          if (!products?.length || item.stockAt!==change.at) throw Error(tr('Invalid stock update.'));
+          return {products,status:change.status};
+        });
+        for (const {products,status} of updates) for (const p of products) {
+          p.stock=status;
+          p.stockAt=Date.now();
+          p.limit=null;
+          delete p.stockSource;
+        }
+        return finish(tr('Saved on this device.'));
+      }
+      if (!token) throw Error(tr('Invalid stock update.'));
+      if (!navigator.onLine) throw Error(tr('Connect to share stock updates.'));
       await teamMutation('day-coordination',{action:'stock',circleKey:context.key,day:context.day,changes});
       if (currentModal===context) finish(tr('Group stock updated.'));
     } else if (type==='purchase-task') {

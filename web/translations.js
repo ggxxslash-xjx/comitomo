@@ -1,5 +1,7 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Event route opens at the selected day. Mark sold-out items at each stop.": ["当日ルートを開くと選択中の日付が表示され、各スペースで完売を登録できます。", "当日路线打开时定位到所选日期，每站可直接标记切货。", "當日路線開啟時定位到所選日期，每站可直接標記售罄。", "Event route opens at the selected day. Mark sold-out items at each stop.", "당일 경로를 열면 선택한 날짜가 표시되며 각 부스에서 품절을 표시할 수 있습니다."],
+  "Check sold-out items. Uncheck to restore. Only your route changes.": ["完売した商品にチェックを入れ、再入荷したら外してください。自分のルートだけに反映されます。", "勾选切货商品，取消勾选可恢复有货。只更新你的路线。", "勾選售罄商品，取消勾選可恢復有貨。只更新你的路線。", "Check sold-out items. Uncheck to restore. Only your route changes.", "품절 상품을 선택하고 재입고되면 선택을 해제하세요. 내 경로에만 반영됩니다."],
   "Open handover notifications to jump to the requested item.": ["引き継ぎ申請の通知から対象商品に直接移動できます。", "点接手申请通知，直接跳到对应日期和商品。", "點選接手申請通知，直接跳到對應日期和商品。", "Open handover notifications to jump to the requested item.", "인수 신청 알림에서 해당 상품으로 바로 이동할 수 있습니다."],
   "{name} wants to take over": ["{name}さんから引き継ぎ申請", "{name} 申请接手", "{name} 申請接手", "{name} wants to take over", "{name}님의 인수 신청"],
   "Awaiting approval from {name}": ["{name}さんの承認待ち", "等待 {name} 确认", "等待 {name} 確認", "Awaiting approval from {name}", "{name}님의 승인 대기 중"],

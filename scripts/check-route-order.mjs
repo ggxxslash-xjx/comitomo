@@ -5,6 +5,61 @@ const origin=process.env.COMIKE_TEST_ORIGIN || 'http://127.0.0.1:'+(process.env.
 for (const engine of [webkit,chromium]) {
   const browser=await engine.launch();
   try {
+    for (const installed of [false,true]) {
+      const phone=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,serviceWorkers:'block'});
+      phone.setDefaultTimeout(6000);
+      await phone.route('**/api/**',r=>r.fulfill({json:{viewer:{id:'local',local:true,paid:false},x:false}}));
+      await phone.addInitScript(installed=>{
+        Object.defineProperty(navigator,'standalone',{value:installed});
+        const circles=Array.from({length:4},(_,i)=>({id:'fixture-'+i,name:'Circle '+i,day:1,
+          hall:'东1',booth:'ア-'+String(i+1).padStart(2,'0')+'a',priority:'must',
+          products:Array.from({length:15},(_,j)=>({id:'p-'+i+'-'+j,name:'Book '+j,price:500,qty:j===0?1:0}))}));
+        localStorage.setItem('comike-together-v1',JSON.stringify({day:1,local:{circles,name:'Test',activeDays:[1,2,3],
+          notices:[],checks:{},claims:{},tickets:{},starts:{},completed:[],currentSpot:{},visited:{},shortfalls:[]},token:''}));
+      },installed);
+      await phone.goto(origin+'/?event=C109&lang=en');
+      const scrollEnd=()=>phone.evaluate(()=>{
+        const page=document.querySelector('.standalone-app main.page') || document.scrollingElement;
+        page.scrollTop=page.scrollHeight;
+        return page.scrollTop;
+      });
+      const route=phone.locator('[data-action=nav][data-id=route]:visible');
+      for (const entry of [route,phone.locator('[data-action=mode][data-id=day]')]) {
+        await phone.locator('#rows .circle-row').first().waitFor();
+        assert.ok(await scrollEnd()>3000);
+        await entry.tap();
+        await phone.locator('.route-toolbar').waitFor();
+        const position=await phone.evaluate(()=>{
+          const rect=selector=>document.querySelector(selector).getBoundingClientRect();
+          return {day:rect('.day-btn.active').top,header:rect('header.top').bottom,
+            toolbar:rect('.route-toolbar').bottom,members:rect('aside .side:last-child').top};
+        });
+        assert.ok(position.day>=position.header-1 && position.toolbar<844 && position.members>844,
+          JSON.stringify({installed,...position}));
+        await phone.locator('[data-action=nav][data-id=circles]:visible').tap();
+      }
+      await scrollEnd();
+      await route.tap();
+      await phone.locator('.route-toolbar').waitFor();
+      await scrollEnd();
+      await route.tap();
+      assert.ok((await phone.locator('.route-toolbar').boundingBox()).y>0);
+      // Simulate a large section above the stops disappearing on refresh.
+      const bottom=await phone.evaluate(()=>{
+        const list=document.querySelector('.route-checklist');
+        list.style.marginTop='2800px';
+        list.scrollIntoView({block:'start'});
+        document.querySelector('#buyer').dispatchEvent(new Event('change',{bubbles:true}));
+        return document.querySelector('.route-checklist').getBoundingClientRect().bottom;
+      });
+      assert.ok(bottom>=422);
+      await scrollEnd();
+      const members=phone.locator('aside .side:last-child');
+      const y=(await members.boundingBox()).y;
+      await phone.locator('#buyer').dispatchEvent('change');
+      assert.ok(Math.abs((await members.boundingBox()).y-y)<2);
+      await phone.close();
+    }
     const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
     page.setDefaultTimeout(6000);
     const errors=[];
@@ -141,6 +196,21 @@ for (const engine of [webkit,chromium]) {
     await action('route-restock').click();
     await action('route-restock-confirm').click();
     assert.ok((await names()).includes('Fixture D'));
+    const localStock=page.locator('form[data-form="local-stock"]');
+    const fixture=stops.filter({hasText:'Fixture D'});
+    await action('local-stock',fixture).click();
+    await localStock.locator('[data-sold=all]').click();
+    await action('close',page.locator('#dialog')).click();
+    assert.equal(await fixture.count(),1);
+    await action('local-stock',fixture).click();
+    await localStock.locator('input[type=checkbox]').check();
+    await localStock.locator('[type=submit]').click();
+    await localStock.waitFor({state:'hidden'});
+    assert.equal(await fixture.count(),0);
+    assert.equal((await saved()).circles.find(c=>c.name==='Fixture D').products[0].stock,'sold');
+    await action('route-restock').click();
+    await action('route-restock-confirm').click();
+    assert.equal(await fixture.count(),1);
     for(const width of [320,390,768]) {
       await page.setViewportSize({width,height:844});
       assert.ok(await page.locator('.route-checklist').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
