@@ -3325,6 +3325,22 @@ function verifiedCorrection(circle,result) {
     result.circleName && titleKey(result.circleName)===titleKey(circle.name) &&
     (!lookupPenName(circle) || titleKey(result.artist)===titleKey(lookupPenName(circle)));
 }
+// A placeholder edited on the import screen can disagree with the actual lookup field.
+function alternateHandle(circle) {
+  const saved=handle(circle.x), name=norm(circle.name);
+  if (!saved || !/^@[a-z0-9_]{1,15}$/i.test(name) || accountLabel(name,saved) ||
+      circle.shared || circle.boothSource || circle.menuSource || circle.pendingArtworkPost ||
+      circle.personalCover || circle.cover || circle.products?.some(item=>item.source)) return '';
+  return handle(name);
+}
+function reviewLookupAccount(circle,alternate) {
+  const saved=handle(circle.x);
+  const choice=(account,label)=>'<div class="payment"><div class="grow"><p>'+esc(tr(label))+'</p>'+
+    '<a href="https://x.com/'+account+'" target="_blank" rel="noopener noreferrer">@'+account+' ↗</a></div>'+
+    button(tr('Use and update'),'choose-update-account',{id:account})+'</div>';
+  modal(tr('Update circle from X'),'<p class="form-note">'+esc(tr('The two accounts differ. Choose which one to save and check.'))+'</p>'+
+    choice(alternate,'Circle name')+choice(saved,"Circle's X account"),{lookup:{circle,saved,alternate}});
+}
 function resetArtworkLookup(circle) {
   delete circle.menuCheck;
   delete circle.artworkFailure;
@@ -3835,6 +3851,7 @@ async function runArtworkBatch(candidates,{byName=false,refresh=false,recoverOnl
           let noticeBooth=false;
           if (!reused && sample && !refresh) result={account:sample.x,placement:sample,placementSource:sample.source,coverSource:sample.coverSource || sample.source,cover:sample.cover,menuArt:{url:sample.products[0].art.url},items:sample.products,artist:sample.artist,source:sample.source};
           else if (viewer.paid===false) note=tr('Live X and AI access is not enabled for this beta account.');
+          else if (alternateHandle(circle) && !reused) note=tr('Accounts differ. Swipe left to choose.');
           else if (!circle.x && !byName) note=tr('No X account');
           else {
             if (!navigator.onLine) throw Error(tr('Offline'));
@@ -4242,6 +4259,7 @@ function recordMenuAnalysis(circle,result) {
 }
 const priorBoothNote='Same booth as last time. Verify the date and booth, then save to include it in your route.';
 function inlineMediaNote(circle) {
+  if (alternateHandle(circle)) return '<small class="media-outcome">'+esc(tr('Accounts differ. Swipe left to choose.'))+'</small>';
   if (circle.reviewBooth) return '<small class="media-outcome">'+esc(tr(priorBoothNote))+'</small>';
   const note=analysisStatus(circle) || (circle.recentCover && localArtwork('circle',circle.id)?tr(circle.avatarCover?'Temporary profile photo':'Temporary recent photo'):'') || (matchMessages[circle.artworkMatch]?tr(matchMessages[circle.artworkMatch]):'');
   return note?'<small class="media-outcome">'+esc(note)+'</small>':'';
@@ -5825,7 +5843,23 @@ async function act(action,target,day=ui.day) {
     if (!navigator.onLine) return flash(tr('Offline'));
     if (artworkBatch) return flash(mediaStatus());
     const circle=local.circles.find(c=>c.id===target);
-    if (circle && !backupRestoring) await runArtworkBatch([circle],{byName:true,refresh:true,refreshCircle:true});
+    if (!circle || backupRestoring) return;
+    const alternate=alternateHandle(circle);
+    if (alternate) return reviewLookupAccount(circle,alternate);
+    await runArtworkBatch([circle],{byName:true,refresh:true,refreshCircle:true});
+  }
+  else if (action==='choose-update-account') {
+    const choice=currentModal.lookup;
+    if (!choice || artworkBatch || backupRestoring || !navigator.onLine) return;
+    const {circle,saved,alternate}=choice;
+    if (!local.circles.includes(circle) || handle(circle.x)!==saved || alternateHandle(circle)!==alternate ||
+        ![saved,alternate].includes(target)) return;
+    circle.x=target;
+    circle.name='@'+target;
+    if (accountLabel(circle.artist,saved)) circle.artist='';
+    resetArtworkLookup(circle);
+    if (!modify(false,false)) return;
+    await runArtworkBatch([circle],{byName:true,refresh:true,refreshCircle:true});
   }
   else if (action==='use-circle-update') {
     const change=currentModal.batch?.changes?.[target];
@@ -6484,7 +6518,8 @@ dialog.addEventListener('submit',async event=>{
       const priority=circlePriority(field('priority'));
       const edited=priority!==circlePriority(c.priority) || c.priorityEdited===true;
       if (c.boothSource && (c.day!==day || c.hall!==hall || c.booth!==booth || c.x!==x)) delete c.boothSource;
-      const name=cleanName(field('name'));
+      let name=cleanName(field('name'));
+      if (x && handle(c.x)!==x && accountLabel(name,c.x) && accountLabel(c.name,c.x)) name='@'+x;
       if (handle(c.x)!==x || (!x && (c.name!==name || circleArtist(c)!==cleanName(field('artist'))))) resetArtworkLookup(c);
       Object.assign(c,{name,artist:cleanName(field('artist')),day,hall,booth,x,catalog,memo:field('memo'),priority,priorityEdited:edited,shared,assignee:field('assignee')});
       delete c.reviewBooth;
@@ -6686,6 +6721,9 @@ dialog.addEventListener('submit',async event=>{
       const {account,result}=context;
       const draft={name:cleanName(field('name') || result.circle.name || '@'+account),x:account,day:value('day',DAYS.length),hall:hallName(field('hall')),booth:boothName(field('booth'))};
       if (field('booth') && !draft.booth) throw Error(tr('Enter a booth number such as ア-14a or け07b.'));
+      if (!context.cid && alternateHandle({...draft,products:[]})) {
+        throw Error(tr('To change the X account, go back to search and enter the new handle.'));
+      }
       if (result.placements && result.menuArt && result.menuDay && result.menuDay!==draft.day) {
         throw Error(tr('Check the booth before updating the menu.'));
       }

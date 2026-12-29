@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:189, date:'2026-12-30', notes:['Check mismatched accounts before updating and read circle names on separate lines.']},
   {version:188, date:'2026-12-29', notes:['Record partial sets and individual items at their actual prices when buying for others.']},
   {version:187, date:'2026-12-29', notes:['Bulk updates and stock checks now skip closed booths and keep later visits.']},
   {version:186, date:'2026-12-29', notes:['See daily group rankings by net purchases for others in settlement.']},

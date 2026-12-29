@@ -203,7 +203,7 @@ export function compatiblePlacement(a,b) {
 }
 
 // Call only on an eligible announcement. A quoted title on its own can be a book.
-// Require the whole quoted name to follow the confirmed booth on the same line.
+// A separate line must identify the circle explicitly. Otherwise require the booth next to the name.
 export function announcedCircleName(text,place) {
   const caption=norm(text);
   if (mentionsComitia(caption) || /ゲスト参加|一般参加|売り子|お手伝い|落選|今回は欠席|不参加/.test(caption)) return;
@@ -214,6 +214,12 @@ export function announcedCircleName(text,place) {
     if (corporateHalls.includes(place?.hall)) {
       const named=norm(row).match(/(?:ブース(?:番号)?|No\.?)\s*[:#]?\s*(\d{3,4})\s*[(「『]([^()「」『』]{1,100})[)」』]/i);
       if (named && named[1]===place.booth && !/税込|税抜|価格|販売価格|円$/.test(named[2])) names.add(named[2].trim());
+    }
+    const label=place?.booth && place.hall && row.match(/^[◆◇●・■★▶▽]?\s*サークル(?:名)?\s*[:：]?\s*(?:「([^「」]{1,160})」|『([^『』]{1,160})』)$/u);
+    if (label) {
+      const name=(label[1] || label[2]).trim();
+      if (name && !/^(?:新刊|既刊|お品書き|おしながき|頒布物|サークルカット)/.test(name)) names.add(name);
+      continue;
     }
     const explicit=row.match(/(?:あなた|貴方)のサークル[「『]([^」』]{1,160})[」』]/) ||
       row.match(/^サークル(?:名)?\s*[:：]\s*([^、。]{1,160})$/);

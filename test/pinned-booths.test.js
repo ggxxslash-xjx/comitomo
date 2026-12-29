@@ -430,3 +430,32 @@ test('a common menu can name its dates in prose and keep the booth pairs in the 
     assert.deepEqual(result.items.map(item=>item.days),[undefined,[3]]);
   }
 });
+
+test('a pinned two-page menu lists date, booth and quoted circle on separate bullet lines',async t=>{
+  t.mock.method(Date,'now',()=>Date.UTC(2026,11,29));
+  const env={COMITOMO_LOCAL_DEVELOPMENT:true,X_BEARER_TOKEN:'fixture',DB:{prepare:()=>({bind:()=>({run:()=>({meta:{changes:1}}),first:()=>null})})}};
+  const user={id:'12345',username:account,name:'見本@C109_2日目【東ア26ab】',pinned_tweet_id:'901002'};
+  const pin={id:user.pinned_tweet_id,author_id:user.id,created_at:'2026-12-20T10:00:00Z',
+    text:'【C109 冬コミ お品書き】\n◆12月30日（水）2日目\n◆東ア26ab\n◆サークル「架空×NOTE」\n新刊『架空の本』 B5/140P/フルカラー￥3,000',
+    attachments:{media_keys:['front','back']}};
+  const media=pin.attachments.media_keys.map(key=>({media_key:key,type:'photo',url:'https://pbs.twimg.com/media/'+key+'.jpg'}));
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async target=>{
+    const {pathname}=new URL(target);
+    calls.push(pathname);
+    if (pathname==='/2/tweets/search/all') return Response.json({data:[],meta:{result_count:0}});
+    if (pathname==='/2/users/by/username/'+account) return Response.json({data:user,includes:{tweets:[pin]}});
+    assert.equal(pathname,'/2/tweets/'+pin.id);
+    return Response.json({data:pin,includes:{users:[user],media}});
+  });
+  const route='/api/personal/artwork';
+  const res=await api(new Request('https://example.test'+route,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({event:'C109',account,profile:true,menu:true,refresh:true,refreshCircle:true})}),env,route);
+  assert.equal(res.status,200);
+  const result=await res.json();
+  assert.deepEqual(result.placement,{day:2,hall:'东',booth:'ア-26ab'});
+  assert.equal(result.menuDay,2);
+  assert.equal(result.circleName,'架空×NOTE');
+  assert.deepEqual(result.menuArt,{url:media[0].url,pages:[media[1].url]});
+  assert.equal(calls.length,3);
+});

@@ -1,5 +1,10 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Check mismatched accounts before updating and read circle names on separate lines.": ["更新前にアカウントの違いを確認でき、別の行のサークル名も読み取れます。", "更新前可核对不一致的账号，支持识别单独一行的社团名。", "更新前可核對不一致的帳號，支援識別單獨一行的社團名。", "Check mismatched accounts before updating and read circle names on separate lines.", "업데이트 전에 다른 계정을 확인하고 별도 줄의 서클명도 인식합니다."],
+  "Accounts differ. Swipe left to choose.": ["アカウントが異なります。左にスワイプして選択", "账号不一致，左滑选择", "帳號不一致，左滑選擇", "Accounts differ. Swipe left to choose.", "계정이 다릅니다. 왼쪽으로 밀어 선택하세요."],
+  "Use and update": ["選んで更新", "使用并更新", "使用並更新", "Use and update", "선택 후 업데이트"],
+  "The two accounts differ. Choose which one to save and check.": ["サークル名と登録済みのアカウントが異なります。保存して検索する方を選んでください。", "社团名和已保存的账号不一致。请选择要保存并查询的账号。", "社團名和已儲存的帳號不一致。請選擇要儲存並查詢的帳號。", "The two accounts differ. Choose which one to save and check.", "서클명과 저장한 계정이 다릅니다. 저장하고 조회할 계정을 선택하세요."],
+  "To change the X account, go back to search and enter the new handle.": ["Xアカウントを変更するには、検索に戻って入力し直してください。", "修改社团名称不会更改 X 账号。请点「返回搜索」，重新输入账号。", "修改社團名稱不會更改 X 帳號。請點「返回搜尋」，重新輸入帳號。", "To change the X account, go back to search and enter the new handle.", "X 계정을 바꾸려면 검색으로 돌아가 계정을 다시 입력하세요."],
   "Record partial sets and individual items at their actual prices when buying for others.": ["代理購入で一部セットや単品の内容と実際の単価を記録し、精算に反映できます。", "代买时可标记非全套，备注实际买到的物品，按实付单价结算。", "代買時可標記非全套，備註實際買到的物品，按實付單價結算。", "Record partial sets and individual items at their actual prices when buying for others.", "대리 구매 시 일부 세트나 낱개로 산 품목과 실제 단가를 기록해 정산할 수 있습니다."],
   "See daily group rankings by net purchases for others in settlement.": ["精算に、その日の代理購入の差額で並ぶ助っ人ランキングを追加しました。", "当日结算新增好人榜，按当天帮人买的金额减去别人帮买的金额排名。", "當日結算新增好人榜，按當天幫人買的金額減去別人幫買的金額排名。", "See daily group rankings by net purchases for others in settlement.", "정산에서 당일 대신 사 준 금액과 다른 사람이 대신 사 준 금액의 차이로 순위를 확인할 수 있습니다."],
   "Daily helpers": ["本日の助っ人ランキング", "好人榜", "好人榜", "Daily helpers", "오늘의 도우미 순위"],
