@@ -939,6 +939,9 @@ html.standalone-app{
 .route-toolbar label{min-width:0;max-width:100%}
 .route-toolbar select{min-width:0;max-width:100%}
 .route-toolbar .btn{margin-left:auto;min-height:40px;color:var(--blue-dark);font-size:.84rem}
+.route-checklist>.card-head{flex-wrap:wrap;row-gap:9px}
+.route-checklist .checklist-order .mode-btn{flex:1 0 auto;min-height:38px;padding-inline:12px;font-size:.875rem}
+.checklist-hint{font-size:.875rem;line-height:1.5;margin-bottom:8px;color:var(--blue-dark)}
 .route-search{margin-bottom:10px}
 .route-search input{max-width:none;min-height:42px;padding-right:39px;scroll-margin-top:90px;appearance:none}
 .route-search input::-webkit-search-cancel-button{display:none}

@@ -1822,6 +1822,11 @@ function routeTools({day,open,deferred,revisits,next}) {
       return '<div role="status" class="route-change"'+(due?' data-revisit-due':' data-remind-at="'+at+'"')+'><span>'+esc(label)+' · <b>'+esc(name)+'</b></span>'+mini(tr('Go here next'),'route-next',key,day)+'</div>';
     }).join('');
 }
+function pendingAtStop(c,buyer) {
+  return c.products.filter(p=>p.stock!=='sold').map(p=>({
+    p,lines:(p.shoppingLines || p.lines).filter(l=>l.buyer===buyer && l.bought<l.qty)
+  })).filter(entry=>entry.lines.length);
+}
 function skipPlan(stop) {
   // Resolve the local variant, never the merged group catalog or another day's booth.
   const mine=stop.variants.filter(v=>v.owner===me());
@@ -1829,27 +1834,33 @@ function skipPlan(stop) {
   const variant=mine[0].circle;
   const circle=local.circles.find(c=>c.id===variant.id && c.day===stop.day);
   if (!circle || (variant.shared && token && !snapshot)) return;
-  const held=new Map();
-  for (const product of stop.products) for (const line of pendingAssignments(product)) {
-    if (line.owner===me() && line.buyer && line.buyer!==me())
-      held.set(line.product.id,(held.get(line.product.id) || 0)+line.qty);
+  const changes=[],items=[];
+  for (const {p,lines} of pendingAtStop(stop,me())) {
+    const remove=new Map();
+    for (const line of lines) {
+      if (line.owner!==me() || line.product.privateHistory) continue;
+      remove.set(line.product,(remove.get(line.product) || 0)+line.qty-line.bought);
+    }
+    let qty=0;
+    for (const [product,remaining] of remove) {
+      const keep=Math.max(boughtQuantity(product),product.qty-remaining);
+      if (keep>=product.qty) continue;
+      changes.push({id:product.id,qty:product.qty,keep});
+      qty+=product.qty-keep;
+    }
+    if (qty) items.push({name:p.name,qty});
   }
-  const changes=[];
-  for (const p of variant.products) {
-    if (p.privateHistory) continue;
-    const keep=boughtQuantity(p)+(held.get(p.id) || 0);
-    if (!keep || keep<p.qty) changes.push({id:p.id,name:p.name,qty:p.qty,keep});
-  }
-  return {id:circle.id,shared:!!circle.shared,changes};
+  return {id:circle.id,shared:!!circle.shared,changes,items};
 }
 function skipDialog(stop,day) {
   const plan=skipPlan(stop);
-  const count=plan?.changes.length;
+  const count=plan?.items.length;
   const label=count?tr('Remove my unpurchased items ({count}) and put this circle on hold',{count}):tr('Put this circle on hold');
   const warning=tr('Purchased copies, copies assigned to others and other members’ requests are kept. Restoring the stop will not restore deleted items.');
   modal(tr('Skip stop'),'<div class="form"><strong>'+esc([dateLabel(day),stop.booth,stop.name].filter(Boolean).join(' · '))+'</strong>'+
     (plan?check(esc(label),'skip-clear'):'')+
-    (count?'<p class="form-note" data-skip-warning hidden>'+esc(warning)+'</p>':'')+
+    (count?'<div class="form-note" data-skip-warning hidden>'+plan.items.map(item=>
+      '<strong>'+esc(item.name)+' × '+item.qty+'</strong>').join('<br>')+'<p>'+esc(warning)+'</p></div>':'')+
     '<div class="dialog-actions">'+button(tr('Cancel skip'),'close')+button(tr('Skip stop'),'skip-confirm',{class:'primary',day,id:stop.key})+'</div></div>',
     {skip:{plan,key:stop.key,day,owner:me(),scope:local}});
 }
@@ -2009,6 +2020,13 @@ function routeFields(circle,names=[],hall=circle.hall) {
     ...variants.flatMap(c=>[c.name,circleArtist(c),c.x?'@'+handle(c.x):'']),...names];
   return ' data-route-find="'+esc(fields.filter(Boolean).map(routeText).join('\n'))+'"';
 }
+function checklistOrder() {
+  const selected=ui.checklistByBooth?'booth':'route';
+  return '<div class="mode checklist-order" role="group" aria-label="'+esc(tr('List order'))+'">'+
+    [['route','By route'],['booth','By booth']].map(([id,label])=>
+      '<button type="button" class="mode-btn'+(id===selected?' active':'')+'" data-action="checklist-order" data-id="'+id+
+      '" aria-pressed="'+(id===selected)+'">'+esc(tr(label))+'</button>').join('')+'</div>';
+}
 function routeSearch() {
   const label=esc(tr('Search this route'));
   return '<div class="route-search"><div class="search">'+icon('search')+
@@ -2075,10 +2093,15 @@ function routePrices(pending) {
   return {items,remaining,total};
 }
 function routeDayChecklist(route) {
-  const {day,board,buyer,open,deferred,visits}=route;
+  const {day,buyer,open,deferred,visits}=route;
   const myRoute=buyer===me();
-  const stops=(items,skipped=false)=>items.map((c,i)=>{
-    const pending=c.products.filter(p=>p.stock!=='sold').map(p=>({p,lines:(p.shoppingLines || p.lines).filter(l=>l.buyer===buyer && l.bought<l.qty)})).filter(entry=>entry.lines.length);
+  // Keep map links, search and the next-stop highlight tied to the actual visit order.
+  const board=ui.checklistByBooth?{...route.board,groups:byBooth(route.board.groups)}:route.board;
+  const indices=new Map(open.map((c,i)=>[c,i]));
+  const skippedStops=new Set(deferred);
+  const stops=(items,skipped=false)=>items.map(c=>{
+    const i=skipped?-1:indices.get(c);
+    const pending=pendingAtStop(c,buyer);
     const {items:priced,remaining,total}=routePrices(pending);
     const location=locateBooth(c,EVENT);
     const place=location?.hall || c.hall;
@@ -2116,7 +2139,7 @@ function routeDayChecklist(route) {
     '<div class="payment"'+routeFields(c,[p.name])+'><div class="grow"><strong>'+esc(p.name)+' × '+(l.qty-l.bought)+'</strong><p>'+
     esc(c.name+(l.buyer?' · '+person(board.people,l.buyer):''))+'</p></div>'+
     (l.buyer?mini(tr('View buyer’s route'),'view-buyer-route',l.buyer,day):'')+'</div>').join(''):'';
-  const unavailable=outings.unavailable(route,routeFields);
+  const unavailable=outings.unavailable({...route,board},routeFields);
   const restock=p=>{
     const own=p.lines.find(l=>l.owner===me() && l.bought<l.qty);
     return own?mini(tr('Back in stock'),'route-restock',own.product.id,day):'';
@@ -2128,8 +2151,10 @@ function routeDayChecklist(route) {
     const completed=history.some(report=>c.variants.some(v=>v.circle.id===report.circleId));
     return '<div class="payment"'+routeFields(c)+'><div class="grow"><strong>'+esc(c.name)+'</strong><p>'+esc(zoneLabel(c.hall))+'</p></div>'+(completed?pill(tr('Done'),'green'):mini(tr('Complete stop'),'complete-stop',c.key,day))+'</div>';
   }).join(''):'';
-  return '<section class="route-checklist-date" data-checklist-day="'+day+'">'+(myRoute?routeTools(route):'')+stops(open)+unavailable+
-    (deferred.length?'<h4 class="subheading">'+tr('Skipped stops')+'</h4>'+stops(deferred,true):'')+
+  const listed=ui.checklistByBooth?board.groups.filter(c=>indices.has(c)):open;
+  const skipped=ui.checklistByBooth?board.groups.filter(c=>skippedStops.has(c)):deferred;
+  return '<section class="route-checklist-date" data-checklist-day="'+day+'">'+(myRoute?routeTools(route):'')+stops(listed)+unavailable+
+    (deferred.length?'<h4 class="subheading">'+tr('Skipped stops')+'</h4>'+stops(skipped,true):'')+
     waiting('Unassigned',delegated.filter(({l})=>!l.buyer))+
     waiting('Waiting to be bought by a teammate',delegated.filter(({l})=>l.buyer))+
     (sold.length?'<h4 class="subheading">'+tr('Removed from route when sold out')+'</h4>'+sold.map(({c,p})=>'<div class="payment route-sold"'+routeFields(c,[p.name])+'><div class="grow"><strong>'+esc(p.name)+'</strong><p>'+esc(c.name)+'</p></div>'+pill(tr('Sold out'),'red')+(c.shared && token?groupStockButton(c):myRoute?restock(p):'')+(myRoute?outings.laterButton(c,p,day):'')+'</div>').join(''):'')+
@@ -2190,7 +2215,9 @@ function routeView(board) {
   return '<div class="stack"><section class="card"><div class="card-head"><div><h2>'+tr('Event route')+'</h2><p>'+esc(dateLabel())+'</p></div><div class="actions">'+outings.actionBar()+'</div></div><div class="panel">'+selectors+
     dayFilterNote()+routeStockAlerts(board)+guidePanel+taskShortcut(board)+(local.circles.some(c=>placementPending(c) && inheritedEdition(c))?
       '<div class="route-task-link">'+button(tr('Review carried-over circles'),'open-inherited')+'</div>':'')+outings.nextReminder(route)+'<div class="route-map" tabindex="-1" data-map-day="'+ui.day+'">'+map+'</div></div></section>'+outings.meetingsCard(board,ui.day)+(localDemo?'':supportCard(board))+
-    '<section class="card route-checklist"><div class="card-head"><div><h2>'+tr('Today’s stops and shopping list')+'</h2><p>'+esc(dateLabel())+'</p></div></div><div class="panel">'+(checklist?routeSearch()+checklist:'<p class="empty">'+tr('No stops left to shop.')+'</p>')+'</div></section>'+(mapReturn?.toList?'':returnButton)+'</div>';
+    '<section class="card route-checklist"><div class="card-head"><div><h2>'+tr('Today’s stops and shopping list')+'</h2><p>'+esc(dateLabel())+'</p></div>'+
+    (checklist?checklistOrder():'')+'</div><div class="panel">'+(checklist?
+      (ui.checklistByBooth?'<p class="checklist-hint">'+esc(tr('Sorted by hall and booth. Numbers still follow the map route.'))+'</p>':'')+routeSearch()+checklist:'<p class="empty">'+tr('No stops left to shop.')+'</p>')+'</div></section>'+(mapReturn?.toList?'':returnButton)+'</div>';
 }
 function supportCard(board) {
   const current = supportRequests().filter(r=>r.day===ui.day && supportVisible(r));
@@ -2387,8 +2414,11 @@ let pendingAssignmentsFor='';
 const assignmentScope=()=>JSON.stringify([EVENT,snapshot?.team?.id,ui.day]);
 const boothOrder=new Intl.Collator('ja',{numeric:true,sensitivity:'variant'});
 function sharedByBooth(board) {
+  return byBooth(board.groups.filter(c=>c.shared));
+}
+function byBooth(circles) {
   const hallRank=h=>({东:0,西:1,南:2}[h?.[0]] ?? 3)*100+(Number(h?.slice(1)) || 99);
-  return board.groups.filter(c=>c.shared).map(c=>({c,rank:hallRank(locateBooth(c,EVENT)?.hall || c.hall)}))
+  return circles.map(c=>({c,rank:hallRank(locateBooth(c,EVENT)?.hall || c.hall)}))
     .sort((a,b)=>a.rank-b.rank || boothOrder.compare(a.c.booth || '￿',b.c.booth || '￿') ||
       boothOrder.compare(a.c.name,b.c.name)).map(row=>row.c);
 }
@@ -5431,6 +5461,14 @@ function jumpRouteStop(key,toMap,returning=false) {
   if (back && back.getBoundingClientRect().top<85) back.scrollIntoView({block:'start'});
 }
 async function act(action,target,day=ui.day) {
+  if (action==='checklist-order') {
+    const byBooth=target==='booth';
+    if (Boolean(ui.checklistByBooth)===byBooth) return;
+    ui.checklistByBooth=byBooth;
+    render();
+    root.querySelector('.checklist-order [aria-pressed="true"]')?.focus({preventScroll:true});
+    return;
+  }
   if (action==='filter-assignments') {
     pendingAssignmentsFor=pendingAssignmentsFor?'':assignmentScope();
     render();
