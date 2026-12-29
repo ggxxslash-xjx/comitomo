@@ -518,10 +518,14 @@ test('six copies can be shared by recipient, purchased, handed over and released
   assert.equal(full.p.openQty,0);
   assert.equal(full.p.explicit,true);
   for (const who of [a,b]) assert.equal(makeRoute(full.board,who.myId,{},new Set()).length,1);
-  const receipt={qty:1,paid:500,part:true,at:Date.now()};
+  const receipt={qty:1,paid:500,partialSet:true,actualItems:'Book',part:true,at:Date.now()};
+  for (const invalid of [{...receipt,paid:null},{...receipt,paid:-1},{qty:2,lots:[receipt]}]) {
+    await call('member',a,{revision:1,doc:{...da,claims:{[second]:invalid}}},400,'PUT');
+  }
   await call('member',a,{revision:1,doc:{...da,claims:{[second]:receipt}}},200,'PUT');
   const partial=await read();
   assert.equal(ledger(partial.board).offsets[0].amount,500);
+  assert.deepEqual(ledger(partial.board).transfers[0].lots,[{qty:1,paid:500,partialSet:true,actualItems:'Book'}]);
   assert.equal(purchaseTotals(partial.p.lines).remaining,5);
   assert.deepEqual(partial.p.routeLines.filter(l=>l.buyer===a.myId).map(l=>l.id),[first]);
   const update=(who,revision,action,status)=>call('purchase-task',who,{day:2,key,revision,action,buyer:b.myId},status);

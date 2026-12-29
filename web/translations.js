@@ -1,5 +1,6 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Record partial sets and individual items at their actual prices when buying for others.": ["代理購入で一部セットや単品の内容と実際の単価を記録し、精算に反映できます。", "代买时可标记非全套，备注实际买到的物品，按实付单价结算。", "代買時可標記非全套，備註實際買到的物品，按實付單價結算。", "Record partial sets and individual items at their actual prices when buying for others.", "대리 구매 시 일부 세트나 낱개로 산 품목과 실제 단가를 기록해 정산할 수 있습니다."],
   "See daily group rankings by net purchases for others in settlement.": ["精算に、その日の代理購入の差額で並ぶ助っ人ランキングを追加しました。", "当日结算新增好人榜，按当天帮人买的金额减去别人帮买的金额排名。", "當日結算新增好人榜，按當天幫人買的金額減去別人幫買的金額排名。", "See daily group rankings by net purchases for others in settlement.", "정산에서 당일 대신 사 준 금액과 다른 사람이 대신 사 준 금액의 차이로 순위를 확인할 수 있습니다."],
   "Daily helpers": ["本日の助っ人ランキング", "好人榜", "好人榜", "Daily helpers", "오늘의 도우미 순위"],
   "Ranked by the amount spent for others minus what others spent for each member. Only confirmed prices for the day count.": ["今日の代理購入額から、代わりに買ってもらった金額を引き、差額の大きい順に表示します。価格未定の分は除きます。", "按帮人买的金额减去别人帮买的金额，从高到低排名。只计当天已购买且价格已确认的商品。", "按幫人買的金額減去別人幫買的金額，從高到低排名。只計當天已購買且價格已確認的商品。", "Ranked by the amount spent for others minus what others spent for each member. Only confirmed prices for the day count.", "오늘 대신 사 준 금액에서 다른 사람이 대신 사 준 금액을 뺀 값이 큰 순서입니다. 가격이 확정된 구매만 포함합니다."],
@@ -1215,6 +1216,13 @@ export const translations = {
   "Check now": ["今すぐ確認","现在检查","現在檢查","Check now","지금 확인"],
   "Record a purchase": ["購入を記録","登记购买","登記購買","Record purchase","구매 등록"],
   "Quantity bought": ["購入済み数","已买数量","已買數量","Quantity bought","구매한 수량"],
+  "Partial set": ["セットの一部のみ", "非全套", "非全套", "Partial set", "세트 일부만 구매"],
+  "Record a partial set": ["セットの一部を記録", "登记非全套", "登記非全套", "Record a partial set", "세트 일부 구매 기록"],
+  "Items purchased": ["購入内容のメモ", "实购物品备注", "實購物品備註", "Items purchased", "실제 구매 내역 메모"],
+  "Items purchased (visible to the group)": ["購入内容のメモ（グループに共有）", "实购物品备注（拼团可见）", "實購物品備註（拼團可見）", "Items purchased (visible to the group)", "실제 구매 내역 메모 (그룹에 공개)"],
+  "For example, just the new book": ["例：新刊のみ", "例如只买到新刊", "例如只買到新刊", "For example, just the new book", "예시 신간만 구매"],
+  "Enter the actual unit price for the partial set.": ["一部のみ購入した場合は実際の単価を入力してください。", "非全套请填写实际支付的单价。", "非全套請填寫實際支付的單價。", "Enter the actual unit price for the partial set.", "세트 일부만 구매한 경우 실제 단가를 입력하세요."],
+  "Price and contents apply only to newly added units.": ["単価と購入内容は今回の追加分にのみ適用されます。", "本次单价和备注只用于新增份数。", "本次單價和備註只用於新增份數。", "Price and contents apply only to newly added units.", "단가와 구매 내역은 새로 추가된 수량에만 적용됩니다."],
   "Actual unit price (JPY)": ["実際の単価（円）","实付单价（日元）","實付單價（日圓）","Actual unit price (JPY)","실제 단가(엔)"],
   "Enter zero to undo this purchase.": ["0点を入力するとこの購入記録を取り消せます。","填 0 件可以撤销这条购买登记。","填 0 件可以撤銷這條購買登記。","Enter zero to undo this purchase.","0개를 입력하면 이 구매 등록을 취소할 수 있습니다."],
   "Save purchase": ["購入記録を保存","保存登记","儲存登記","Save purchase","구매 등록 저장"],

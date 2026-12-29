@@ -1,3 +1,4 @@
+import {receiptLots} from './core.js';
 import {t} from './locale.js';
 import {queueLifetime} from './day-plans.js';
 
@@ -98,7 +99,9 @@ export function groupChat({root,dialog,esc,modal,context,request,board,alerts,re
       for (const id of threadIds(c)) groups.set(id,c);
       for (const p of c.products) {
         for (const line of p.lines) for (const r of line.receipts || []) {
-          if (r.at && r.qty) rows.push({at:r.at,text:[name(r.buyer),t('Bought'),c.name,p.name+' × '+r.qty].join(' · ')});
+          if (r.at && r.qty) for (const lot of receiptLots(r)) {
+            rows.push({at:r.at,text:[name(r.buyer),t('Bought'),c.name,p.name+' × '+lot.qty,lot.partialSet?t('Partial set'):''].filter(Boolean).join(' · ')});
+          }
         }
         if (p.stockReporter || p.stock==='sold' && p.stockAt) rows.push({at:p.stockAt,
           text:[p.stockReporter && name(p.stockReporter),c.name,p.name,t(p.stock==='sold'?'Sold out':'Available')].filter(Boolean).join(' · ')});

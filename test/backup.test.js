@@ -175,3 +175,18 @@ test('large ZIP round trip with over 5000 images, a 5 MiB+ list and 100 MiB+ of 
   assert.equal(result.artwork.get('product:p5000').type,'image/jpeg');
   assert.equal(result.editions.C109.local.circles[0].products.at(-1).memo,products.at(-1).memo);
 });
+
+test('ZIP keeps mixed prices and actual contents on personal copies without copying other requests',async()=>{
+  const state=structuredClone(source);
+  const lots=[{qty:1,paid:1200},{qty:1,paid:400,partialSet:true,actualItems:'Book only'}];
+  const claims=state.C109.local.claims;
+  claims['member:shared-good']={qty:2,paid:null,lots};
+  claims['other:their-good']={qty:1,paid:100,partialSet:true,actualItems:'Another request'};
+  const zip=await exportBackup(state,new Map());
+  const restored=(await importBackup(zip)).editions.C109.local;
+  const item=restored.circles[1].products[0];
+  assert.deepEqual(item.lots,lots);
+  assert.equal(item.bought,2);
+  assert.equal(item.price,1000);
+  assert.doesNotMatch(JSON.stringify(restored),/Another request/);
+});

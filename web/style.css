@@ -742,6 +742,10 @@ html:not([lang=zh-CN]) .mode-btn{padding-inline:7px;font-size:.76rem}
 .email-signin { max-width: 360px; margin-top: 14px; }
 .email-signin .dialog-actions { justify-content: flex-start; }
 [data-form="email-send-code"] { margin-top: 8px; }
+.purchase-entry { display:grid; gap:6px; min-width:0; }
+.purchase-entry+.purchase-entry { padding-top:12px; border-top:1px solid var(--line); }
+.partial-set .check { min-height:36px; color:var(--blue-dark); }
+.partial-set:has(input:checked) { padding:3px 10px 10px; background:var(--pale); border-radius:10px; }
 .allocation-list { display: grid; gap: 8px; }
 .allocation-list label { grid-template-columns: minmax(0,1fr) 76px; align-items: center; }
 .email-signin .form-error { margin: 0; }
@@ -1096,3 +1100,5 @@ html.standalone-app{
 .stock-checks .sold-flag{font-size:.8rem;color:#a32a43;flex:none}
 .stock-checks input:not(:checked)~.sold-flag{visibility:hidden}
 .reported-stock{display:block;font-size:.78rem;font-weight:400;color:var(--muted);margin:3px 0}
+
+.actual-purchase {overflow-wrap:anywhere;font-size:.9rem;margin:.15rem 0 .35rem;color:var(--ink)}

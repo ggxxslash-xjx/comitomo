@@ -1,4 +1,4 @@
-import {buildBoard,menuPages,boothName,circlePriority,entryTicket,hallName,handle,postUrl,stockLimit,stockState} from './core.js';
+import {receiptLots,packReceiptLots,buildBoard,menuPages,boothName,circlePriority,entryTicket,hallName,handle,postUrl,stockLimit,stockState} from './core.js';
 import {publicLink,giftPolicies,scheduleStates,clockMinutes} from './day-plans.js';
 import {editions,editionExists} from './events.js';
 import {readZip,writeZip} from './zip.js';
@@ -42,9 +42,11 @@ function itemRecord(source,claim) {
   const bought=number(source.bought,99) || 0;
   const personalReceipt=number(claim?.qty,99)>bought;
   const purchased=personalReceipt?claim.qty:bought;
+  const record=personalReceipt?claim:source;
+  const {qty, ...details}=packReceiptLots(receiptLots({...record,qty:purchased}));
   const art=imageMetadata(source.art);
   return {id:source.id,name:text(source.name),kind:opts(source.kind,['single','set']),
-    qty:Math.max(number(source.qty,99) || 0,purchased),bought:purchased,paid:number(personalReceipt?claim.paid:source.paid,9999999),
+    qty:Math.max(number(source.qty,99) || 0,purchased),bought:purchased,...details,
     price:number(source.price,9999999),shared:false,memo:text(source.memo,500),stock:stockState(source.stock),limit:stockLimit(source.limit),
     stockAt:number(source.stockAt) || 0,source:postUrl(source.source),
     ...(art?{art}:{}),...(bool(source.adult)?{adult:true}:{}),...(bool(source.keepPrivate)?{keepPrivate:true}:{}),...(bool(source.privateHistory)?{privateHistory:true}:{})};

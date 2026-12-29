@@ -387,6 +387,38 @@ for (const engine of [chromium,webkit]) {
     await snap('leaderboard');
     await page.locator('#day-tag-1').click();
     assert.equal(await board.locator('.is-self .contribution-net').innerText(),'¥0');
+
+    // The final copy is only available as a loose book after the set sold out.
+    await page.locator('#day-tag-2').click();
+    await nav(page,'team');
+    await act(partial,'task-take').click();
+    await target.selectOption(guests[1].myId);
+    await qty('Peer').selectOption('1');
+    await submit(page,'purchase-task');
+    await page.locator('#dialog[open]').waitFor({state:'hidden'});
+    await act(page.locator('#team-tasks .team-stop').filter({hasText:'Sample'}),'team-stock').click();
+    await sample.check();
+    await submit(page,'team-stock');
+    await stock.waitFor({state:'hidden'});
+    await act(partial,'purchase-partial').click();
+    assert.equal(await batch.locator('[name=total]').inputValue(),'3');
+    assert.ok(await batch.locator('[name=partialSet]').isChecked());
+    const unit=batch.locator('[name=paid]');
+    assert.equal(await unit.inputValue(),'');
+    assert.ok(await unit.evaluate(n=>n.required));
+    await unit.fill('200');
+    await batch.locator('[name=actualItems]').fill('Book <only>');
+    await snap('partial-set');
+    await submit(page,'purchase-batch');
+    await page.locator('#dialog[open]').waitFor({state:'hidden'});
+    await act(page,'sync').click();
+    assert.match(await partial.innerText(),/非全套 · Book <only> · ¥200 × 1/);
+    const saved=await call('team',undefined,owner,'GET');
+    const claim=saved.members.find(m=>m.id===owner.myId).claims[line('Peer').lineId];
+    assert.deepEqual(claim.lots,[{qty:2,paid:500},{qty:1,paid:200,partialSet:true,actualItems:'Book <only>'}]);
+    await nav(page,'ledger');
+    assert.equal(await board.locator('.is-self .contribution-net').innerText(),'+¥1,200');
+    assert.match(await page.locator('.daily-ledger').textContent(),/Book <only>/);
     assert.deepEqual(errors,[]);
     console.log(engine.name(),'OK, synthetic PNG',original,'to',bytes,'bytes');
   } finally { await browser.close();await call('leave',{},owner); }

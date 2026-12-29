@@ -4,7 +4,7 @@ import {conflictsWithComitia,menuEditions,menuScore,menuSources,menuWords,menuPr
 import {sendSiteEmail,emailAuthRoute,emailLoginConfigured,findEmailInvite,emailInviteViewer,activeEmailViewer} from './email-auth.js';
 import {c108Artwork,c108Samples} from '../web/c108-samples.js';
 import {passageDay,defaultEdition,editions,mentionsComitia,editionExists,editionEnded} from '../web/events.js';
-import {accountLabel,boothName,corporateHalls,corporateHall,xPhotoSize,buildBoard,ledger,settlement,stockState,stockLimit,observedStock,visitEnded,purchaseTaskKey,purchaseTotals,circlePriority,entryTicket,activeEntryTickets,announcedPlacement,datedBooths,sharedMenuDays,announcedCircleName,compatiblePlacement,xDisplayName,shortageReasons} from '../web/core.js';
+import {accountLabel,boothName,corporateHalls,corporateHall,xPhotoSize,buildBoard,ledger,settlement,stockState,stockLimit,observedStock,visitEnded,packReceiptLots,purchaseTaskKey,purchaseTotals,circlePriority,entryTicket,activeEntryTickets,announcedPlacement,datedBooths,sharedMenuDays,announcedCircleName,compatiblePlacement,xDisplayName,shortageReasons} from '../web/core.js';
 import {queueStates,queueLifetime,meetingPoints,scheduleStates,clockMinutes} from '../web/day-plans.js';
 
 const json = (data, status = 200) => Response.json(data, {status, headers:{'Cache-Control':'no-store'}});
@@ -94,7 +94,17 @@ function cleanDoc(raw,event) {
     doc.circles.push({id:c.id,shared:true,name:str(c.name),...(str(c.artist)?{artist:str(c.artist)}:{}),day:c.day,hall:hall(c.hall),booth:str(c.booth,16),x:username(c.x),priority:circlePriority(c.priority),assignee:uuid(c.assignee)?c.assignee:'',products,...(cover?{cover,coverSource:url(c.coverSource)}:{}),...(schedule?{schedule}:{})});
   }
   for (const [key,value] of Object.entries(raw.claims || {}).slice(0,1500)) {
-    if (keyPattern.test(key) && value && int(value.qty,99) != null) doc.claims[key] = {qty:value.qty,paid:int(value.paid),at:int(value.at,now()+60000) || now(),...(value.part===true?{part:true}:{})};
+    if (!keyPattern.test(key) || !value || int(value.qty,99)===null) continue;
+    const lots=value.lots===undefined?[value]:value.lots;
+    if (!Array.isArray(lots) || !lots.length || lots.length>99 ||
+        lots.some(l=>!int(l?.qty,99) || (l.partialSet===true && int(l.paid)===null)) ||
+        lots.reduce((sum,l)=>sum+l.qty,0)!==value.qty) {
+      if (!value.qty && value.lots===undefined) continue;
+      throw bad('Invalid purchase quantities or prices.');
+    }
+    const purchase=packReceiptLots(lots.map(l=>({qty:l.qty,paid:int(l.paid),
+      ...(l.partialSet===true?{partialSet:true,actualItems:str(l.actualItems)}:{})})));
+    doc.claims[key]={...purchase,at:int(value.at,now()+60000) || now(),...(value.part===true?{part:true}:{})};
   }
   for (const [key,value] of Object.entries(raw.checks || {}).slice(0,1500)) {
     if (checkKeyPattern.test(key) && value === true) doc.checks[key] = true;

@@ -397,6 +397,9 @@ export function splitPrivateReceipt(circle,product,values) {
   values.qty=Math.max(0,values.qty-product.bought);
   product.bought=0;
   product.paid=null;
+  delete product.lots;
+  delete product.partialSet;
+  delete product.actualItems;
 }
 export function shareRequests(circle,selected,offered) {
   const candidates=pendingRequests(circle);
@@ -709,6 +712,36 @@ export function putProducts(circle, incoming, source = '', shared = undefined) {
   }
 }
 export const person = (people, key) => people.find(p => p.id === key)?.name || t('Member');
+// One handoff per buyer and recipient, even when a later purchase has different contents.
+export function receiptLots(receipt,qty=receipt.qty) {
+  const lots=[];
+  for (const entry of Array.isArray(receipt.lots)?receipt.lots:[receipt]) {
+    if (!qty) break;
+    if (!Number.isSafeInteger(entry?.qty) || entry.qty<1) continue;
+    const count=Math.min(qty,entry.qty);
+    const paid=Number.isSafeInteger(entry.paid) && entry.paid>=0 && entry.paid<=9999999?entry.paid:null;
+    const info=entry.partialSet===true?{partialSet:true,actualItems:String(entry.actualItems || '').trim().slice(0,160)}:{};
+    lots.push({qty:count,paid,...info});
+    qty-=count;
+  }
+  if (qty>0) lots.push({qty,paid:null});
+  return lots;
+}
+
+export function packReceiptLots(lots) {
+  const merged=[];
+  let qty=0;
+  for (const entry of lots) {
+    if (!entry.qty) continue;
+    const [lot]=receiptLots(entry);
+    const last=merged.at(-1);
+    if (last && last.paid===lot.paid && last.partialSet===lot.partialSet && last.actualItems===lot.actualItems) last.qty+=lot.qty;
+    else merged.push(lot);
+    qty+=lot.qty;
+  }
+  return merged.length>1?{qty,paid:null,lots:merged}:merged[0] || {qty:0,paid:null};
+}
+
 export function sharedReceipts(members,lineId,qty) {
   const entries=members.filter(member=>member.claims?.[lineId]?.qty>0).map(member=>({buyer:member.id,...member.claims[lineId]}));
   const legacy=entries.filter(entry=>!entry.part).sort((a,b)=>(b.at || 0)-(a.at || 0) || a.buyer.localeCompare(b.buyer))[0];
@@ -872,7 +905,7 @@ export function buildBoard(local, members, myId, day, overrides = {}, tasks = []
       p.task=task?.buyer && !claimed?{...task,buyer:'',requester:'',target:''}:task;
       for (const l of p.lines) {
         l.receipts=c.shared?sharedReceipts(people,l.id,l.qty):l.product.bought?
-          [{id:l.id,buyer:myId,qty:Math.min(l.qty,l.product.bought),paid:l.product.paid}]:[];
+          [{id:l.id,buyer:myId,...packReceiptLots(receiptLots(l.product,Math.min(l.qty,l.product.bought)))}]:[];
         l.bought=l.receipts.reduce((sum,receipt)=>sum+receipt.qty,0);
       }
       if (c.shared) {
@@ -1018,15 +1051,12 @@ export function makeRoute(board, buyer, start, visited, mapDistance, visits, nex
 function dailyContributions(people, transfers) {
   const rows=people.map(({id})=>({id,helped:0,received:0,net:0,unknown:0,rank:0}));
   const members=new Map(rows.map(row=>[row.id,row]));
-  for (const {from,to,qty,unit} of transfers) {
+  for (const {from,to,amount,unknown} of transfers) {
     const buyer=members.get(from), owner=members.get(to);
-    if (unit===null) {
-      buyer.unknown+=qty;
-      owner.unknown+=qty;
-      continue;
-    }
-    buyer.helped+=qty*unit;
-    owner.received+=qty*unit;
+    buyer.unknown+=unknown;
+    owner.unknown+=unknown;
+    buyer.helped+=amount;
+    owner.received+=amount;
   }
   for (const row of rows) row.net=row.helped-row.received;
   rows.sort((a,b)=>b.net-a.net);
@@ -1054,18 +1084,21 @@ export function ledger(board, supportRequests = []) {
     }
     for (const receipt of l.receipts) {
       if (!receipt.qty) continue;
-      const unit=receipt.paid ?? null;
-      const buyer=totals[receipt.buyer];
-      if (unit!==null) {
-        total.spent+=receipt.qty*unit;
-        buyer.paid+=receipt.qty*unit;
-      } else {
-        total.spentUnknown+=receipt.qty;
-        buyer.paidUnknown+=receipt.qty;
+      const lots=receiptLots(receipt);
+      let amount=0,unknown=0;
+      for (const lot of lots) {
+        if (lot.paid===null) unknown+=lot.qty;
+        else amount+=lot.qty*lot.paid;
       }
+      const buyer=totals[receipt.buyer];
+      total.spent+=amount;
+      buyer.paid+=amount;
+      total.spentUnknown+=unknown;
+      buyer.paidUnknown+=unknown;
       if (l.owner===receipt.buyer) continue;
-      addDebt(l.owner,receipt.buyer,unit===null?0:receipt.qty*unit,unit===null?receipt.qty:0);
-      transfers.push({id:receipt.id,from:receipt.buyer,to:l.owner,name:p.name,circle:c.name,qty:receipt.qty,unit,shared:c.shared});
+      addDebt(l.owner,receipt.buyer,amount,unknown);
+      transfers.push({id:receipt.id,from:receipt.buyer,to:l.owner,name:p.name,circle:c.name,qty:receipt.qty,
+        unit:lots.length===1?lots[0].paid:null,lots,amount,unknown,shared:c.shared});
     }
   }
   const cash = supportRequests.filter(r=>r.status === 'received' && r.supporter && r.requester !== r.supporter);

@@ -1,10 +1,35 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {buildBoard,ledger,settlement,makeRoute,parseCatalog,plannedPurchases,postUrl,purchaseTotals,observedStock,purchaseTaskKey} from '../web/core.js';
+import {packReceiptLots,receiptLots,buildBoard,ledger,settlement,makeRoute,parseCatalog,plannedPurchases,postUrl,purchaseTotals,observedStock,purchaseTaskKey} from '../web/core.js';
 
 const item=(id,name,price,qty,stock='available',kind='single')=>({id,name,price,qty,stock,kind,bought:0,paid:null});
 const stop=(id,name,hall,booth,products,shared=true,extra={})=>({id,name,hall,booth,products,shared,day:2,priority:'normal',...extra});
 const member=(id,circles,claims={})=>({id,name:id,circles,claims,starts:{2:'东1'},tickets:{2:'am'},activeDays:[2]});
+
+test('partial purchases keep the original full set and settle each lot at its actual price',()=>{
+  const full={qty:1,paid:3000},book={qty:1,paid:500,partialSet:true,actualItems:'Book'};
+  const receipt=packReceiptLots([full,book,book]);
+  assert.deepEqual(receiptLots(receipt),[full,{...book,qty:2}]);
+  const a=member('a',[],{'b:set':{...receipt,part:true,at:1}});
+  const set=item('set','Set',3000,3,'sold','set');
+  const b=member('b',[stop('cb','B','东2','ア-20a',[set])]);
+  const books=()=>ledger(buildBoard(a,[a,b],'a',2));
+  const result=books();
+  assert.equal(result.totals.b.budget,0);
+  assert.equal(result.totals.a.paid,4000);
+  assert.equal(result.totals.b.spent,4000);
+  assert.equal(result.offsets[0].amount,4000);
+  assert.deepEqual(result.contributions.map(r=>r.net),[4000,-4000]);
+  assert.equal(result.transfers.length,1);
+  assert.deepEqual(result.transfers[0].lots,receipt.lots);
+  set.qty=2;
+  assert.equal(books().offsets[0].amount,3500);
+  assert.deepEqual(books().transfers[0].lots,[full,book]);
+  assert.equal(set.price,3000);
+  a.claims['b:set']=packReceiptLots([{qty:1,paid:null},book]);
+  assert.equal(books().totals.a.paidUnknown,1);
+  assert.equal(books().totals.b.spent,500);
+});
 
 test('daily helpers use actual purchases for others, excluding self, pending items and cash support',()=>{
   const a=member('a',[stop('ca','A','东1','ア-10a',[item('book','Book',1000,1),item('own','Self',300,1)])],

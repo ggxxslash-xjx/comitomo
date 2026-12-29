@@ -19,7 +19,7 @@ import {createOutings,outingNoticeText} from './outings.js';
 import {backupGroup,hasEntryPlan,backupArtworkKeys,exportBackup,importBackup,mergeBackup} from './backup.js';
 import {downloadFile} from './day-export.js';
 import {profileEditionKey,moveLegacyEditions} from './profile-storage.js';
-import {shortageReasons,proportionalPurchase} from './core.js';
+import {shortageReasons,proportionalPurchase,receiptLots,packReceiptLots} from './core.js';
 import {SUPPORT_ZONES,zoneLabel,gpsZone,nearbyMembers} from './support.js';
 
 // @standard capabilities
@@ -443,11 +443,19 @@ function shareableCompletions() {
   return (local.completed || []).filter(entry=>entry.teamId===teamId)
     .map(({circleId,at})=>({circleId,at,shared:true}));
 }
+function storePrivateReceipt(product,purchase) {
+  const {qty,...details}=purchase;
+  delete product.lots;
+  delete product.partialSet;
+  delete product.actualItems;
+  Object.assign(product,{bought:qty},details);
+}
+
 function stopSharingCircle(circle,planner=local) {
   for (const product of circle.products) {
     const key=me()+':'+product.id;
     const receipt=planner.claims[key];
-    if (receipt?.qty) { product.bought=receipt.qty; product.paid=receipt.paid; }
+    if (receipt?.qty) storePrivateReceipt(product,packReceiptLots(receiptLots(receipt)));
     delete planner.claims[key];
     product.shared=false;
   }
@@ -2130,7 +2138,7 @@ function routeDayChecklist(route) {
     }).join('');
     return '<article class="stop"'+stopId+routeFields(c,pending.map(({p})=>p.name),place)+'>'+head+outings.stop(c,day,board,visits.get(c.key),myRoute)+products+'</article>';
   }).join('');
-  const sold=board.groups.flatMap(c=>c.products.filter(p=>p.stock==='sold' && (p.shoppingLines || p.lines).some(l=>(l.buyer===buyer || myRoute && l.owner===me()) && l.bought<l.qty)).map(p=>({c,p})));
+  const sold=board.groups.flatMap(c=>c.products.filter(p=>p.stock==='sold' && (myRoute && canRecordPurchase(p) || (p.shoppingLines || p.lines).some(l=>(l.buyer===buyer || myRoute && l.owner===me()) && l.bought<l.qty))).map(p=>({c,p})));
   const bought=board.groups.flatMap(c=>c.products.flatMap(p=>p.lines.flatMap(l=>l.receipts.filter(r=>r.buyer===buyer).map(receipt=>({c,p,l,receipt})))));
   const delegated=myRoute?board.groups.flatMap(c=>c.products.filter(p=>p.stock!=='sold').flatMap(p=>
     (p.shoppingLines || p.lines).filter(l=>l.owner===me() && l.buyer!==buyer && l.bought<l.qty).map(l=>({c,p,l}))
@@ -2157,8 +2165,8 @@ function routeDayChecklist(route) {
     (deferred.length?'<h4 class="subheading">'+tr('Skipped stops')+'</h4>'+stops(skipped,true):'')+
     waiting('Unassigned',delegated.filter(({l})=>!l.buyer))+
     waiting('Waiting to be bought by a teammate',delegated.filter(({l})=>l.buyer))+
-    (sold.length?'<h4 class="subheading">'+tr('Removed from route when sold out')+'</h4>'+sold.map(({c,p})=>'<div class="payment route-sold"'+routeFields(c,[p.name])+'><div class="grow"><strong>'+esc(p.name)+'</strong><p>'+esc(c.name)+'</p></div>'+pill(tr('Sold out'),'red')+(c.shared && token?groupStockButton(c):myRoute?restock(p):'')+(myRoute?outings.laterButton(c,p,day):'')+'</div>').join(''):'')+
-    (bought.length?'<h4 class="subheading">'+tr('Recorded purchases')+'</h4>'+bought.map(({c,p,l,receipt})=>'<div class="payment"'+routeFields(c,[p.name])+'><div class="grow"><strong>'+esc(p.name)+' × '+receipt.qty+'</strong><p>'+esc(c.name)+' · '+esc(person(board.people,l.owner))+'</p></div>'+(myRoute?mini(tr('Correct'),'buy',l.id,day):'')+'</div>').join(''):'')+checkIn+'</section>';
+    (sold.length?'<h4 class="subheading">'+tr('Removed from route when sold out')+'</h4>'+sold.map(({c,p})=>'<div class="payment route-sold"'+routeFields(c,[p.name])+'><div class="grow"><strong>'+esc(p.name)+'</strong><p>'+esc(c.name)+'</p></div>'+pill(tr('Sold out'),'red')+(c.shared && token?groupStockButton(c):myRoute?restock(p):'')+(myRoute?purchaseBatchButton(c,p)+outings.laterButton(c,p,day):'')+'</div>').join(''):'')+
+    (bought.length?'<h4 class="subheading">'+tr('Recorded purchases')+'</h4>'+bought.map(({c,p,l,receipt})=>'<div class="payment"'+routeFields(c,[p.name])+'><div class="grow"><strong>'+esc(p.name)+' × '+receipt.qty+'</strong><p>'+esc(c.name)+' · '+esc(person(board.people,l.owner))+'</p>'+purchaseNotes(receiptLots(receipt))+'</div>'+(myRoute?mini(tr('Correct'),'buy',l.id,day):'')+'</div>').join(''):'')+checkIn+'</section>';
 }
 let mapGPS=null;
 function locateOnMap() {
@@ -2341,11 +2349,20 @@ function sharedCircleRow(circle) {
     mini(tr('View circle'),'circle-open',(mine[0] || circle.variants[0]).circle.id,circle.day)+'</div>'+
     mine.map(v=>requestButton(local.circles.find(item=>item.id===v.circle.id))).join('');
 }
+function purchaseNotes(lots,always=false) {
+  if (!always && lots.length===1 && !lots[0].partialSet) return '';
+  return lots.map(lot=>{
+    const unit=lot.paid===null?tr('Actual price unconfirmed'):yen(lot.paid);
+    const label=[lot.partialSet?tr('Partial set'):'',lot.actualItems,unit+' × '+lot.qty].filter(Boolean).join(' · ');
+    return '<p class="actual-purchase">'+esc(label)+'</p>';
+  }).join('');
+}
+
 function teamDemand(product,people) {
   const pending=pendingAssignments(product);
   return '<div class="assignment-lines">'+product.lines.map(l=>
     pending.filter(r=>r.id===l.id).map(r=>assignmentRow(people,l.owner,r.qty,r.buyer,false,product.stock==='sold')).join('')+
-    l.receipts.filter(r=>r.qty>0).map(r=>assignmentRow(people,l.owner,r.qty,r.buyer,true)).join('')
+    l.receipts.filter(r=>r.qty>0).map(r=>assignmentRow(people,l.owner,r.qty,r.buyer,true)+purchaseNotes(receiptLots(r))).join('')
   ).join('')+'</div>'+handoverRows(product,people);
 }
 // A teammate's public entry can match a private request on this device.
@@ -2520,8 +2537,7 @@ function dailyLedger(board,books,nameFor) {
     [tr('What I paid at booths'),here.paid,countNote(here.paidUnknown,'items missing the actual price')]
   ];
   const purchases=books.transfers.filter(involvingMe).map(t=>{
-    const unit=t.unit===null?tr('Actual price unconfirmed'):yen(t.unit)+' × '+t.qty;
-    return '<div class="payment"><div class="grow"><strong>'+esc(t.name)+' × '+t.qty+'</strong><p>'+esc(t.circle)+' · '+direction(t.to,t.from,nameFor)+' · '+esc(unit)+'</p></div><span class="amount">'+(t.unit===null?'—':yen(t.unit*t.qty))+'</span></div>';
+    return '<div class="payment"><div class="grow"><strong>'+esc(t.name)+' × '+t.qty+'</strong><p>'+esc(t.circle)+' · '+direction(t.to,t.from,nameFor)+'</p>'+purchaseNotes(t.lots,true)+'</div><span class="amount">'+(t.unknown===t.qty?'—':yen(t.amount))+'</span></div>';
   }).join('');
   const cash=books.cash.map(r=>'<div class="payment"><div class="grow"><strong>'+tr('Cash help')+'</strong><p>'+direction(r.requester,r.supporter,nameFor)+' · '+tr('Confirmed by both and included in settlement.')+'</p></div><span class="amount">'+yen(r.amount)+'</span></div>').join('');
   const subtotals=books.offsets.filter(involvingMe).map(row=>'<div class="payment"><div class="grow"><strong>'+netDirection(row,nameFor)+'</strong>'+(row.unknown?'<p>'+countNote(row.unknown,'items missing the actual price')+'</p>':'')+'</div><span class="amount">'+(row.unknown && !row.amount?'—':yen(row.amount))+'</span></div>').join('');
@@ -2579,7 +2595,7 @@ function ledgerView(board,books) {
     const other=t.from===me()?t.to:t.from;
     const label=tr(t.from===me()?'Give to {name}':'Collect from {name}',{name:nameFor(other)});
     const done=!!local.checks[t.id], theirCheck=!!checks[other]?.[t.id];
-    return '<label class="transfer"><input type="checkbox" data-action="handoff" data-id="'+esc(t.id)+'" '+(done?'checked':'')+'><div class="grow"><strong>'+esc(t.name)+' × '+t.qty+'</strong><p>'+esc(label)+' · '+esc(t.circle)+'</p></div>'+
+    return '<label class="transfer"><input type="checkbox" data-action="handoff" data-id="'+esc(t.id)+'" '+(done?'checked':'')+'><div class="grow"><strong>'+esc(t.name)+' × '+t.qty+'</strong><p>'+esc(label)+' · '+esc(t.circle)+'</p>'+purchaseNotes(t.lots)+'</div>'+
       pill(tr(done && theirCheck?'Handoff complete':theirCheck?'Confirmed by the other member':'Waiting for the other member'),theirCheck?'green':'gray')+'</label>';
   };
   const handoff='<section class="card" id="handoff-ledger"><div class="card-head"><div><h2>'+tr('Item handoff')+'</h2><p>'+esc(dateLabel())+' · '+tr('Check items to give or collect for each member. Each side confirms separately.')+'</p></div>'+
@@ -5140,7 +5156,7 @@ async function storeProduct(circle,draft,candidate={}) {
   if (image!==undefined) product.previewChange=image?'replace':'remove';
   if (previous && wasShared && !values.shared) {
     const claim=local.claims[key];
-    if (claim?.qty) {product.bought=claim.qty; product.paid=claim.paid;}
+    if (claim?.qty) storePrivateReceipt(product,packReceiptLots(receiptLots(claim)));
     delete local.claims[key];
     delete local.checks[key];
     for (const entry of local.completed || []) if (entry.circleId===circle.id) delete entry.teamId;
@@ -5202,32 +5218,86 @@ function myOutstanding(line) {
   if (line.parts) return line.parts.reduce((n,part)=>n+((part.buyer || part.selfBuyer)===me()?part.qty:0),0);
   return line.buyer===me()?line.qty-line.bought:0;
 }
+function purchaseEntry(count,lot,fullPrice,suffix='',shared=true) {
+  const partial=!!lot.partialSet;
+  return '<div class="purchase-entry"><div class="fields">'+count+
+    input(tr('Actual unit price (JPY)'),'paid'+suffix,lot.paid??'','type="number" inputmode="numeric" min="0" max="9999999"')+'</div>'+
+    (shared || partial?'<div class="partial-set" data-full-price="'+esc(fullPrice??'')+'">'+
+      check(tr('Partial set'),'partialSet'+suffix,partial)+
+      '<div class="actual-items"'+(partial?'':' hidden')+'>'+
+        input(tr(shared?'Items purchased (visible to the group)':'Items purchased'),'actualItems'+suffix,lot.actualItems || '',
+          'maxlength="160" placeholder="'+esc(tr('For example, just the new book'))+'"')+
+      '</div></div>':'')+'</div>';
+}
+function bindPurchaseEntries(recorded=0) {
+  for (const section of dialog.querySelectorAll('.partial-set')) {
+    const toggle=section.querySelector('[type=checkbox]');
+    const [count,paid]=section.closest('.purchase-entry').querySelectorAll('[type=number]');
+    const notes=section.querySelector('.actual-items');
+    let full=toggle.checked?section.dataset.fullPrice:paid.value;
+    let partial=toggle.checked?paid.value:'';
+    const validate=()=>{ paid.required=toggle.checked && Number(count.value)>recorded; };
+    toggle.addEventListener('change',()=>{
+      // Never charge the displayed full-set price for a substitute by default.
+      if (toggle.checked) { full=paid.value; paid.value=partial; }
+      else { partial=paid.value; paid.value=full; }
+      notes.hidden=!toggle.checked;
+      validate();
+    });
+    count.addEventListener('input',validate);
+    validate();
+  }
+}
+function purchaseLot(fields,qty,suffix='') {
+  const paid=price(fields.get('paid'+suffix));
+  if (!fields.has('partialSet'+suffix)) return {qty,paid};
+  if (qty && paid===null) throw Error(tr('Enter the actual unit price for the partial set.'));
+  return {qty,paid,partialSet:true,actualItems:String(fields.get('actualItems'+suffix) || '').trim().slice(0,160)};
+}
 function transferForm(line,product,circle,board) {
   const mine=myReceipt(line);
   const max=maxRecorded(line);
   const boughtByMe=product.lines.reduce((sum,l)=>sum+(myReceipt(l)?.qty || 0),0);
   const suggested=product.limit?Math.min(max,Math.max(0,product.limit-boughtByMe)):max;
+  const fullPrice=line.product.price??product.price;
+  const lots=mine?.lots?receiptLots(mine,mine.rawQty??mine.qty):
+    [{...mine,qty:mine?.rawQty??mine?.qty??suggested,paid:mine?mine.paid:fullPrice}];
   modal(tr('Record a purchase'),form('buy',
     '<p class="panel-text">'+esc(dateLabel(circle.day))+'<br>'+esc(circle.name+' · '+product.name)+'<br>'+esc(person(board.people,line.owner))+(' '+tr('Requested')+' ')+line.qty+(' '+tr('Unit count suffix')+'</p>')+
     (mine?.rawQty>mine?.qty?'<p class="form-note">'+tr('Recorded quantity exceeds demand. Check the count.')+'</p>':'')+
     (line.bought-(mine?.qty || 0)>0?'<p class="form-note">'+tr('Recorded by another buyer')+' × '+(line.bought-(mine?.qty || 0))+'</p>':'')+
     stockInfo(product,line.qty-line.bought)+
-    input(tr('Quantity bought'),'qty',mine?.rawQty ?? mine?.qty ?? suggested,'required type="number" inputmode="numeric" min="0" max="'+max+'"')+
-    input(tr('Actual unit price (JPY)'),'paid',mine?.paid??line.product.price??product.price??'','type="number" min="0" max="9999999" inputmode="numeric"')+
-    ('<p class="form-note">'+tr('Enter zero to undo this purchase.')+'</p>'),tr('Save purchase')),{lineId:line.id,day:circle.day});
+    lots.map((lot,i)=>{
+      const suffix=i?'-'+i:'';
+      return purchaseEntry(input(tr('Quantity bought'),'qty'+suffix,lot.qty,'required type="number" inputmode="numeric" min="0" max="'+max+'"'),
+        lot,fullPrice,suffix,circle.shared);
+    }).join('')+
+    ('<p class="form-note">'+tr('Enter zero to undo this purchase.')+'</p>'),tr('Save purchase')),{lineId:line.id,day:circle.day,lotCount:lots.length});
+  bindPurchaseEntries();
+}
+function purchaseCapacity(product,line) {
+  const outstanding=myOutstanding(line);
+  if (outstanding || product.stock!=='sold' || !line.parts) return outstanding;
+  // A sold-out report releases the original allocation. Only recover unclaimed copies.
+  const plan=product.task?.plans?.find(p=>p.lineId===line.id && p.buyer===me());
+  if (!plan || !local.shortfalls?.some(r=>r.reason==='sold' && r.day===product.task.day &&
+    r.taskRevision===product.task.revision && product.lines.some(l=>l.id===r.lineId))) return 0;
+  const available=line.parts.find(part=>!part.buyer)?.qty || 0;
+  const alreadyBought=Math.max(0,(myReceipt(line)?.qty || 0)-plan.base);
+  return Math.max(0,Math.min(available,plan.qty-alreadyBought));
 }
 function canRecordPurchase(product) {
-  return product?.lines.some(line=>myOutstanding(line)>0);
+  return product?.lines.some(line=>purchaseCapacity(product,line)>0);
 }
 function purchaseBatchButton(circle,product) {
-  return hasPlanningGroup() && circle.shared && product.stock!=='sold' && canRecordPurchase(product) ?
-    '<div class="actions">'+mini(tr('Record and allocate purchases'),'purchase-batch',purchaseTaskKey(circle,product),circle.day)+'</div>':'';
+  return hasPlanningGroup() && circle.shared && canRecordPurchase(product) ?
+    '<div class="actions">'+mini(tr(product.stock==='sold'?'Record a partial set':'Record and allocate purchases'),product.stock==='sold'?'purchase-partial':'purchase-batch',purchaseTaskKey(circle,product),circle.day)+'</div>':'';
 }
 function purchaseBatchRows(product) {
   return product.lines.map(line=>{
     const receipt=myReceipt(line);
     const current=receipt?.qty || 0;
-    return {line,current,receipt,max:current+myOutstanding(line)};
+    return {line,current,receipt,max:current+purchaseCapacity(product,line)};
   }).filter(row=>row.max>0);
 }
 // With no claim, each member shops only for their own outstanding copies.
@@ -5235,12 +5305,12 @@ function selfPurchase(rows) {
   return rows.every(row=>row.current===row.max || row.line.owner===me());
 }
 function allocationState(rows) {
-  return JSON.stringify(rows.map(r=>[r.line.id,r.current,r.max,r.receipt?.paid]).sort(([a],[b])=>a.localeCompare(b)));
+  return JSON.stringify(rows.map(r=>[r.line.id,r.current,r.max,r.receipt?.rawQty,r.receipt?.paid,r.receipt?.partialSet,r.receipt?.actualItems,r.receipt?.lots]).sort(([a],[b])=>a.localeCompare(b)));
 }
 function purchaseBatchForm(key,day) {
   const {circle,product,board}=findTask(key,day) || {};
   if (!canRecordPurchase(product)) throw Error(tr('The buyer for this item has changed.'));
-  if (product.stock==='sold') throw Error(tr('Sold out'));
+  const sold=product.stock==='sold';
   const rows=purchaseBatchRows(product);
   const max=rows.reduce((sum,row)=>sum+row.max,0);
   const recorded=rows.reduce((sum,row)=>sum+row.current,0);
@@ -5252,14 +5322,16 @@ function purchaseBatchForm(key,day) {
   modal(tr('Record and allocate purchases'),form('purchase-batch',
     '<p class="panel-text">'+esc(circle.name+' · '+product.name)+'<br>'+esc(dateLabel(day))+'</p>'+
     '<p class="form-note">'+tr('Enter the total you’ve bought so far and allocate it to group members. Previously recorded unit prices are kept.')+'</p>'+
-    '<div class="fields">'+input(tr('Total units I bought'),'total',autoAllocate?maximum:recorded || maximum,'required type="number" inputmode="numeric" min="0" max="'+max+'"')+
-    input(tr('Actual unit price (JPY)'),'paid',product.price??'','type="number" inputmode="numeric" min="0" max="9999999"')+'</div>'+
+    (recorded?'<p class="form-note">'+tr('Price and contents apply only to newly added units.')+'</p>':'')+
+    purchaseEntry(input(tr('Total units I bought'),'total',autoAllocate?maximum:recorded || maximum,'required type="number" inputmode="numeric" min="0" max="'+max+'"'),
+      {partialSet:sold,paid:sold?null:product.price},product.price)+
     '<div class="actions">'+button(tr('Allocate in proportion to demand'),'purchase-proportional')+'</div>'+
     '<div class="allocation-list">'+rows.map(({line,current,max:capacity})=>
       input(esc(person(board.people,line.owner))+' · '+tr('Up to {qty}',{qty:capacity}),'allocation-'+line.id,current,
         'required type="number" inputmode="numeric" min="0" max="'+capacity+'"')).join('')+'</div>'+
     select(tr('Reason for shortfall'),'reason',reasonOptions),
     tr(localDemo?'Save purchase':'Save and sync allocation')),{key,day,taskRevision:product.task?.revision,allocationState:allocationState(rows)});
+  bindPurchaseEntries(recorded);
   if (autoAllocate) {
     const total=dialog.querySelector('[name="total"]');
     total.addEventListener('input',()=>{ if (total.validity.valid) fillProportionalPurchase(); });
@@ -5561,7 +5633,7 @@ async function act(action,target,day=ui.day) {
     dialog.close(); ui.day=Number(target); ui.tab='team'; persist(); render();
   }
   else if (action.startsWith('outing-')) await outings.action(action,target,day);
-  else if (action==='purchase-batch') purchaseBatchForm(target,day);
+  else if (action==='purchase-batch' || action==='purchase-partial') purchaseBatchForm(target,day);
   else if (action==='purchase-proportional') fillProportionalPurchase();
   else if (action==='archive-follow' && EVENT==='C108') {
     const sample=c108Samples.find(entry=>entry.id===target);
@@ -6700,7 +6772,7 @@ dialog.addEventListener('submit',async event=>{
     } else if (type==='purchase-batch') {
       const {circle,product}=findTask(context.key,context.day) || {};
       if (!canRecordPurchase(product)) throw Error(tr('The buyer for this item has changed.'));
-      if (product.stock==='sold') throw Error(tr('Sold out'));
+      if (product.stock==='sold' && !fields.has('partialSet')) throw Error(tr('Sold out'));
       const rows=purchaseBatchRows(product);
       if (context.taskRevision!==product.task?.revision || context.allocationState!==allocationState(rows) || rows.some(r=>!fields.has('allocation-'+r.line.id))) throw Error(tr('The remaining quantity changed. Check it before recording.'));
       const total=Number(field('total'));
@@ -6712,16 +6784,22 @@ dialog.addEventListener('submit',async event=>{
       if (allocations.reduce((sum,row)=>sum+row.qty,0)!==total) throw Error(tr('The allocated quantities must add up to the total bought.'));
       const reason=field('reason');
       if (total<max && !shortageReasons.includes(reason)) throw Error(tr('Choose a reason for the shortfall. Group members will see what is still needed.'));
-      const paid=price(field('paid'));
+      const added=purchaseLot(fields,allocations.reduce((n,r)=>n+Math.max(0,r.qty-r.current),0));
       const stamp=Date.now();
-      for (const row of allocations) {
+      const changes=allocations.filter(row=>row.qty!==row.current).map(row=>{
         const old=local.claims[row.line.id];
-        if (row.qty) local.claims[row.line.id]={qty:row.qty,paid:row.receipt?row.receipt.paid:paid,at:old?.at || stamp,part:old?old.part===true:true};
-        else delete local.claims[row.line.id];
+        const lots=row.receipt?receiptLots(row.receipt,Math.min(row.qty,row.current)):[];
+        if (row.qty>row.current) lots.push({...added,qty:row.qty-row.current});
+        return [row.line.id,row.qty?{...packReceiptLots(lots),at:old?.at || stamp,part:old?old.part===true:true}:null];
+      });
+      for (const [key,claim] of changes) {
+        if (claim) local.claims[key]=claim;
+        else delete local.claims[key];
       }
       const lines=new Set(product.lines.map(line=>line.id));
-      const shortfalls=(local.shortfalls || []).filter(report=>report.day!==circle.day || !lines.has(report.lineId));
       const gap=allocations.find(row=>row.qty<row.max);
+      const shortfalls=(local.shortfalls || []).filter(report=>report.day!==circle.day || !lines.has(report.lineId) ||
+        (!gap && product.stock==='sold' && report.reason==='sold'));
       if (gap) shortfalls.unshift({id:id(),lineId:gap.line.id,day:circle.day,reason,at:stamp,taskRevision:product.task?.revision || 0});
       local.shortfalls=shortfalls.slice(0,100);
       if (total) (local.currentSpot ||= {})[circle.day]={at:Date.now(),hall:circle.hall,booth:circle.booth};
@@ -6730,14 +6808,20 @@ dialog.addEventListener('submit',async event=>{
       const result=findLine(context.lineId,context.day);
       if (!result || !maxRecorded(result.line)) throw Error(tr('The buyer for this item has changed.'));
       const {line,c}=result;
-      const qty=Number(field('qty')), paid=price(field('paid'));
-      if (!Number.isInteger(qty) || qty<0 || qty>maxRecorded(line)) throw Error(tr('The remaining quantity changed. Check it before recording.'));
+      const lots=Array.from({length:context.lotCount},(_,i)=>{
+        const suffix=i?'-'+i:'';
+        return purchaseLot(fields,Number(field('qty'+suffix)),suffix);
+      });
+      if (lots.some(lot=>!Number.isInteger(lot.qty) || lot.qty<0)) throw Error(tr('The remaining quantity changed. Check it before recording.'));
+      const purchase=packReceiptLots(lots.filter(lot=>lot.qty));
+      const {qty}=purchase;
+      if (qty>maxRecorded(line)) throw Error(tr('The remaining quantity changed. Check it before recording.'));
       if (qty) (local.currentSpot ||= {})[c.day]={at:Date.now(),hall:c.hall,booth:c.booth};
       if (c.shared) {
         const old=local.claims[line.id];
-        if (qty) local.claims[line.id]={qty,paid,at:old?.at || Date.now(),part:old?old.part===true:true};
+        if (qty) local.claims[line.id]={...purchase,at:old?.at || Date.now(),part:old?old.part===true:true};
         else delete local.claims[line.id];
-      } else { line.product.bought=qty; line.product.paid=paid; }
+      } else storePrivateReceipt(line.product,purchase);
       finish(tr('Purchase updated.'),c.shared);
     } else if (type==='profile') {
       const name=field('name').slice(0,32);
