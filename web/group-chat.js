@@ -100,7 +100,8 @@ export function groupChat({root,dialog,esc,modal,context,request,board,alerts,re
         for (const line of p.lines) for (const r of line.receipts || []) {
           if (r.at && r.qty) rows.push({at:r.at,text:[name(r.buyer),t('Bought'),c.name,p.name+' × '+r.qty].join(' · ')});
         }
-        if (p.stock==='sold' && p.stockAt) rows.push({at:p.stockAt,text:[c.name,p.name,t('Sold out')].join(' · ')});
+        if (p.stockReporter || p.stock==='sold' && p.stockAt) rows.push({at:p.stockAt,
+          text:[p.stockReporter && name(p.stockReporter),c.name,p.name,t(p.stock==='sold'?'Sold out':'Available')].filter(Boolean).join(' · ')});
       }
     }
     // Preserve reports seen in this session for history, even after a line clears.

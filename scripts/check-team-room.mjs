@@ -30,7 +30,7 @@ for (const engine of [chromium,webkit]) {
     await page.route('**/*',r=>{
       const req=r.request(),url=new URL(req.url());
       if (url.protocol==='blob:' || url.protocol==='data:') return r.continue();
-      if (url.origin!==origin || (url.pathname.startsWith('/api/') && !['/api/team','/api/team/chat','/api/purchase-task','/api/capabilities','/api/member'].includes(url.pathname))) return r.abort();
+      if (url.origin!==origin || (url.pathname.startsWith('/api/') && !['/api/team','/api/team/chat','/api/purchase-task','/api/day-coordination','/api/capabilities','/api/member'].includes(url.pathname))) return r.abort();
       if (url.pathname==='/api/team/chat') sent.push(req.postDataJSON());
       return r.continue();
     });
@@ -121,6 +121,35 @@ for (const engine of [chromium,webkit]) {
     await snap('filter');
     await filter.click();
     assert.equal(await rows.count(),3);
+    // Owner has neither a local copy of this booth nor a purchase assignment.
+    const stock=page.locator('[data-form="team-stock"]');
+    const sample=stock.locator('label').filter({hasText:'Sample'}).locator('input');
+    const openStock=()=>act(page.locator('#team-tasks'),'team-stock').click();
+    await openStock();
+    assert.equal(await sample.isChecked(),false);
+    await stock.locator('[data-sold=all]').click();
+    assert.equal(await stock.locator('input:checked').count(),3);
+    await close(page);
+    assert.equal(await tag.count(),1);
+    await openStock();
+    await sample.check();
+    await snap('stock');
+    assert.ok(await stock.evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+    await submit(page,'team-stock');
+    await stock.waitFor({state:'hidden'});
+    assert.match(await partial.innerText(),/切货/);
+    assert.match(await partial.locator('.reported-stock').innerText(),/Owner/);
+    assert.equal(await act(partial,'task-claim').count(),0);
+    const synced=await call('team',undefined,peer,'GET');
+    assert.equal(synced.stockReports.length,1);
+    assert.equal(synced.stockReports[0].status,'sold');
+    await openStock();
+    assert.equal(await sample.isChecked(),true);
+    await sample.uncheck();
+    await submit(page,'team-stock');
+    await stock.waitFor({state:'hidden'});
+    assert.match(await partial.innerText(),/可购买/);
+    assert.equal(await tag.innerText(),'待分工');
     const mutate=async action=>{
       await act(partial,'task-'+action).click();
       await submit(page,'purchase-task');

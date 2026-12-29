@@ -739,7 +739,7 @@ function splitAssignments(product,attending,released,eligible) {
   product.suggested='';
   return buyers;
 }
-export function buildBoard(local, members, myId, day, overrides = {}, tasks = []) {
+export function buildBoard(local, members, myId, day, overrides = {}, tasks = [], stockReports = []) {
   const people = members.length ? members.map(m => ({ id:m.id, name:m.name, starts:m.starts || {}, tickets:activeEntryTickets(m.tickets), activeDays:m.activeDays || [1,2,3], claims:m.claims || {}, completed:m.completed || [] })) : [{id:myId,name:local.name,starts:local.starts || {},tickets:activeEntryTickets(local.tickets),activeDays:local.activeDays || [1,2,3],claims:local.claims || {},completed:local.completed || []}];
   const remote = members.filter(m => m.id !== myId);
   const ownCircles=local.circles.flatMap(circle=>{
@@ -823,6 +823,7 @@ export function buildBoard(local, members, myId, day, overrides = {}, tasks = []
   const pool=attending.filter(p=>!members.length || p.tickets[day]);
   const eligible=new Set(pool.map(p=>p.id));
   const taskByKey=new Map(tasks.filter(task=>task.day===day).map(task=>[task.key,task]));
+  const stockByKey=new Map(stockReports.filter(row=>row.day===day).map(row=>[row.key,row]));
   const shortages=new Map();
   for (const member of [{id:myId,shortfalls:local.shortfalls},...remote]) {
     for (const report of member.shortfalls || []) {
@@ -870,7 +871,14 @@ export function buildBoard(local, members, myId, day, overrides = {}, tasks = []
         if (report && report.reason==='sold' && report.at>=p.stockAt) {
           p.stock='sold'; p.stockAt=report.at; p.stockSource='';
         }
-        if (report && p.lines.some(line=>line.bought<line.qty)) {
+        const update=stockByKey.get(purchaseTaskKey(c,p));
+        if (update && update.at>p.stockAt) {
+          p.stock=update.status;
+          p.stockAt=update.at;
+          p.stockReporter=update.reporter;
+          p.stockSource='';
+        }
+        if (report && !(report.reason==='sold' && p.stock!=='sold' && p.stockAt>report.at) && p.lines.some(line=>line.bought<line.qty)) {
           p.shortfall=report;
         }
         if (task?.plans) {

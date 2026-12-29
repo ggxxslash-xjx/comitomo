@@ -334,10 +334,12 @@ async function snapshot(db, member, env) {
     }
   }
   // The inbox and assignment controls must agree when a buyer finishes or stops attending.
-  const visibleTasks=[];
-  for (const day of new Set(tasks.map(task=>task.day))) {
-    const board=sharedBoard({members:docs,watches,tasks},member.id,day);
+  const {results:stockReports}=await db.prepare('SELECT day,task_key AS key,reporter,status,at FROM team_stock WHERE team_id=?').bind(team.id).all();
+  const visibleTasks=[],visibleStock=[];
+  for (const day of new Set([...tasks,...stockReports].map(row=>row.day))) {
+    const board=sharedBoard({members:docs,watches,tasks,stockReports},member.id,day);
     for (const circle of board.groups) for (const product of circle.products) {
+      if (product.stockReporter) visibleStock.push({day,key:purchaseTaskKey(circle,product),reporter:product.stockReporter,status:product.stock,at:product.stockAt});
       const task=product.task;
       if (!task) continue;
       if (task.plans) {
@@ -358,7 +360,7 @@ async function snapshot(db, member, env) {
     p.toName=names.get(p.to) || p.toName;
   }
   const coordination=await coordinationSnapshot(db,member,scope,stamp);
-  return {team,myId:member.id,writeId,members:docs,watches,payments,tasks:visibleTasks,support:{reports,requests},coordination};
+  return {team,myId:member.id,writeId,members:docs,watches,payments,stockReports:visibleStock,tasks:visibleTasks,support:{reports,requests},coordination};
 }
 
 // Keep conversation data out of member documents, backups and normal snapshots.
@@ -455,6 +457,32 @@ async function coordinationSnapshot(db,member,scope,stamp) {
 async function coordinateDay(db,member,input) {
   const team=member.team_id, actor=member.id, stamp=now();
   const {action,day,circleId,status,id}=input || {};
+  if (action==='stock') {
+    const {changes}=input;
+    if (!eventDays(member.event).includes(day) || !Array.isArray(changes) || !changes.length || changes.length>500) throw bad('Invalid stock update.');
+    const board=sharedBoard(await snapshot(db,member),actor,day);
+    const circle=board.groups.find(c=>c.shared && c.key===input.circleKey);
+    if (!circle) throw bad('Invalid stock update.',403);
+    const items=new Map(circle.products.map(p=>[purchaseTaskKey(circle,p),p]));
+    const changed=()=>bad('Stock changed. Reopen the stock list and try again.',409);
+    let at=stamp;
+    const rows=changes.map(row=>{
+      const item=items.get(row?.key);
+      if (!item || !['sold','available'].includes(row.status)) throw bad('Invalid stock update.');
+      if (row.at!==item.stockAt || (row.status==='sold')===(item.stock==='sold')) throw changed();
+      items.delete(row.key);
+      at=Math.max(at,item.stockAt+1);
+      return {key:row.key,status:row.status};
+    });
+    // Apply the entire selection against one group revision, without editing any member's list.
+    const result=await db.prepare(`INSERT INTO team_stock(team_id,day,task_key,reporter,status,at)
+      SELECT ?,?,json_extract(value,'$.key'),?,json_extract(value,'$.status'),?
+      FROM json_each(?) WHERE EXISTS (SELECT 1 FROM teams WHERE id=? AND board_rev=?)
+      ON CONFLICT(team_id,day,task_key) DO UPDATE SET reporter=excluded.reporter,status=excluded.status,at=excluded.at`)
+      .bind(team,day,actor,at,JSON.stringify(rows),team,member.board_rev).run();
+    if (!result.meta.changes) throw changed();
+    return;
+  }
   if (action==='queue' || action==='clear-queue') {
     if (!uuid(circleId)) throw bad('Invalid queue report.');
     if (action==='clear-queue') {
@@ -498,7 +526,7 @@ async function coordinateDay(db,member,input) {
 
 function sharedBoard(state,actor,day) {
   const members=state.members.map(member=>({...member,circles:member.circles.map(circle=>observedStock(circle,state.watches[circle.id]))}));
-  return buildBoard(members.find(m=>m.id===actor),members,actor,day,{},state.tasks);
+  return buildBoard(members.find(m=>m.id===actor),members,actor,day,{},state.tasks,state.stockReports);
 }
 async function purchaseTaskMutation(db,member,input) {
   const {action,day,key,revision,buyer:expectedBuyer}=input || {};

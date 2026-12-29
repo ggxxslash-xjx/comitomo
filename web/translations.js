@@ -1,5 +1,15 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Group members can mark a whole booth or individual items sold out and restore them.": ["グループの誰でも、スペース全体や商品ごとに完売を登録・解除できます。", "拼团成员都可以标记整摊或单品切货，也可以恢复有货。", "團員皆可標記整攤或單品售罄，也可以恢復有貨。", "Group members can mark a whole booth or individual items sold out and restore them.", "그룹 멤버 누구나 부스 전체 또는 개별 상품의 품절을 표시하고 해제할 수 있습니다."],
+  "Booth stock": ["在庫報告", "标记切货", "標記售罄", "Booth stock", "부스 재고"],
+  "Mark all sold out": ["すべて完売", "整摊切货", "整攤售罄", "Mark all sold out", "전체 품절"],
+  "Clear all sold-out marks": ["完売をすべて解除", "清除全部切货标记", "清除全部售罄標記", "Clear all sold-out marks", "전체 품절 해제"],
+  "Check sold-out items. Uncheck to restore. Saving updates the whole group\u2019s routes.": ["完売した商品にチェックしてください。外すと在庫ありに戻ります。保存すると全員のルートに反映されます。", "勾选已切货的商品，取消勾选可恢复有货。保存后会更新全团路线。", "勾選已售罄的商品，取消勾選可恢復有貨。儲存後會更新全團路線。", "Check sold-out items. Uncheck to restore. Saving updates the whole group’s routes.", "품절 상품을 선택하세요. 해제하면 재고가 복구됩니다. 저장 시 그룹 전체의 경로가 갱신됩니다."],
+  "Save for group": ["グループに反映", "保存并同步全团", "儲存並同步全團", "Save for group", "그룹에 반영"],
+  "Connect to share stock updates.": ["在庫の共有には通信が必要です。", "请联网后再同步库存。", "請連線後再同步庫存。", "Connect to share stock updates.", "재고를 공유하려면 인터넷에 연결하세요."],
+  "Group stock updated.": ["在庫を共有しました。", "已更新全团库存。", "已更新全團庫存。", "Group stock updated.", "그룹 재고를 갱신했습니다."],
+  "Invalid stock update.": ["共有商品の情報を確認してください。", "请核对共享商品。", "請核對共享商品。", "Invalid stock update.", "공유 상품을 확인하세요."],
+  "Stock changed. Reopen the stock list and try again.": ["在庫が変わりました。在庫報告を開き直してください。", "库存已变化，请重新打开切货标记后再试。", "庫存已變化，請重新開啟售罄標記後再試。", "Stock changed. Reopen the stock list and try again.", "재고가 변경되었습니다. 재고 목록을 다시 열어주세요."],
   "Saved menus open offline. Request handovers by member and quantity.": ["保存済みのお品書きをオフラインですぐ開けます。引き継ぎはメンバーと点数を指定できます。", "离线也能直接打开已保存的品书。拼团分工逐行显示，可按成员和份数申请接手。", "離線也能直接開啟已儲存的品書。拼團分工逐行顯示，可按成員和份數申請接手。", "Saved menus open offline. Request handovers by member and quantity.", "저장한 메뉴는 오프라인에서도 바로 열립니다. 멤버와 수량을 지정해 인수를 요청할 수 있습니다."],
   "Self purchase": ["本人が購入", "自己买", "自己買", "Self purchase", "직접 구매"],
   "Requested transfer": ["引き継ぎ申請内容", "申请交接", "申請交接", "Requested transfer", "인수 요청 내역"],

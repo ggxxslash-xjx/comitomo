@@ -684,6 +684,7 @@ function syncNickname(next) {
 function applySnapshot(next) {
   const prior = new Map(supportRequests().map(r=>[r.id,r.status]));
   const priorStock=new Map((snapshot?.members || []).flatMap(member=>member.circles.flatMap(c=>c.products.map(p=>[p.id,p.stockAt || 0]))));
+  const priorReports=new Map((snapshot?.stockReports || []).map(row=>[row.key,row.at]));
   const priorMeetings=new Set((snapshot?.coordination?.meetings || []).map(m=>m.id));
   const priorTasks=new Map(teamTasks().map(task=>[task.day+':'+task.key,task.revision]));
   const previousReports=new Set((snapshot?.members || []).flatMap(member=>(member.shortfalls || []).map(report=>report.id)));
@@ -741,6 +742,22 @@ function applySnapshot(next) {
       if (!priorStock.has(product.id) || product.stockAt<=priorStock.get(product.id) || !riskStock(product.stock)) continue;
       record({id:'manual:'+product.id+':'+product.stockAt,title:circle.name,item:product.name,at:product.stockAt,
         day:circle.day,circleId:circle.id,stock:product.stock,limit:product.limit});
+    }
+  }
+  const changes=(next.stockReports || []).filter(row=>row.at!==priorReports.get(row.key));
+  for (const day of new Set(changes.map(row=>row.day))) {
+    const keys=new Set(changes.filter(row=>row.day===day).map(row=>row.key));
+    for (const c of stateBoard(day).groups.filter(c=>c.shared)) {
+      const items=c.products.filter(p=>p.stockReporter && keys.has(purchaseTaskKey(c,p)));
+      // One notice per booth and status, even when the whole menu was checked together.
+      for (const stock of ['sold','available']) {
+        const group=items.filter(p=>p.stock===stock).sort((a,b)=>b.stockAt-a.stockAt);
+        if (!group.length) continue;
+        const {stockAt:at,stockReporter}=group[0];
+        const circleId=c.variants[0].circle.id;
+        const item=group.slice(0,2).map(p=>p.name).join(' · ')+(group.length>2?' +'+(group.length-2):'');
+        record({id:['group-stock',circleId,stock,at].join(':'),day,circleId,at,title:c.name,item,stock},stockReporter!==me());
+      }
     }
   }
   for (const meeting of next.coordination?.meetings || []) {
@@ -934,7 +951,7 @@ function connectionStatus() {
 function stateBoard(day=ui.day) {
   const observed=c=>observedStock(c,watchEvents()[c.id]);
   const members=activeMembers().map(m=>m.id===me()?{...m,name:token?m.name:local.name,starts:local.starts,tickets:local.tickets || {},claims:local.claims,activeDays:local.activeDays,completed:shareableCompletions()}:{...m,circles:m.circles.map(observed)});
-  return buildBoard({...local,circles:local.circles.map(observed)},members,me(),day,{},teamTasks());
+  return buildBoard({...local,circles:local.circles.map(observed)},members,me(),day,{},teamTasks(),snapshot?.stockReports);
 }
 const dateLabel = (day=ui.day) => DAYS[day-1];
 const booksForDay = (day,board=stateBoard(day)) => ledger(board,supportRequests().filter(r=>r.day===day));
@@ -1816,8 +1833,8 @@ function pendingAssignments(product) {
     ...l,qty:l.qty-l.bought,buyer:product.explicit?product.buyer:''
   }));
 }
-function assignmentRow(people,owner,qty,buyer,bought=false) {
-  const who=buyer===owner?tr('Self purchase'):buyer?person(people,buyer):tr('Unassigned');
+function assignmentRow(people,owner,qty,buyer,bought=false,sold=false) {
+  const who=sold?tr('Sold out'):buyer===owner?tr('Self purchase'):buyer?person(people,buyer):tr('Unassigned');
   return '<div class="team-demand '+(bought?'done':buyer?'held':'open')+'"><span>'+
     esc(person(people,owner))+' × '+qty+'</span> <span aria-hidden="true">→</span> <strong>'+
     esc(who)+(bought?' · '+tr('Bought'):'')+'</strong></div>';
@@ -2133,6 +2150,40 @@ function teamHeading(c) {
   const {title,meta}=teamIdentity(c);
   return '<strong>'+esc(title)+'</strong>'+meta;
 }
+function groupStockButton(c) {
+  if (!token || !c.shared || !c.products.length) return '';
+  const sold=c.products.filter(p=>p.stock==='sold').length;
+  return '<button type="button" class="room-circle stock-control" data-action="team-stock" data-id="'+esc(c.key)+'"'+dayAttribute(c.day)+'>'+
+    esc(tr('Booth stock')+(sold?' '+sold+'/'+c.products.length:''))+'</button>';
+}
+function reportedStock(p,board) {
+  if (!p.stockReporter) return '';
+  const time=new Date(p.stockAt).toLocaleTimeString(languageTag,{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Tokyo'});
+  const name=board.people.find(m=>m.id===p.stockReporter)?.name || tr('Group member');
+  return '<small class="reported-stock">'+esc(name+' · '+time+' JST')+'</small>';
+}
+function groupStockForm(key,day) {
+  const board=stateBoard(day);
+  const c=board.groups.find(row=>row.shared && row.key===key);
+  if (!token || !c?.products.length) return;
+  const items=c.products.map(p=>({key:purchaseTaskKey(c,p),at:p.stockAt,sold:p.stock==='sold'}));
+  const controls='<div class="actions"><button type="button" class="mini-btn" data-sold="all">'+esc(tr('Mark all sold out'))+
+    '</button><button type="button" class="mini-btn" data-sold="none">'+esc(tr('Clear all sold-out marks'))+'</button></div>';
+  const rows=c.products.map((p,i)=>check('<span class="grow">'+esc(p.name)+reportedStock(p,board)+'</span>'+
+    '<span class="sold-flag">'+esc(tr('Sold out'))+'</span>','sold'+i,items[i].sold)).join('');
+  modal(c.name+' · '+tr('Booth stock'),form('team-stock',
+    '<p class="form-note">'+esc([dateLabel(day),c.booth].filter(Boolean).join(' · '))+'</p><p>'+esc(tr('Check sold-out items. Uncheck to restore. Saving updates the whole group’s routes.'))+
+    '</p>'+controls+'<div class="stock-checks">'+rows+'</div>',tr('Save for group')),{day,key,items,team:token});
+  const formNode=dialog.querySelector('form');
+  const boxes=[...formNode.querySelectorAll('input[type=checkbox]')];
+  const refresh=()=>{ formNode.querySelector('[type=submit]').disabled=boxes.every((box,i)=>box.checked===items[i].sold); };
+  for (const button of formNode.querySelectorAll('[data-sold]')) button.onclick=()=>{
+    for (const box of boxes) box.checked=button.dataset.sold==='all';
+    refresh();
+  };
+  formNode.onchange=refresh;
+  refresh();
+}
 function sharedCircleRow(circle) {
   const mine=circle.variants.filter(v=>v.owner===me());
   const lines=circle.products.flatMap(p=>p.lines);
@@ -2140,14 +2191,14 @@ function sharedCircleRow(circle) {
   const own=purchaseTotals(lines.filter(l=>l.owner===me())).wanted;
   const place=[circle.hall?zoneLabel(circle.hall):'',circle.booth].filter(Boolean).join(' · ');
   const summary=total?'<p>'+esc(tr('Group total {total} · My requests {mine}',{total,mine:own}))+'</p>':'';
-  return '<div class="payment team-circle-row">'+teamCover(circle)+'<div class="grow">'+teamHeading(circle)+'<p>'+esc(place)+'</p>'+summary+rooms.circleButton(circle)+'</div>'+
+  return '<div class="payment team-circle-row">'+teamCover(circle)+'<div class="grow">'+teamHeading(circle)+'<p>'+esc(place)+'</p>'+summary+rooms.circleButton(circle)+groupStockButton(circle)+'</div>'+
     mini(tr('View circle'),'circle-open',(mine[0] || circle.variants[0]).circle.id,circle.day)+'</div>'+
     mine.map(v=>requestButton(local.circles.find(item=>item.id===v.circle.id))).join('');
 }
 function teamDemand(product,people) {
   const pending=pendingAssignments(product);
   return '<div class="assignment-lines">'+product.lines.map(l=>
-    pending.filter(r=>r.id===l.id).map(r=>assignmentRow(people,l.owner,r.qty,r.buyer)).join('')+
+    pending.filter(r=>r.id===l.id).map(r=>assignmentRow(people,l.owner,r.qty,r.buyer,false,product.stock==='sold')).join('')+
     l.receipts.filter(r=>r.qty>0).map(r=>assignmentRow(people,l.owner,r.qty,r.buyer,true)).join('')
   ).join('')+'</div>'+handoverRows(product,people);
 }
@@ -2239,7 +2290,7 @@ function teamView(board) {
   const rows=shared.filter(c=>c.products.some(show)).map(c=>{
     const place=locateBooth(c,EVENT)?.hall || c.hall;
     const pending=pendingTeamItems(c);
-    return '<article class="stop team-stop"><div class="stop-content">'+teamCover(c)+'<div class="grow">'+teamHeading(c)+'<p>'+esc([place?zoneLabel(place):'',c.booth].filter(Boolean).join(' · '))+'</p>'+rooms.circleButton(c)+'</div>'+priorityBadge(c.priority)+'</div>'+outings.queueInTeam(c,board,ui.day,publicVisits.get(c.key))+
+    return '<article class="stop team-stop"><div class="stop-content">'+teamCover(c)+'<div class="grow">'+teamHeading(c)+'<p>'+esc([place?zoneLabel(place):'',c.booth].filter(Boolean).join(' · '))+'</p>'+rooms.circleButton(c)+groupStockButton(c)+'</div>'+priorityBadge(c.priority)+'</div>'+outings.queueInTeam(c,board,ui.day,publicVisits.get(c.key))+
       c.products.filter(show).map(p=>{
         const status=pendingItems.get(p);
         const marker=status?'<span class="assignment-tag '+(status==='Unassigned'?'open':'transfer')+'">'+esc(tr(status))+'</span>':'';
@@ -2255,7 +2306,7 @@ function teamView(board) {
           '<p>'+esc(tr('Group total')+' · '+tr('To buy')+' × '+remaining)+(bought?' · '+esc(tr('Bought')+' × '+bought):'')+'</p>'+
           teamDemand(p,board.people)+
           (draft?mini(tr('Not shared × {qty} · Review sharing',{qty:draft.qty-(draft.bought || 0)}),'share-item',draft.id):groupQuantity(c,p))+
-          stockInfo(p,remaining)+shortfallInfo(p,remaining)+(close?pill(tr('Same hall, on your way'),'green'):'')+
+          stockInfo(p,remaining)+(p.stockReporter && p.stock==='available'?stockBadge(p,true):'')+reportedStock(p,board)+shortfallInfo(p,remaining)+(close?pill(tr('Same hall, on your way'),'green'):'')+
           (p.suggested===me() && p.stock!=='sold' && remaining?pill(tr('Priority task for you'),'blue'):'')+
           (ui.mode==='day'?purchaseBatchButton(c,p):'')+taskControls(c,p,board)+'</div></div>';
       }).join('')+'</article>';
@@ -5206,6 +5257,7 @@ async function act(action,target,day=ui.day) {
   else if (action==='route-map-return' && day===ui.day && mapReturn?.key===target) {
     jumpRouteStop(target,!mapReturn.toList,true);
   }
+  else if (action==='team-stock') groupStockForm(target,day);
   else if (action.startsWith('task-') && action!=='task-day') purchaseTaskForm(action.slice(5),target,day);
   else if (action==='task-day') {
     dialog.close(); ui.day=Number(target); ui.tab='team'; ui.mapHall=''; ui.mapPin=null; ui.mapFocus=null; persist(); render();
@@ -5897,6 +5949,16 @@ dialog.addEventListener('submit',async event=>{
     else if (type==='support-create') {
       await supportMutation({action:'create',id:context.supportId,day:context.supportDay,zone:field('zone'),target:field('target'),amount:value('amount'),meeting:field('meeting')});
       finish(tr('Cash help requested.'));
+    } else if (type==='team-stock') {
+      if (!token || token!==context.team) throw Error(tr('Invalid stock update.'));
+      if (!navigator.onLine) throw Error(tr('Connect to share stock updates.'));
+      const changes=context.items.flatMap(({key,at,sold},i)=>{
+        const checked=fields.has('sold'+i);
+        return checked===sold?[]:[{key,at,status:checked?'sold':'available'}];
+      });
+      if (!changes.length) return;
+      await teamMutation('day-coordination',{action:'stock',circleKey:context.key,day:context.day,changes});
+      if (currentModal===context) finish(tr('Group stock updated.'));
     } else if (type==='purchase-task') {
       const request={...context.purchaseTask};
       if (context.claimIds) {

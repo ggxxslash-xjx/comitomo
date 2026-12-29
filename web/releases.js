@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:179, date:'2026-12-29', notes:['Group members can mark a whole booth or individual items sold out and restore them.']},
   {version:178, date:'2026-12-29', notes:['Saved menus open offline. Request handovers by member and quantity.']},
   {version:177, date:'2026-12-29', notes:['Group nicknames stay in sync when another device updates attendance.']},
   {version:176, date:'2026-12-29', notes:['A matching date, weekday and booth in the profile can resolve a misprinted day number on a menu.']},
