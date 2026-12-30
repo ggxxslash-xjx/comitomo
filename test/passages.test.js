@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
-import {passageMap,floor} from '../web/passage-map.js';
+import {passageMap,floor,flowMatch,flowPanel} from '../web/passage-map.js';
 import {passageDay} from '../web/events.js';
 import {passageRoute,passageOrigin} from '../web/passages.js';
 import {passageFeed,passageBulletins} from '../worker/api.js';
@@ -112,4 +112,22 @@ test('JST window, fixed query, shared lease and failure cooldown',async()=>{
   for (let i=0;i<2;i++) assert.equal((await passageFeed(db,env,query,at)).unavailable,true);
   assert.equal(calls.length,2);
   sqlite.close();
+});
+
+test('C109 first-day references distinguish directions and never route through a temporary exit',()=>{
+  for (const [from,to,n] of [
+    ['东7','东1',1],['东3','东7',2],['东2','east8',2],['东7','西2',3],['东1','南1',3],
+    ['西1','东1',4],['西2','南1',5],['南1','西2',0],['南2','south4',8],['upperSouth','南1',8],
+    ['西2','roof',9],['南2','东2',10],['东7','exit',0],['东1','东3',0],['','西2',0]
+  ]) assert.equal(flowMatch(from,to),n,from+' to '+to);
+  for (const day of [1,2,3]) {
+    const state={day,flat:true,start:'东2',end:'南1'};
+    const html=flowPanel(state,new Set(['bridge','crossing']));
+    assert.match(html,/12\/29|Dec 29/);
+    assert.equal((html.match(/data-flow-line=/g)||[]).length,10);
+    for (const n of [3,5,10]) assert.match(html,new RegExp('data-flow-line="'+n+'" [^>]+></g>'));
+    assert.match(html,/data-flow-line="4" [^>]+><polyline/);
+    assert.doesNotMatch(html,/data-guide-segment/);
+    assert.deepEqual(passageRoute('东7','exit',new Set(['bridge'])),[]);
+  }
 });

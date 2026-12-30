@@ -196,3 +196,82 @@ export function passageMap(s,route,avoid,location,selectable) {
       '<button type="button" data-path="depart" data-exit="'+id+'" aria-pressed="'+(s.end===id)+'">'+t(captions[id][0])+'</button>').join('')+'</div>'+
     reference(s)+'</div>';
 }
+
+// The numbered paths are observations from Dec 29, independent of the venue
+// graph. In particular the temporary exit cannot be used for transfers.
+const flows=[
+  [1,'#174997','East 7 to East 1–3','East 7-C via the Galleria',['link','gallery'],[94,321],['68,320 100,320 100,282 273,282 273,257','138,282 138,257','205,282 205,257']],
+  [2,'#be302c','East 1–3 to East 7/8','Outside via East 3-D and East 8-A',['east8'],[169,198],['138,233 138,215 89,215 89,243 50,243 50,255','273,234 273,198 89,198 89,220','205,234 205,198','44,270 44,301']],
+  [3,'#08734c','East to West / South','Keep right on the second-floor bridge',['gallery','bridge','central','concourse','atrium'],[153,155],['293,266 315,289 338,267 338,179 201,179 128,143 128,114']],
+  [4,'#b45206','West to East','West 1 outside to East 1',[v.west1,v.east1],[29,119],['66,78 29,78 29,130 54,130 54,163 104,163 159,185 299,185 299,233']],
+  [5,'#7329a9','West to South','West 2 outside or central aisle',['crossing'],[206,50],['180,77 206,77 206,25 251,25 251,77'],['153,74 153,41 231,41 231,90 251,90']],
+  [6,'#ab136a','Temporary East exit','East 7 exit toward the park',['exit',v.east7],[16,321],['15,300 15,351']],
+  [7,'#006f78','Indoor to East 7/8','Indoor Galleria alternative',['gallery','link'],[201,299],['261,257 261,299 116,299 116,337 56,337 56,318','193,257 193,299','126,257 126,299','116,299 83,299 83,270 64,270']],
+  [8,'#632797','South escalators','South 2 up and South 1 down',['near','far'],[297,74],['309,54 309,20','309,93 309,128']],
+  [9,'#632797','West escalator','West escalator sighting',['atrium','roof'],[85,113],['105,126 105,96']],
+  [10,'#202a42','South to East','South 2 via the outdoor bridge',['far','bridge','gallery'],[349,159],['318,33 349,33 349,273 315,305 281,273']]
+].map(([n,color,name,description,sections,badge,paths,optional=[]])=>({n,color,name,description,sections,badge,paths,optional}));
+export function flowMatch(start,end) {
+  const group=id=>{
+    if ([v.east1,v.east2,v.east3,'gallery'].includes(id)) return 'east';
+    if (['east8',v.east7,'antenna','link'].includes(id)) return 'annex';
+    if ([v.west1,v.west2,'atrium'].includes(id)) return 'west';
+    if ([v.south1,v.south2,'near','middle','far'].includes(id)) return 'south';
+    if (['upperWest','west4','roof','upperSouth','south4'].includes(id)) return 'upper';
+  };
+  const a=group(start),b=group(end);
+  if (!a || !b || a===b) return 0;
+  if (a==='annex' && b==='east') return start===v.east7 || start==='antenna'?1:0;
+  if (a==='east' && b==='annex') return 2;
+  if (a==='east'||a==='annex') return 3;
+  if (b==='east'||b==='annex') return a==='west'?4:a==='south'?10:0;
+  if (a==='west') return b==='south'?5:9;
+  if ((a==='south' && b==='upper') || (a==='upper' && b==='south')) return 8;
+  return 0;
+}
+const affected=(flow,avoid)=>flow.sections.some(id=>avoid.has(id));
+const flowBadge=({n,color})=>'<span class="flow-number" style="background:'+color+'">'+n+'</span>';
+function flowDrawing(active,avoid) {
+  const [e,w,s]=codes[locale]||codes.ja;
+  const halls=[
+    [60,55,61,52,'#d5e7fd'],[130,55,60,52,'#d5e7fd'],
+    [240,12,82,51,'#c2eee3'],[240,81,82,51,'#c2eee3'],
+    [15,224,64,56,'#fde1df'],[15,303,55,27,'#fde1df'],
+    ...[107,174,241].map(x=>[x,222,62,51,'#fde1df'])
+  ].map(([x,y,width,height,c])=>'<rect x="'+x+'" y="'+y+'" width="'+width+'" height="'+height+'" rx="5" fill="'+c+'" stroke="#adbed1"/>').join('');
+  const layers=flows.map(f=>{
+    const {n,color,name,badge:[x,y],paths,optional}=f;
+    const blocked=affected(f,avoid),lit=!active||active===n;
+    const line=(points,dashed)=> {
+      const pts=points.split(' ').map(pair=>pair.split(',').map(Number));
+      const [u,v]=pts.at(-1),[a,b]=pts.at(-2),angle=Math.atan2(v-b,u-a)*180/Math.PI;
+      const arrow='<path d="M0 0L-11 -6V6Z" fill="'+color+'" transform="translate('+u+' '+v+') rotate('+angle+')"/>';
+      return path(pts,'white',7)+path(pts,color,4,dashed?'stroke-dasharray="5 6"':'')+arrow;
+    };
+    const lines=blocked?'':paths.map(p=>line(p,false)).join('')+optional.map(p=>line(p,true)).join('');
+    const pin='<g data-path="flow" data-flow="'+n+'" role="button" tabindex="0" aria-pressed="'+(n===active)+'" aria-label="'+n+' · '+t(name)+'">'+
+      dot(x,y,13,blocked?'#7b233b':color)+svgText(x,y+5,blocked?'×':n,'stack-arrow')+dot(x,y,18,'transparent','none')+'</g>';
+    return {lines:'<g data-flow-line="'+n+'" opacity="'+(lit?1:.12)+'">'+lines+'</g>',pin};
+  });
+  return '<svg class="flow-svg" viewBox="0 0 365 355" role="group" aria-label="'+t('Hall flows')+'">'+halls+
+    layers.map(l=>l.lines).join('')+
+    [[94,81,w+1],[163,96,w+2],[275,43,s+2],[275,115,s+1],[42,265,e+8],[47,313,e+7],
+      [148,247,e+3],[215,247,e+2],[273,247,e+1],[76,304,'C'],[112,234,'D'],[60,237,'A'],
+      [162,128,t('Atrium label')],[201,330,t('Galleria label')],[310,12,'4F'],[310,146,'2F'],[245,166,'2F']].map(([x,y,label])=>svgText(x,y,label,'stack-label')).join('')+
+    layers.map(l=>l.pin).join('')+'</svg>';
+}
+export function flowPanel(s,avoid) {
+  const match=flowMatch(s.start,s.end);
+  const active=s.flow??match;
+  const current=flows.find(f=>f.n===(s.flat?active:match));
+  const mode=(flat,key)=>'<button type="button" data-path="'+(flat?'flat':'stack')+'" aria-pressed="'+(!!s.flat===flat)+'">'+t(key)+'</button>';
+  const tabs='<div class="flow-tabs">'+mode(false,'Floor map')+mode(true,'Hall flows')+'</div>';
+  const detail=current?flowBadge(current)+'<span><strong>'+t(current.name)+'</strong><br>'+
+    (affected(current,avoid)?t('Flow affected by restriction'):t(current.description))+'</span>':'';
+  if (!s.flat) return tabs+(current?'<button type="button" data-path="flow-match" class="flow-summary"><small>'+t('Day one observations only')+'</small>'+detail+'</button>':'');
+  return tabs+'<div class="stack-map flow-map"><p class="guide-note">'+t('Day one observations only')+'</p>'+
+    flowDrawing(active,avoid)+
+    (detail?'<div class="flow-summary" role="status">'+detail+'</div>':'<p>'+t('Choose a number to highlight a route')+'</p>')+
+    '<div class="flow-options">'+flows.map(f=>'<button type="button" data-path="flow" data-flow="'+f.n+'" aria-pressed="'+(active===f.n)+'">'+
+      flowBadge(f)+'<span>'+t(f.name)+(affected(f,avoid)?' ×':'')+'</span></button>').join('')+'</div></div>';
+}

@@ -1,4 +1,4 @@
-import {passageMap,floor} from './passage-map.js';
+import {passageMap,floor,flowPanel} from './passage-map.js';
 import {passageDay} from './events.js';
 import {gpsZone,zoneLabel} from './support.js';
 import {venueId as v} from './venue-ids.js';
@@ -94,7 +94,7 @@ export function passageGuide(root,request,esc,persist) {
     if (!box() || !state?.open) return;
     const scroll=box().querySelector('.stack-scroll')?.scrollLeft||0;
     box().innerHTML=body(state);
-    if (state.zoom) box().querySelector('.stack-scroll').scrollLeft=scroll;
+    if (state.zoom && !state.flat) box().querySelector('.stack-scroll').scrollLeft=scroll;
   }
   function refresh(s) {
     if (s.pending || !s.enabled || !navigator.onLine || s.day!==passageDay()) return;
@@ -147,8 +147,8 @@ export function passageGuide(root,request,esc,persist) {
       (!selectable.includes(next)?'':action('arrive','Reached next landmark','class="guide-next"'))+'</div>':route.length?'<p>'+t('Destination reached')+'</p>':
       s.start&&s.end?'<p class="guide-note">'+(blocked.length?esc(blocked.map(title).join(' / '))+' · ':'')+t('No verified bypass')+'</p>':'';
     return '<div class="guide-fields">'+picker('start','My location',s.start,selectable)+picker('end','Destination',s.end,places)+'</div>'+
-      passageMap(s,route,avoided,location,selectable)+direction+
-      tips.map(key=>'<p class="crossing-note">'+t(key)+'</p>').join('')+steps+
+      flowPanel(s,avoided)+(s.flat?'':passageMap(s,route,avoided,location,selectable)+direction+
+      tips.map(key=>'<p class="crossing-note">'+t(key)+'</p>').join('')+steps)+
       '<p class="guide-note">'+t('Follow staff first')+'</p>'+
       '<div class="guide-actions">'+action('gps',s.finding?'Locating…':'Locate once',s.finding||s.watch!=null?'disabled':'')+
       action('track',s.watch!=null?'Stop location':'Track area while open','aria-pressed="'+(s.watch!=null)+'"')+
@@ -168,6 +168,7 @@ export function passageGuide(root,request,esc,persist) {
     const key=event.target.dataset.pathSelect;
     if (state && ['start','end'].includes(key)) {
       state[key]=event.target.value;
+      state.flow=null;
       state.pin='';
       state.level=0;
       if (key==='start') {state.zone='';state.autoOrigin=false;state.gpsFailed=false;}
@@ -179,7 +180,7 @@ export function passageGuide(root,request,esc,persist) {
     if (state && e.target.matches('.guide-avoid') && root.contains(e.target)) state.expanded=e.target.open;
   },true);
   root.addEventListener('keydown',event=>{
-    if (event.target.matches('[data-landmark]') && ['Enter',' '].includes(event.key)) {
+    if (event.target.matches('[data-landmark],g[data-flow]') && ['Enter',' '].includes(event.key)) {
       event.preventDefault();
       event.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));
     }
@@ -197,6 +198,15 @@ export function passageGuide(root,request,esc,persist) {
       box().hidden=!s.open;
       if (!s.open) box().replaceChildren();
     }
+    if (key==='flat' || key==='flow-match' || key==='stack') {
+      s.flat=key!=='stack';
+      s.zoom=false;
+      s.flow=null;
+    }
+    if (key==='flow') {
+      s.flow=b.getAttribute('aria-pressed')==='true'?0:Number(b.dataset.flow);
+    }
+    if (key==='recent'||key==='gps'||key==='track') s.flow=null;
     if (key==='depart' && places.includes(b.dataset.exit)) {
       s.end=b.dataset.exit; s.pin=''; s.level=0; s.zoom=false;
     }
@@ -268,11 +278,15 @@ export function passageGuide(root,request,esc,persist) {
       } catch { done(''); }
     }
     paint();
+    if (event.detail===0 && (key==='flow'||key==='stack'||key==='flat')) {
+      const selector=key==='flow'?b.tagName+'[data-flow="'+b.dataset.flow+'"]':'.flow-tabs [data-path="'+key+'"]';
+      box().querySelector(selector)?.focus({preventScroll:true});
+    }
     if (event.detail===0 && s.open && (key==='pin'||key==='level'||key==='zoom')) {
       const selector=key==='pin'?'[data-landmark="'+b.dataset.landmark+'"]':key==='level'?'.stack-tabs [data-level="'+s.level+'"]':'.stack-zoom';
       box().querySelector(selector)?.focus({preventScroll:true});
     }
-    if (s.zoom && (key==='zoom'||key==='level'||key==='arrive')) {
+    if (!s.flat && s.zoom && (key==='zoom'||key==='level'||key==='arrive')) {
       const view=box().querySelector('.stack-scroll');
       const chosen=[...view.querySelectorAll('[data-landmark]')].find(el=>el.dataset.landmark===s.start);
       if (chosen) {
