@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {buildBoard,ledger} from '../web/core.js';
+import {buildBoard,ledger,settlement,cashLedgerDay} from '../web/core.js';
 import {gpsZone,nearbyMembers} from '../web/support.js';
 
 const now = 1798614000000;
@@ -60,4 +60,29 @@ test('counts only received cash and nets it against an opposite purchase debt',(
   assert.deepEqual(result.offsets,[{from:'b',to:'a',amount:1500,unknown:0}]);
   assert.equal(result.cash.length,1);
   assert.equal(result.totals.a.spent,500);
+});
+
+test('cash on a different route tab is booked once on the actual Tokyo day for both members',()=>{
+  const r={id:'cash',day:3,requester:'b',supporter:'a',amount:2000,status:'received',
+    createdAt:Date.parse('2026-12-29T15:00:00Z'),updatedAt:Date.parse('2026-12-30T14:59:59Z')};
+  assert.equal(cashLedgerDay(r,'C109'),2);
+  assert.equal(cashLedgerDay({...r,updatedAt:r.updatedAt+1000},'C109'),3);
+  assert.equal(cashLedgerDay({...r,createdAt:undefined},'C109'),3);
+  assert.equal(cashLedgerDay({...r,day:1},'C108'),1);
+  const [a,b,c]=structuredClone(members);
+  a.circles=[stop('one','东2','b')];
+  b.claims={'a:one-book':{qty:1,paid:500,at:now}};
+  const records=[r,...['handed','accepted','cancelled','open','expired'].map(status=>({...r,id:status,status}))];
+  const daily=[1,2,3].map(day=>({day,books:ledger(buildBoard(a,[a,b,c],'a',day),
+    records.filter(row=>cashLedgerDay(row,'C109')===day))}));
+  assert.deepEqual(daily.map(d=>d.books.cash.length),[0,1,0]);
+  assert.deepEqual(daily[1].books.offsets,[{from:'b',to:'a',amount:1500,unknown:0}]);
+  assert.deepEqual(settlement(daily,[],c.id),[]);
+  for (const person of [a,b]) {
+    const [pair]=settlement(daily,[],person.id);
+    assert.deepEqual([pair.from,pair.to,pair.amount,pair.days.length],['b','a',1500,1]);
+    const [paid]=settlement(daily,[{status:'confirmed',from:'b',to:'a',amount:1500}],person.id);
+    assert.equal(paid.status,'settled');
+    assert.equal(paid.amount,0);
+  }
 });

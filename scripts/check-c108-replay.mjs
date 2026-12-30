@@ -20,7 +20,7 @@ async function addProduct(p,c,item,qty,price,share=true){
 async function teamDay(p,d,mode='prep'){await sync(p);await day(p,d);await act(p,'mode',mode).click();await nav(p,'team');}
 async function task(p,action,name){
   await act(p.locator('.team-product').filter({hasText:name}),'task-'+action).click();
-  if(action==='ask' && await dlg(p).locator('button[type=submit]').isDisabled()) await dlg(p).locator('[data-claim-toggle]').click();
+  if(action==='take' && await dlg(p).locator('button[type=submit]').isDisabled()) await dlg(p).locator('[data-claim-toggle]').click();
   await submit(p,'purchase-task');await dlg(p).waitFor({state:'hidden'});
 }
 async function buy(p,item,recipient,count,reason){
@@ -137,17 +137,13 @@ for(const engine of engines){
     await nav(outsiderMember,'circles');assert.equal(await outsiderMember.locator('#rows .circle-entry').count(),0);
     const secondDevice=await newPage(true);await nav(secondDevice,'team');await act(secondDevice,'resume-team').click();
     await day(secondDevice,2);assert.match(await row(secondDevice).innerText(),/× 4/);await secondDevice.context().close();
-    await task(a,'claim',book);await teamDay(m,2,'day');await task(m,'ask',book);
-    await teamDay(a,2,'day');await task(a,'decline',book);
-    await teamDay(m,2,'day');await task(m,'ask',book);
-    await teamDay(a,2,'day');await task(a,'accept',book);
-    await teamDay(a,2,'day');await task(a,'ask',book);
-    await teamDay(m,2,'day');await task(m,'accept',book);
+    await task(a,'claim',book);await teamDay(m,2,'day');await task(m,'take',book);
+    await teamDay(a,2,'day');await task(a,'take',book);
     await teamDay(a,2,'day');await buy(a,book,'Haru',1,'cash');
     await teamDay(m,2,'day');assert.match(await row(m).innerText(),/To buy × 3/);
     await teamDay(r,2,'prep');
     if(await act(row(r),'task-claim').count())await task(r,'claim',book);
-    else {await task(r,'ask',book);await teamDay(a,2,'day');await task(a,'accept',book);}
+    else await task(r,'take',book);
     await teamDay(r,2,'day');
     await act(row(r),'purchase-batch').click();
     await field(r,'total').fill('3');await act(dlg(r),'purchase-proportional').click();await submit(r,'purchase-batch');await dlg(r).waitFor({state:'hidden'});
@@ -191,14 +187,25 @@ for(const engine of engines){
       await clickResponse(p,p.locator('[data-action=support-step][data-id^="'+op+':"]').first(),'/api/support');
     }
     await teamDay(m,2,'day');await act(m,'notices').click();await act(dlg(m),'support-day').click();await step(m,'accept');await step(m,'handed');
-    await teamDay(a,2,'day');await nav(a,'route');await step(a,'receive');await nav(a,'ledger');
+    await teamDay(a,2,'day');await nav(a,'ledger');
+    await a.locator('.event-ledger .cash-entry [data-action=support-step]').waitFor();
+    assert.equal(await a.locator('.daily-ledger .cash-entry').count(),0);
+    await step(a,'receive');
+    await a.locator('.settlement-pair .cash-entry').waitFor();
+    assert.equal(await a.locator('.daily-ledger .cash-entry').count(),0);
+    await day(a,1);
     assert.match(await a.locator('.daily-ledger').innerText(),/1,500/);
     const net=a.locator('.settlement-pair').filter({hasText:'Mio'});
     assert.match(await net.locator('.pair-balance').innerText(),/Aoi → Mio/);
     assert.match(await net.locator('.pair-balance .amount').innerText(),/¥500/);
     await net.locator('summary').click();
-    assert.match(await net.locator('.book-details').innerText(),/1,000/);
-    assert.match(await net.locator('.book-details').innerText(),/1,500/);
+    assert.match(await net.locator('.book-details').innerText(),/¥500/);
+    assert.match(await net.locator('.cash-entry').innerText(),/Cash received from Mio/);
+    assert.match(await net.locator('.cash-entry').innerText(),/1,500/);
+    await sync(m);await nav(m,'ledger');
+    assert.match(await m.locator('.settlement-pair .cash-entry').innerText(),/Cash given to Aoi/);
+    await sync(h);await nav(h,'ledger');
+    assert.equal(await h.locator('.cash-entry').count(),0);
     await teamDay(y,1);await act(y,'outing-meet').click();await field(y,'time').fill('13:45');await field(y,'note').fill('東7入口');await submit(y,'outing-meet');
     await teamDay(r,1);await act(r,'outing-going').click();await act(r,'outing-arrived').click();
     await sync(y);assert.match(await y.locator('.outing-card').first().innerText(),/Ren/);await act(y,'outing-handoff').click();await y.locator('.daily-ledger').waitFor();

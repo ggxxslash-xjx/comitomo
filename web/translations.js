@@ -1,5 +1,11 @@
 // Internationalized copy in language-menu order: Japanese, Simplified Chinese, Traditional Chinese, English and Korean.
 export const translations = {
+  "Show cash help by handoff date in daily and event settlement.": ["現金支援を受け渡し日ごとに当日と全日程の精算に表示。","按交接日期在当日和整届结算中列出现金支援。","按交接日期在當日和整屆結算中列出現金支援。","Show cash help by handoff date in daily and event settlement.","현금 지원을 전달일에 맞춰 당일 및 전체 정산에 표시합니다."],
+  "Cash given to {name}": ["{name}さんに渡した現金","交给 {name} 的现金","交給 {name} 的現金","Cash given to {name}","{name}님에게 전달한 현금"],
+  "Cash from {name}": ["{name}さんからの現金支援","来自 {name} 的现金支援","來自 {name} 的現金支援","Cash from {name}","{name}님의 현금 지원"],
+  "Cash received from {name}": ["{name}さんから受け取った現金","从 {name} 收到的现金","從 {name} 收到的現金","Cash received from {name}","{name}님에게 받은 현금"],
+  "Awaiting confirmation · not included yet": ["受取確認待ち・精算前","等待确认收款，尚未计入结算","等待確認收款，尚未計入結算","Awaiting confirmation · not included yet","수령 확인 대기 중 · 정산 전"],
+  "Cash confirmed today counts toward {date}.": ["本日中に受取確認すると、{date} の精算に入ります。","今天确认收到的现金会计入 {date} 的结算。","今天確認收到的現金會計入 {date} 的結算。","Cash confirmed today counts toward {date}.","오늘 수령을 확인하면 {date} 정산에 반영됩니다."],
   "Check the centre stairs": ["中央階段の通行方向を確認してください。", "请现场确认中央楼梯的通行方向。", "請現場確認中央樓梯的通行方向。", "Check the permitted direction on the centre stairs.", "중앙 계단 통행 방향을 확인하세요."],
   "Show directional hall routes on the 3D map.": ["立体マップに館ごとの移動方向と出入口を反映。", "在原有立体图上标出跨馆方向和出入口。", "在原有立體圖上標出跨館方向和出入口。", "Show directional hall routes on the 3D map.", "기존 입체 지도에 전시장 간 이동 방향과 출입구를 표시합니다."],
   "East 3-D / outer gates": ["東3-D・屋外出口", "东3-D／外侧出口", "東3-D／外側出口", "East 3-D / outer gates", "동3-D / 외부 출구"],

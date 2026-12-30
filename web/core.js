@@ -1070,6 +1070,20 @@ function dailyContributions(people, transfers) {
   return rows;
 }
 
+// The route tab sets the request day. A handoff made and confirmed on the
+// same event date belongs to that date, even when another tab was selected.
+// Keep the recorded day when the handoff spans midnight or the date is unclear.
+export function cashLedgerDay(request,event) {
+  const {day,status,createdAt,updatedAt}=request;
+  if (status!=='received' || !Number.isFinite(createdAt) || !Number.isFinite(updatedAt) || updatedAt<createdAt) return day;
+  const {year,month,dates}=editions[event];
+  const index=dates.findIndex(date=>{
+    const start=Date.UTC(year,month-1,date,-9);
+    return createdAt>=start && updatedAt<start+86400000;
+  });
+  return index<0?day:index+1;
+}
+
 export function ledger(board, supportRequests = []) {
   const totals = Object.fromEntries(board.people.map(p => [p.id,{budget:0, unknown:0, paid:0, spent:0, paidUnknown:0, spentUnknown:0}]));
   const offsets = new Map(), transfers = [];

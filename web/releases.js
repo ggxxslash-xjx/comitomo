@@ -1,5 +1,6 @@
 // Newest first. The first release supplies the version displayed throughout the app.
 export const releases = [
+  {version:192, date:'2026-12-30', notes:['Show cash help by handoff date in daily and event settlement.']},
   {version:191, date:'2026-12-30', notes:['Show directional hall routes on the 3D map.']},
   {version:190, date:'2026-12-30', notes:['C109 hall flows with gate names, outdoor routes and escalator directions.']},
   {version:189, date:'2026-12-30', notes:['Check mismatched accounts before updating and read circle names on separate lines.']},

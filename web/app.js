@@ -14,7 +14,7 @@ import {groupImages,circleInitial,dailyXMessages,clearXCreditAlert,hasCreditPaus
 import {eventClock} from './day-plans.js';
 import {aislePoint,aisleLifetime,activeAisles,floorDistance,floorView,locateBooth} from './venue.js';
 import {venuePanel,pinPosition,pinLabel,estimateDistrict,districtMessage} from './venue-view.js';
-import {accountLabel,menuPages,xPhotoSize,HALLS,corporateHalls,corporateHall,visitEnded,id,yen,integer,price,norm,titleKey,cleanName,xDisplayName,compatiblePlacement,placementSource,handle,postUrl,hallName,boothName,parseCatalog,decodeCatalog,localItems,putProducts,buildBoard,makeRoute,ledger,settlement,person,plannedPurchases,productKey,stockState,purchaseTotals,sameCircle,sharedProduct,pendingRequests,shareRequests,splitPrivateReceipt,observedStock,stockLimit,routeRisk,purchaseTaskKey,sharedReceipts,circlePriorities,circlePriority,priorityRank,ticketTypes,entryTickets,entryTicket,activeEntryTickets,sameCircleIdentity,inheritedEdition,inheritCircles,mergeCatalogCircles} from './core.js';
+import {accountLabel,menuPages,xPhotoSize,HALLS,corporateHalls,corporateHall,visitEnded,id,yen,integer,price,norm,titleKey,cleanName,xDisplayName,compatiblePlacement,placementSource,handle,postUrl,hallName,boothName,parseCatalog,decodeCatalog,localItems,putProducts,buildBoard,makeRoute,ledger,cashLedgerDay,settlement,person,plannedPurchases,productKey,stockState,purchaseTotals,sameCircle,sharedProduct,pendingRequests,shareRequests,splitPrivateReceipt,observedStock,stockLimit,routeRisk,purchaseTaskKey,sharedReceipts,circlePriorities,circlePriority,priorityRank,ticketTypes,entryTickets,entryTicket,activeEntryTickets,sameCircleIdentity,inheritedEdition,inheritCircles,mergeCatalogCircles} from './core.js';
 import {createOutings,outingNoticeText} from './outings.js';
 import {backupGroup,hasEntryPlan,backupArtworkKeys,exportBackup,importBackup,mergeBackup} from './backup.js';
 import {downloadFile} from './day-export.js';
@@ -981,7 +981,7 @@ function stateBoard(day=ui.day) {
   return buildBoard({...local,circles:local.circles.map(observed)},members,me(),day,{},teamTasks(),snapshot?.stockReports);
 }
 const dateLabel = (day=ui.day) => DAYS[day-1];
-const booksForDay = (day,board=stateBoard(day)) => ledger(board,supportRequests().filter(r=>r.day===day));
+const booksForDay = (day,board=stateBoard(day)) => ledger(board,supportRequests().filter(r=>cashLedgerDay(r,EVENT)===day));
 const booksForEvent = active => eventDays.map(day=>({day,books:day===ui.day && active?active:booksForDay(day)}));
 function nav() {
   return [['circles',tr('Circles'),'grid'],['route',tr('Event route'),'route'],['team',tr('Group'),'team'],['ledger',tr('Settlement'),'wallet']].map(([key,label,mark])=>
@@ -2529,6 +2529,16 @@ function contributionBoard(rows=[],nameFor) {
         (row.unknown?'<span class="contribution-unknown">'+tr('{count} unpriced',{count:row.unknown})+'</span>':'')+'</div></li>';
     }).join('')+'</ol></section>';
 }
+function cashEntry(r,nameFor,day) {
+  const pending=r.status==='handed';
+  const label=tr(r.supporter===me()?'Cash given to {name}':pending?'Cash from {name}':'Cash received from {name}',{
+    name:nameFor(r.supporter===me()?r.requester:r.supporter)
+  });
+  const note=pending?tr('Awaiting confirmation · not included yet'):tr('Confirmed by both and included in settlement.');
+  const confirm=pending && r.requester===me()?button(tr('Confirm cash received'),'support-step',{id:'receive:'+r.id,class:'urgent'}):'';
+  return '<div class="payment cash-entry"><div class="grow"><strong>'+esc(label)+'</strong><p>'+
+    (day?esc(dateLabel(day))+' · ':'')+note+'</p>'+confirm+'</div><span class="amount">'+yen(r.amount)+'</span></div>';
+}
 function dailyLedger(board,books,nameFor) {
   const here=books.totals[me()];
   const metrics=[
@@ -2539,7 +2549,7 @@ function dailyLedger(board,books,nameFor) {
   const purchases=books.transfers.filter(involvingMe).map(t=>{
     return '<div class="payment"><div class="grow"><strong>'+esc(t.name)+' × '+t.qty+'</strong><p>'+esc(t.circle)+' · '+direction(t.to,t.from,nameFor)+'</p>'+purchaseNotes(t.lots,true)+'</div><span class="amount">'+(t.unknown===t.qty?'—':yen(t.amount))+'</span></div>';
   }).join('');
-  const cash=books.cash.map(r=>'<div class="payment"><div class="grow"><strong>'+tr('Cash help')+'</strong><p>'+direction(r.requester,r.supporter,nameFor)+' · '+tr('Confirmed by both and included in settlement.')+'</p></div><span class="amount">'+yen(r.amount)+'</span></div>').join('');
+  const cash=books.cash.map(r=>cashEntry(r,nameFor)).join('');
   const subtotals=books.offsets.filter(involvingMe).map(row=>'<div class="payment"><div class="grow"><strong>'+netDirection(row,nameFor)+'</strong>'+(row.unknown?'<p>'+countNote(row.unknown,'items missing the actual price')+'</p>':'')+'</div><span class="amount">'+(row.unknown && !row.amount?'—':yen(row.amount))+'</span></div>').join('');
   const peers=board.people.filter(p=>p.id!==me());
   const budgets=peers.length?'<details class="book-details" data-book-details="budget"><summary>'+tr('Group members\' shared budgets')+'</summary>'+peers.map(p=>{
@@ -2548,10 +2558,12 @@ function dailyLedger(board,books,nameFor) {
   }).join('')+'</details>':'';
   return '<section class="card daily-ledger" data-ledger-day="'+ui.day+'"><div class="card-head"><div><h2>'+tr('Daily details')+'</h2><p>'+esc(dateLabel())+'</p></div>'+pill('JPY','blue')+'</div>'+
     '<div class="panel"><div class="book-totals">'+metrics.map(([label,amount,note])=>'<div><span>'+label+'</span><strong>'+yen(amount)+'</strong>'+(note?'<small>'+note+'</small>':'')+'</div>').join('')+'</div>'+
-    (purchases || cash?'<h3 class="subheading">'+tr('Group purchases and cash support')+'</h3><p class="book-note">'+tr('Arrows point from the person who owes money to the person who receives it.')+'</p>'+purchases+cash:'')+
+    (purchases || cash?'<h3 class="subheading">'+tr('Group purchases and cash support')+'</h3><p class="book-note">'+tr('Arrows point from the person who owes money to the person who receives it.')+'</p>'+cash+purchases:'')+
     (subtotals?'<h3 class="subheading">'+tr('Daily net subtotal')+'</h3>'+subtotals:'<p class="panel-text">'+tr('No group purchase or cash support charges for this day.')+'</p>')+budgets+contributionBoard(books.contributions,nameFor)+'</div></section>';
 }
-function eventLedger(pairs,nameFor,board) {
+function eventLedger(pairs,nameFor,board,days) {
+  const waiting=supportRequests().filter(r=>r.status==='handed' && (r.requester===me() || r.supporter===me()))
+    .map(r=>cashEntry(r,nameFor)).join('');
   const states={
     due:['Outstanding','orange'],pending:['Awaiting receipt','blue'],settled:['Settled','green'],
     offset:['Offset in full','green'],unknown:['Amount unconfirmed','orange'],inactive:['Member left','gray']
@@ -2560,6 +2572,8 @@ function eventLedger(pairs,nameFor,board) {
     const peer=pair.first===me()?pair.second:pair.first;
     const peerActive=board.people.some(p=>p.id===peer);
     const pending=pair.pending;
+    const cash=days.map(({day,books})=>books.cash.filter(r=>r.supporter===peer || r.requester===peer)
+      .map(r=>cashEntry(r,nameFor,day)).join('')).join('');
     const maySend=token && peerActive && pair.status==='due' && pair.from===me();
     const controls=(maySend?button(tr('Mark as paid'),'settlement-send',{id:peer,class:'primary'}):'')+
       (pending?.to===me()?button(tr('Confirm receipt'),'settlement-confirm',{id:pending.id,class:'primary'}):'')+
@@ -2574,13 +2588,13 @@ function eventLedger(pairs,nameFor,board) {
       (peerActive?'<div class="pair-balance"><div class="grow"><strong>'+balance+'</strong>'+(pair.unknown?'<p>'+countNote(pair.unknown,'items missing the actual price')+'</p>':'')+
       (pending?'<p>'+tr('Payment recorded')+' '+yen(pending.amount)+' · '+direction(pending.from,pending.to,nameFor)+'</p>':'')+
       '</div><strong class="amount">'+(pair.unknown && !pair.amount?'—':yen(pair.amount))+'</strong></div>':'')+
-      '<details class="book-details" data-book-details="'+esc(peer)+'"><summary>'+tr(peerActive?'View calculation':'View payment history')+'</summary>'+daily+
+      cash+'<details class="book-details" data-book-details="'+esc(peer)+'"><summary>'+tr(peerActive?'View calculation':'View payment history')+'</summary>'+daily+
       (peerActive?'<div class="book-line book-subtotal"><span>'+tr('Net across event days')+'</span><span>'+(pair.net?direction(pair.net>0?pair.first:pair.second,pair.net>0?pair.second:pair.first,nameFor):'')+'</span><strong>'+yen(Math.abs(pair.net))+'</strong></div>':'')+activity+
       (peerActive?'<p class="book-note">'+tr(confirmed?'Daily net subtotals are combined by direction, then confirmed payments are applied.':'Daily net subtotals are combined, with amounts in opposite directions offsetting each other.')+'</p>':'')+'</details>'+
       (controls?'<div class="actions">'+controls+'</div>':'')+'</article>';
   }).join('');
   return '<section class="card event-ledger"><div class="card-head"><div><h2>'+tr('Event settlement')+'</h2><p>'+tr('Combines group purchases and cash support from all days for each pair.')+'</p></div>'+pill(tr('All event days'),'blue')+'</div>'+
-    '<div class="panel">'+(cards || '<p class="empty">'+tr('No settlement entries for this event yet.')+'</p>')+'</div></section>';
+    '<div class="panel">'+(waiting+cards || '<p class="empty">'+tr('No settlement entries for this event yet.')+'</p>')+'</div></section>';
 }
 function ledgerView(board,books) {
   const daily=booksForEvent(books);
@@ -2601,7 +2615,7 @@ function ledgerView(board,books) {
   const handoff='<section class="card" id="handoff-ledger"><div class="card-head"><div><h2>'+tr('Item handoff')+'</h2><p>'+esc(dateLabel())+' · '+tr('Check items to give or collect for each member. Each side confirms separately.')+'</p></div>'+
     '<select id="partner" aria-label="'+tr('Choose a member')+'">'+option('',tr('All members'),ui.partner)+peers.map(p=>option(p.id,p.name,ui.partner)).join('')+'</select></div><div class="panel">'+
     (mine.map(checkRow).join('') || '<p class="empty">'+tr('No items to hand over.')+'</p>')+'</div></section>';
-  return {day:'<div class="stack">'+dailyLedger(board,books,nameFor)+handoff+'</div>',event:eventLedger(pairs,nameFor,board)};
+  return {day:'<div class="stack">'+dailyLedger(board,books,nameFor)+handoff+'</div>',event:eventLedger(pairs,nameFor,board,daily)};
 }
 function dayWorkspace(content) {
   const start=local.starts?.[ui.day];
@@ -4739,7 +4753,9 @@ function requireSupportGroup() {
 function supportRequestForm() {
   if (!requireSupportGroup()) return;
   const estimate = nearbyMembers(stateBoard(),reports(),ui.day).meeting;
+  const today=eventDays.find(day=>eventClock(EVENT,day).live);
   modal(tr('Request cash help'),form('support-create',
+    (today && today!==ui.day?'<p class="form-note">'+esc(tr('Cash confirmed today counts toward {date}.',{date:dateLabel(today)}))+'</p>':'')+
     input(tr('Amount needed (JPY)'),'amount','','required type="number" min="1" max="9999999" inputmode="numeric"')+
     ('<div class="support-location-field"><label>'+tr('Meeting point')+'<select name="zone" required>')+locationChoices(estimate)+'</select></label>'+button(tr('Estimate with GPS'),'support-gps',{icon:'pin'})+'</div>'+
     ('<p class="form-note" id="gps-result" aria-live="polite">'+tr('Confirm the selected meeting point.')+'</p>')+
