@@ -1102,15 +1102,3 @@ html.standalone-app{
 .reported-stock{display:block;font-size:.78rem;font-weight:400;color:var(--muted);margin:3px 0}
 
 .actual-purchase {overflow-wrap:anywhere;font-size:.9rem;margin:.15rem 0 .35rem;color:var(--ink)}
-
-.flow-tabs,.flow-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:7px 0}
-.passage-guide .flow-tabs button[aria-pressed=true]{color:white;background:#3440bc;border-color:#3440bc}
-.passage-guide .flow-summary,.passage-guide .flow-options button{display:flex;gap:6px;align-items:center;white-space:normal;color:#202d49;text-align:left;font-size:.875rem;min-height:42px;padding:6px}
-.passage-guide .flow-summary{display:grid;grid-template-columns:auto 1fr;align-items:start;line-height:1.42;background:#eef3ff;border-radius:8px;margin:5px 0;width:100%;font-weight:450}
-.flow-summary small{grid-column:1/-1;color:#864209;font-size:.8rem}
-.flow-number{display:grid;place-items:center;flex:none;font-weight:750;width:24px;height:24px;border-radius:50%;color:white;font-variant-numeric:tabular-nums}
-.flow-svg{display:block;margin:auto;width:100%;max-width:480px;background:#f5f8fe;text-anchor:middle;border-radius:8px}
-.flow-svg [data-flow]{cursor:pointer;touch-action:manipulation}
-.flow-svg [data-flow]:focus-visible,.flow-svg [aria-pressed=true]{outline:none}
-.flow-svg [data-flow]:focus-visible circle:first-child,.flow-svg [aria-pressed=true] circle:first-child{stroke:#132449;stroke-width:3}
-.flow-options button[aria-pressed=true]{background:#edf2ff;border-color:#4255cb;box-shadow:inset 0 0 0 1px #4255cb}

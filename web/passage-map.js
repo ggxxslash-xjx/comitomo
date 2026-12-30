@@ -5,6 +5,7 @@ import {t,locale} from './locale.js';
 
 const atlas={
   [v.east7]:[44,295,1],east8:[43,346,1],[v.east3]:[87,365,1],[v.east2]:[128,382,1],[v.east1]:[169,399,1],
+  eastGate:[101,416,1],westWalk:[246,407,1],southWalk:[332,100,2],temporary:[14,319,1],
   antenna:[26,252,1],garden:[254,285,1],
   link:[86,321,1],gallery:[183,361,1],dining:[210,302,1],
   [v.west1]:[257,355,1],[v.west2]:[299,373,1],atrium:[296,333,1],crossing:[349,311,1],
@@ -24,6 +25,7 @@ const codes={
   ja:['東','西','南'],zh:['东','西','南'],'zh-TW':['東','西','南'],en:['E','W','S'],ko:['동','서','남']
 };
 const captions={
+  eastGate:['East gate label',-1,23],westWalk:['Outside label',8,25],southWalk:['Outside label',-50,4],temporary:['Exit',12,-45],
   antenna:['Antenna label',54,-17],garden:['Garden label',42,5],
   link:['Link space label',7,-30],gallery:['Galleria label',-8,-32],atrium:['Atrium label',-34,-27],
   bridge:['North bridge',-56,5],central:['Entrance label',-13,-32],concourse:['South concourse',0,-29],
@@ -77,6 +79,17 @@ function hall(id) {
 }
 function trace(a,b) {
   const [x,y]=port(a),[u,w]=port(b);
+  if (b==='eastGate') {
+    const curb={[v.east1]:[161,432],[v.east2]:[129,419],[v.east3]:[75,397]};
+    return [[x,y],curb[a],[u,w]];
+  }
+  if (a==='eastGate') return [[x,y],[39,390],[7,365],[7,334],[u,w]];
+  if (a==='westWalk') return [[x,y],[217,420],[207,400],[u,w]];
+  if (a===v.west1 && b==='westWalk') return [[x,y],[242,330],[207,352],[u,w]];
+  if (a==='far' && b==='southWalk') return [[x,y],[451,99],[u,w]];
+  if (a==='southWalk') return [[x,y],[224,100],[u,w]];
+  if (a===v.west2 && b==='crossing') return [[x,y],[365,369],[u,w]];
+  if (a===v.east7 && b==='temporary') return [[x,y],[48,319],[u,w]];
   // Keep the express escalator visually separate from the 2F transfer.
   if (a==='atrium' && b==='roof') return [[x,y],[314,295],[314,93],[u,w]];
   if (a==='exit' && (b==='bus'||b==='taxi')) return [[x,y],[222,253],[222,375],[248,407],...(b==='bus'?[[357,390]]:[]),[u,w]];
@@ -88,18 +101,25 @@ function trace(a,b) {
 const dot=(x,y,r,fill,stroke='white',weight=2)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+fill+'" stroke="'+stroke+'" stroke-width="'+weight+'"/>';
 function routeLine(a,b,active) {
   const pts=trace(a,b),[x,y]=pts[0],[u,w]=pts.at(-1);
-  const color='#263bd3',vertical=floor(a)!==floor(b);
+  const outside=['eastGate','westWalk','southWalk','temporary','crossing'].some(id=>a===id||b===id);
+  const color=outside?'#b74a08':'#263bd3',vertical=floor(a)!==floor(b);
   const southLower=(a==='near'||b==='near') && (floor(a)===1||floor(b)===1);
-  const fraction=southLower?(a==='near' ? .72 : .28):.5;
+  const farLower=(a==='far'||b==='far') && (floor(a)===1||floor(b)===1);
+  const fraction=farLower?(a==='far' ? .68 : .32):southLower?(a==='near' ? .72 : .28):.5;
   const midX=pts.length>3?pts[1][0]:x+(u-x)*fraction,midY=pts.length>3?(pts[1][1]+pts[2][1])/2:y+(w-y)*fraction;
   let arrow='';
   if (vertical) arrow=dot(midX,midY,11,color)+svgText(midX,midY+5,w<y?'↑':'↓','stack-arrow');
-  else if (pts.length===2 && Math.hypot(u-x,w-y)>36) {
-    const angle=Math.atan2(w-y,u-x)*180/Math.PI;
-    arrow='<path d="M-3 -4L2 0L-3 4" stroke="white" fill="none" stroke-width="2.5" transform="translate('+midX+' '+midY+') rotate('+angle+')"/>';
+  else {
+    const length=([a,b],[c,d])=>Math.hypot(c-a,d-b);
+    let leg=1;
+    for (let i=2;i<pts.length;i++) if (length(pts[i-1],pts[i])>length(pts[leg-1],pts[leg])) leg=i;
+    const [p,q]=pts[leg-1],[r,s]=pts[leg];
+    const angle=Math.atan2(s-q,r-p)*180/Math.PI;
+    const midX=(p+r)/2,midY=(q+s)/2;
+    if (Math.hypot(r-p,s-q)>28) arrow='<path d="M-3 -4L2 0L-3 4" stroke="white" fill="none" stroke-width="2.5" transform="translate('+midX+' '+midY+') rotate('+angle+')"/>';
   }
   return '<g data-guide-segment="'+a+' '+b+'">'+path(pts,'white',10)+path(pts,color,6)+
-    (active?path(pts,'#a5dfff',3,'class="stack-flow" stroke-dasharray="4 14"'):'')+arrow+'</g>';
+    (active?path(pts,outside?'#ffe1ad':'#a5dfff',3,'class="stack-flow" stroke-dasharray="4 14"'):'')+arrow+'</g>';
 }
 // C109 posted schedule (JST). These are destinations, not live opening reports.
 const cosplay={
@@ -129,6 +149,9 @@ function landmark(id,s,route,avoid,location) {
   const [x,y]=atlas[id],[u,w]=port(id),caption=captions[id];
   const start=s.start===id,end=s.end===id,blocked=avoid.has(id),selected=s.pin===id;
   const offset=caption?.[1];
+  const gate=id===v.east7 && route.includes(id) && route[route.indexOf(id)+1]==='link'?'7-C':
+    id==='east8' && route.includes(id) && route.includes('eastGate')?'8-A':'';
+  const gateText=gate?svgText(id===v.east7?42:56,id===v.east7?275:375,gate,'stack-label'):'';
   const captionText=caption?svgText(x+offset,y+caption[2],t(caption[0]),'stack-label'):'';
   const point=blocked?dot(u,w,10,'#b21a3b')+svgText(u,w+5,'×','stack-arrow'):
     start?dot(u,w,11,'#3759f0','white',3)+dot(u,w,4,'white','none'):
@@ -136,7 +159,7 @@ function landmark(id,s,route,avoid,location) {
     route.includes(id)?dot(u,w,5,'white','#263bd3',3):caption?dot(u,w,5,'#798ca9'):'';
   const stem=caption?path([[x,y],[x+offset*.72,y+(caption[2]-4)*.72]],'#8fa0bd',1.5):'';
   return '<g role="button" tabindex="0" data-path="pin" data-landmark="'+id+'" aria-label="'+location(id)+'" aria-pressed="'+selected+'">'+
-    stem+captionText+camera(id)+point+'<ellipse cx="'+x+'" cy="'+y+'" rx="22" ry="19" fill="transparent"/>'+
+    stem+captionText+gateText+camera(id)+point+'<ellipse cx="'+x+'" cy="'+y+'" rx="22" ry="19" fill="transparent"/>'+
     '<circle class="stack-ring" cx="'+u+'" cy="'+w+'" r="14" fill="none" stroke-width="2.5"/></g>';
 }
 // Historical exterior path is drawn separately. It is never an edge in
@@ -147,9 +170,11 @@ function reference(s) {
     t('C108 outdoor detour · unconfirmed')+' '+(s.history?'−':'+')+'</button>'+
     (s.history?'<p>'+t('Check re-entry with staff')+'</p><ol>'+stops.map((key,i)=>'<li>'+(i+1)+' · '+t(key)+'</li>').join('')+'</ol>':'')+'</div>';
 }
-export function passageMap(s,route,avoid,location,selectable) {
+export function passageMap(s,route,avoid,location,selectable,hints='') {
   const level=s.level||0,levels=level?[level]:[1,2,4];
-  const ids=Object.keys(atlas).filter(id=>levels.includes(floor(id)));
+  const extra=['eastGate','westWalk','southWalk','temporary'];
+  const ids=Object.keys(atlas).filter(id=>levels.includes(floor(id)) &&
+    (!extra.includes(id)||route.includes(id)||id===s.start||id===s.end));
   const pairs=route.slice(1).map((b,i)=>[route[i],b]);
   const changes=pairs.filter(([a,b])=>floor(a)!==floor(b));
   const levelTabs=[0,1,2,4].map(n=>'<button type="button" data-path="level" data-level="'+n+'" aria-pressed="'+(level===n)+'">'+
@@ -176,7 +201,7 @@ export function passageMap(s,route,avoid,location,selectable) {
     const y={1:412,2:159,4:45}[n];
     return '<rect x="9" y="'+(y-14)+'" width="40" height="27" rx="7" fill="#233858"/>'+svgText(29,y+5,n+'F','stack-hall');
   }).join('');
-  const showHistory=s.history&&!level;
+  const showHistory=s.history&&!level&&!route.some(id=>extra.includes(id));
   const historic=showHistory?'<g class="stack-history" pointer-events="none">'+
     path([[169,417],[116,438],[79,422],[-5,386],[-5,244],[92,214],[199,214],[222,222]],'#bc6709',4,'stroke-dasharray="6 6"')+
     [[169,417],[79,422],[92,214],[222,222]].map(([x,y],i)=>dot(x,y,10,'#a85a09')+svgText(x,y+5,i+1,'stack-arrow')).join('')+
@@ -191,87 +216,9 @@ export function passageMap(s,route,avoid,location,selectable) {
     (s.pin?'<div class="stack-choice"><strong>'+location(s.pin)+'</strong>'+
       (!selectable.includes(s.pin)?'':button('origin','Start here'))+button('target','Go here')+'</div>':
       '<div class="stack-tip">'+t('Tap a landmark to set your route')+'</div>')+
+    hints+(route.length>1?'<p class="guide-note">'+t('Day one observations only')+'</p>':'')+
     areaButtons(s)+
-    '<div class="stack-exits"><strong>'+t('Exit')+'</strong>'+['rinkai','yuri','taxi','bus'].map(id=>
-      '<button type="button" data-path="depart" data-exit="'+id+'" aria-pressed="'+(s.end===id)+'">'+t(captions[id][0])+'</button>').join('')+'</div>'+
-    reference(s)+'</div>';
-}
-
-// The numbered paths are observations from Dec 29, independent of the venue
-// graph. In particular the temporary exit cannot be used for transfers.
-const flows=[
-  [1,'#174997','East 7 to East 1–3','East 7-C via the Galleria',['link','gallery'],[94,321],['68,320 100,320 100,282 273,282 273,257','138,282 138,257','205,282 205,257']],
-  [2,'#be302c','East 1–3 to East 7/8','Outside via East 3-D and East 8-A',['east8'],[169,198],['138,233 138,215 89,215 89,243 50,243 50,255','273,234 273,198 89,198 89,220','205,234 205,198','44,270 44,301']],
-  [3,'#08734c','East to West / South','Keep right on the second-floor bridge',['gallery','bridge','central','concourse','atrium'],[153,155],['293,266 315,289 338,267 338,179 201,179 128,143 128,114']],
-  [4,'#b45206','West to East','West 1 outside to East 1',[v.west1,v.east1],[29,119],['66,78 29,78 29,130 54,130 54,163 104,163 159,185 299,185 299,233']],
-  [5,'#7329a9','West to South','West 2 outside or central aisle',['crossing'],[206,50],['180,77 206,77 206,25 251,25 251,77'],['153,74 153,41 231,41 231,90 251,90']],
-  [6,'#ab136a','Temporary East exit','East 7 exit toward the park',['exit',v.east7],[16,321],['15,300 15,351']],
-  [7,'#006f78','Indoor to East 7/8','Indoor Galleria alternative',['gallery','link'],[201,299],['261,257 261,299 116,299 116,337 56,337 56,318','193,257 193,299','126,257 126,299','116,299 83,299 83,270 64,270']],
-  [8,'#632797','South escalators','South 2 up and South 1 down',['near','far'],[297,74],['309,54 309,20','309,93 309,128']],
-  [9,'#632797','West escalator','West escalator sighting',['atrium','roof'],[85,113],['105,126 105,96']],
-  [10,'#202a42','South to East','South 2 via the outdoor bridge',['far','bridge','gallery'],[349,159],['318,33 349,33 349,273 315,305 281,273']]
-].map(([n,color,name,description,sections,badge,paths,optional=[]])=>({n,color,name,description,sections,badge,paths,optional}));
-export function flowMatch(start,end) {
-  const group=id=>{
-    if ([v.east1,v.east2,v.east3,'gallery'].includes(id)) return 'east';
-    if (['east8',v.east7,'antenna','link'].includes(id)) return 'annex';
-    if ([v.west1,v.west2,'atrium'].includes(id)) return 'west';
-    if ([v.south1,v.south2,'near','middle','far'].includes(id)) return 'south';
-    if (['upperWest','west4','roof','upperSouth','south4'].includes(id)) return 'upper';
-  };
-  const a=group(start),b=group(end);
-  if (!a || !b || a===b) return 0;
-  if (a==='annex' && b==='east') return start===v.east7 || start==='antenna'?1:0;
-  if (a==='east' && b==='annex') return 2;
-  if (a==='east'||a==='annex') return 3;
-  if (b==='east'||b==='annex') return a==='west'?4:a==='south'?10:0;
-  if (a==='west') return b==='south'?5:9;
-  if ((a==='south' && b==='upper') || (a==='upper' && b==='south')) return 8;
-  return 0;
-}
-const affected=(flow,avoid)=>flow.sections.some(id=>avoid.has(id));
-const flowBadge=({n,color})=>'<span class="flow-number" style="background:'+color+'">'+n+'</span>';
-function flowDrawing(active,avoid) {
-  const [e,w,s]=codes[locale]||codes.ja;
-  const halls=[
-    [60,55,61,52,'#d5e7fd'],[130,55,60,52,'#d5e7fd'],
-    [240,12,82,51,'#c2eee3'],[240,81,82,51,'#c2eee3'],
-    [15,224,64,56,'#fde1df'],[15,303,55,27,'#fde1df'],
-    ...[107,174,241].map(x=>[x,222,62,51,'#fde1df'])
-  ].map(([x,y,width,height,c])=>'<rect x="'+x+'" y="'+y+'" width="'+width+'" height="'+height+'" rx="5" fill="'+c+'" stroke="#adbed1"/>').join('');
-  const layers=flows.map(f=>{
-    const {n,color,name,badge:[x,y],paths,optional}=f;
-    const blocked=affected(f,avoid),lit=!active||active===n;
-    const line=(points,dashed)=> {
-      const pts=points.split(' ').map(pair=>pair.split(',').map(Number));
-      const [u,v]=pts.at(-1),[a,b]=pts.at(-2),angle=Math.atan2(v-b,u-a)*180/Math.PI;
-      const arrow='<path d="M0 0L-11 -6V6Z" fill="'+color+'" transform="translate('+u+' '+v+') rotate('+angle+')"/>';
-      return path(pts,'white',7)+path(pts,color,4,dashed?'stroke-dasharray="5 6"':'')+arrow;
-    };
-    const lines=blocked?'':paths.map(p=>line(p,false)).join('')+optional.map(p=>line(p,true)).join('');
-    const pin='<g data-path="flow" data-flow="'+n+'" role="button" tabindex="0" aria-pressed="'+(n===active)+'" aria-label="'+n+' · '+t(name)+'">'+
-      dot(x,y,13,blocked?'#7b233b':color)+svgText(x,y+5,blocked?'×':n,'stack-arrow')+dot(x,y,18,'transparent','none')+'</g>';
-    return {lines:'<g data-flow-line="'+n+'" opacity="'+(lit?1:.12)+'">'+lines+'</g>',pin};
-  });
-  return '<svg class="flow-svg" viewBox="0 0 365 355" role="group" aria-label="'+t('Hall flows')+'">'+halls+
-    layers.map(l=>l.lines).join('')+
-    [[94,81,w+1],[163,96,w+2],[275,43,s+2],[275,115,s+1],[42,265,e+8],[47,313,e+7],
-      [148,247,e+3],[215,247,e+2],[273,247,e+1],[76,304,'C'],[112,234,'D'],[60,237,'A'],
-      [162,128,t('Atrium label')],[201,330,t('Galleria label')],[310,12,'4F'],[310,146,'2F'],[245,166,'2F']].map(([x,y,label])=>svgText(x,y,label,'stack-label')).join('')+
-    layers.map(l=>l.pin).join('')+'</svg>';
-}
-export function flowPanel(s,avoid) {
-  const match=flowMatch(s.start,s.end);
-  const active=s.flow??match;
-  const current=flows.find(f=>f.n===(s.flat?active:match));
-  const mode=(flat,key)=>'<button type="button" data-path="'+(flat?'flat':'stack')+'" aria-pressed="'+(!!s.flat===flat)+'">'+t(key)+'</button>';
-  const tabs='<div class="flow-tabs">'+mode(false,'Floor map')+mode(true,'Hall flows')+'</div>';
-  const detail=current?flowBadge(current)+'<span><strong>'+t(current.name)+'</strong><br>'+
-    (affected(current,avoid)?t('Flow affected by restriction'):t(current.description))+'</span>':'';
-  if (!s.flat) return tabs+(current?'<button type="button" data-path="flow-match" class="flow-summary"><small>'+t('Day one observations only')+'</small>'+detail+'</button>':'');
-  return tabs+'<div class="stack-map flow-map"><p class="guide-note">'+t('Day one observations only')+'</p>'+
-    flowDrawing(active,avoid)+
-    (detail?'<div class="flow-summary" role="status">'+detail+'</div>':'<p>'+t('Choose a number to highlight a route')+'</p>')+
-    '<div class="flow-options">'+flows.map(f=>'<button type="button" data-path="flow" data-flow="'+f.n+'" aria-pressed="'+(active===f.n)+'">'+
-      flowBadge(f)+'<span>'+t(f.name)+(affected(f,avoid)?' ×':'')+'</span></button>').join('')+'</div></div>';
+    '<div class="stack-exits"><strong>'+t('Exit')+'</strong>'+['rinkai','yuri','taxi','bus','temporary'].map(id=>
+      '<button type="button" data-path="depart" data-exit="'+id+'" aria-pressed="'+(s.end===id)+'">'+t(id==='temporary'?'Temporary East exit':captions[id][0])+'</button>').join('')+'</div>'+
+    (route.some(id=>extra.includes(id))?'':reference(s))+'</div>';
 }

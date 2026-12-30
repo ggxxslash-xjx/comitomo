@@ -1,4 +1,4 @@
-import {passageMap,floor,flowPanel} from './passage-map.js';
+import {passageMap,floor} from './passage-map.js';
 import {passageDay} from './events.js';
 import {gpsZone,zoneLabel} from './support.js';
 import {venueId as v} from './venue-ids.js';
@@ -9,6 +9,7 @@ const halls=[...east,...west,...south];
 const upper=new Map([['西3','upperWest'],['西4','west4'],['南3','upperSouth'],['南4','south4']]);
 const passageHall=hall=>upper.get(hall) || (halls.includes(hall)?hall:'');
 const labels={
+  eastGate:'East 3-D / outer gates',westWalk:'Outside West 1',southWalk:'South 2 outdoor walkway',temporary:'Temporary East exit',
   east8:'East 8 indoor & outdoor',antenna:'Outside East 7 · Antenna',garden:'Conference Tower garden',
   link:'Link Space',gallery:'East Galleria',bridge:'North Concourse / bridge',
   dining:'North restaurants / garden',central:'Entrance Hall',concourse:'South Concourse',atrium:'West Atrium',
@@ -31,34 +32,88 @@ const twoWay=[
   ['concourse','atrium'],...west.map(h=>['atrium',h]),
   ['atrium','crossing'],['crossing',v.south1],[v.south1,v.south2],
   ['upperWest','west4'],['west4','roof'],['upperWest','roof'],['roof','upperSouth'],['upperSouth','south4'],
-  [v.south1,'near'],['near','upperSouth'],[v.south2,'far'],['far','south4'],
+  [v.south1,'near'],[v.south2,'far'],
   [v.south1,'middle'],[v.south2,'middle'],['middle','upperSouth'],['middle','south4'],
   ['near','middle'],['middle','far'],['near','connector']
 ];
 const directed=[
+  ['far','south4'],['upperSouth','near'],[v.east7,'temporary'],
   ['atrium','roof'],['upperWest','concourse'],['connector','event'],['event','roof'],
   ['central','exit'],['event','exit'],['exit','rinkai'],['exit','yuri'],['exit','taxi'],['exit','bus']
 ];
-const connections=[...twoWay,...twoWay.map(([a,b])=>[b,a]),...directed];
-const selectable=places.filter(id=>connections.some(([a])=>a===id));
+const connections=[...directed,...twoWay,...twoWay.map(([a,b])=>[b,a])];
+// Use exterior legs only for the indicated destination. They must never
+// become shortcuts around a restriction or a way to re-enter after exiting.
+const gates=['eastGate','westWalk','southWalk'];
+const selectable=places.filter(id=>gates.includes(id)||connections.some(([a])=>a===id));
 function instruction(a,b) {
+  if (a===v.east7&&b==='link') return 'East 7-C via the Galleria';
+  if (b==='temporary') return 'East 7 exit toward the park';
+  if (b==='eastGate'||a==='eastGate') return 'Outside via East 3-D and East 8-A';
+  if (b==='westWalk'||a==='westWalk') return 'West 1 outside to East 1';
+  if (b==='southWalk'||a==='southWalk') return 'South 2 via the outdoor bridge';
+  if ((a==='middle'&&floor(b)===4)||(b==='middle'&&floor(a)===4)) return 'Check the centre stairs';
+  if (a==='gallery'&&b==='bridge') return 'Keep right on the second-floor bridge';
+  if (a==='gallery'&&b==='link') return 'Indoor Galleria alternative';
+  if (a===v.west2&&b==='crossing') return 'West 2 outside or central aisle';
+  if ((a==='far'&&b==='south4')||(a==='upperSouth'&&b==='near')) return 'South 2 up and South 1 down';
+  if (a==='atrium'&&b==='roof') return 'West escalator sighting';
   if (a==='antenna'||b==='antenna') return 'Follow outdoor signs at East 7';
   if (a==='garden'||b==='garden') return 'Follow garden signs outside Conference Tower 1F';
   if(a==='atrium' && b==='concourse') return 'Use the stairs up if permitted';
   if(a==='event' && b==='roof') return 'Check the rooftop stairs';
-  if((a==='atrium' && b==='roof')||(a==='upperWest' && b==='concourse')) return 'Follow the escalator direction';
+  if(a==='upperWest' && b==='concourse') return 'Follow the escalator direction';
   if(a==='crossing'||b==='crossing'||(a==='roof'&&b==='upperSouth')||(a==='upperSouth'&&b==='roof')) return 'Check the outdoor crossing';
   if(b==='exit'||(a==='exit'&&b)) return 'Check exit signs and re-entry';
   return '';
 }
-export function passageRoute(start,end,avoid=new Set()) {
+function directions(start,end,avoid,indoor) {
+  const eastMain=east.slice(0,3), annex=[v.east7,'east8','antenna','temporary'];
+  const towardEast=[...eastMain,...annex,'link','gallery','eastGate'].includes(end);
+  const fromWest=[...west,'westWalk','atrium','upperWest','west4','concourse'].includes(start);
+  const fromSouth=[...south,'upperSouth','south4','near','middle','far','southWalk'].includes(start);
+  const outside=[], skip=new Set();
+  const viaEast8=annex.includes(end) && !indoor && !avoid.has('eastGate') && !avoid.has('east8') &&
+    (eastMain.includes(start)||start==='eastGate'||fromWest);
+  if (end==='eastGate'||viaEast8) {
+    outside.push(...eastMain.map(id=>[id,'eastGate']),['eastGate','east8'],['east8',v.east7]);
+    if (end!=='eastGate') skip.add('gallery');
+  }
+  if ((towardEast && fromWest) || end==='westWalk') {
+    outside.push([v.west1,'westWalk'],['westWalk',v.east1]);
+    if (towardEast) skip.add('central');
+  }
+  if ((towardEast && fromSouth) || end==='southWalk') {
+    if (['central','concourse','connector'].some(id=>avoid.has(id))) return [];
+    outside.push(['far','southWalk'],['southWalk','bridge']);
+    if (towardEast) skip.add('central');
+  }
+  const toSouth=[...south,'near','far','middle'].includes(end);
+  const transfers=['near','middle','far'];
+  const southUp=[...south,...transfers].includes(start)&&['upperSouth','south4'].includes(end);
+  const southDown=['upperSouth','south4'].includes(start)&&toSouth;
+  const preferEscalator=(southUp && !avoid.has('far')&&!avoid.has('south4')) ||
+    (southDown && !avoid.has('near')&&!avoid.has('upperSouth'));
+  if (toSouth && start!=='crossing') outside.push([v.west2,'crossing']);
+  return [...outside,...connections.filter(([a,b])=>{
+    if (skip.has(b)) return false;
+    if (a==='atrium'&&b==='crossing'&&toSouth&&start!=='crossing') return false;
+    if (preferEscalator && (a==='middle'&&floor(b)===4 || b==='middle'&&floor(a)===4)) return false;
+    if ((southUp||southDown) && ['crossing','roof','connector'].includes(b)) return false;
+    return true;
+  })];
+}
+export function passageRoute(start,end,avoid=new Set(),indoor=false) {
   if (!selectable.includes(start)||!places.includes(end)) return [];
+  if (((start==='southWalk'||end==='southWalk') && avoid.has('bridge')) ||
+      (end==='temporary' && avoid.has('exit'))) return [];
+  const edges=directions(start,end,avoid,indoor);
   const seen=new Set([start]),queue=[[start]];
   for (const path of queue) {
     const last=path.at(-1);
     if (last===end) return path;
     if (avoid.has(last)) continue;
-    for (const [a,next] of connections) {
+    for (const [a,next] of edges) {
       if (a===last&&!seen.has(next)&&!avoid.has(next)) { seen.add(next); queue.push([...path,next]); }
     }
   }
@@ -94,7 +149,7 @@ export function passageGuide(root,request,esc,persist) {
     if (!box() || !state?.open) return;
     const scroll=box().querySelector('.stack-scroll')?.scrollLeft||0;
     box().innerHTML=body(state);
-    if (state.zoom && !state.flat) box().querySelector('.stack-scroll').scrollLeft=scroll;
+    if (state.zoom) box().querySelector('.stack-scroll').scrollLeft=scroll;
   }
   function refresh(s) {
     if (s.pending || !s.enabled || !navigator.onLine || s.day!==passageDay()) return;
@@ -132,10 +187,15 @@ export function passageGuide(root,request,esc,persist) {
       for (const key of note.sections) avoided.add(key);
     }
     if (s.autoOrigin && !recent) s.start='';
-    const blocked=passageRoute(s.start,s.end).filter(id=>avoided.has(id));
-    const route=passageRoute(s.start,s.end,avoided);
+    const blocked=passageRoute(s.start,s.end,new Set(),s.indoor).filter(id=>avoided.has(id));
+    const route=passageRoute(s.start,s.end,avoided,s.indoor);
+    const canSwitch=east.slice(0,3).includes(s.start)&&['east8',v.east7,'antenna','temporary'].includes(s.end)&&
+      route.length && !avoided.has('eastGate') && !avoided.has('east8') && !avoided.has('gallery') && !avoided.has('link');
     const next=route[1];
     const tips=[...new Set(route.slice(1).map((b,i)=>instruction(route[i],b)).filter(Boolean))];
+    if (tips.includes('West 2 outside or central aisle') && tips.includes('Check the outdoor crossing')) {
+      tips.splice(tips.indexOf('Check the outdoor crossing'),1);
+    }
     const warning=!navigator.onLine?'Offline · check signs':!today?'Event hours only':
       s.limited?'Daily limit reached':s.failed?'Cannot check notices':!fresh?'No fresh notices':'Limited official feed';
     const alerts=notices.filter(n=>/^\d{5,24}$/.test(n.id) && (n.general || n.sections.some(key=>labels[key])));
@@ -147,8 +207,9 @@ export function passageGuide(root,request,esc,persist) {
       (!selectable.includes(next)?'':action('arrive','Reached next landmark','class="guide-next"'))+'</div>':route.length?'<p>'+t('Destination reached')+'</p>':
       s.start&&s.end?'<p class="guide-note">'+(blocked.length?esc(blocked.map(title).join(' / '))+' · ':'')+t('No verified bypass')+'</p>':'';
     return '<div class="guide-fields">'+picker('start','My location',s.start,selectable)+picker('end','Destination',s.end,places)+'</div>'+
-      flowPanel(s,avoided)+(s.flat?'':passageMap(s,route,avoided,location,selectable)+direction+
-      tips.map(key=>'<p class="crossing-note">'+t(key)+'</p>').join('')+steps)+
+      passageMap(s,route,avoided,location,selectable,
+        (canSwitch?action('indoor',s.indoor?'Show outside route':'Show indoor route'):'')+
+        tips.map(key=>'<p class="crossing-note">'+t(key)+'</p>').join(''))+direction+steps+
       '<p class="guide-note">'+t('Follow staff first')+'</p>'+
       '<div class="guide-actions">'+action('gps',s.finding?'Locating…':'Locate once',s.finding||s.watch!=null?'disabled':'')+
       action('track',s.watch!=null?'Stop location':'Track area while open','aria-pressed="'+(s.watch!=null)+'"')+
@@ -168,7 +229,7 @@ export function passageGuide(root,request,esc,persist) {
     const key=event.target.dataset.pathSelect;
     if (state && ['start','end'].includes(key)) {
       state[key]=event.target.value;
-      state.flow=null;
+      state.indoor=false;
       state.pin='';
       state.level=0;
       if (key==='start') {state.zone='';state.autoOrigin=false;state.gpsFailed=false;}
@@ -180,7 +241,7 @@ export function passageGuide(root,request,esc,persist) {
     if (state && e.target.matches('.guide-avoid') && root.contains(e.target)) state.expanded=e.target.open;
   },true);
   root.addEventListener('keydown',event=>{
-    if (event.target.matches('[data-landmark],g[data-flow]') && ['Enter',' '].includes(event.key)) {
+    if (event.target.matches('[data-landmark]') && ['Enter',' '].includes(event.key)) {
       event.preventDefault();
       event.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));
     }
@@ -198,15 +259,6 @@ export function passageGuide(root,request,esc,persist) {
       box().hidden=!s.open;
       if (!s.open) box().replaceChildren();
     }
-    if (key==='flat' || key==='flow-match' || key==='stack') {
-      s.flat=key!=='stack';
-      s.zoom=false;
-      s.flow=null;
-    }
-    if (key==='flow') {
-      s.flow=b.getAttribute('aria-pressed')==='true'?0:Number(b.dataset.flow);
-    }
-    if (key==='recent'||key==='gps'||key==='track') s.flow=null;
     if (key==='depart' && places.includes(b.dataset.exit)) {
       s.end=b.dataset.exit; s.pin=''; s.level=0; s.zoom=false;
     }
@@ -217,6 +269,7 @@ export function passageGuide(root,request,esc,persist) {
       s.history=!s.history;
       if(s.history) { s.level=0; s.zoom=false; s.pin=''; }
     }
+    if (key==='indoor') {s.indoor=!s.indoor; s.pin='';}
     if (key==='zoom') s.zoom=!s.zoom;
     if (key==='level') {
       s.level=Number(b.dataset.level);
@@ -278,15 +331,11 @@ export function passageGuide(root,request,esc,persist) {
       } catch { done(''); }
     }
     paint();
-    if (event.detail===0 && (key==='flow'||key==='stack'||key==='flat')) {
-      const selector=key==='flow'?b.tagName+'[data-flow="'+b.dataset.flow+'"]':'.flow-tabs [data-path="'+key+'"]';
-      box().querySelector(selector)?.focus({preventScroll:true});
-    }
     if (event.detail===0 && s.open && (key==='pin'||key==='level'||key==='zoom')) {
       const selector=key==='pin'?'[data-landmark="'+b.dataset.landmark+'"]':key==='level'?'.stack-tabs [data-level="'+s.level+'"]':'.stack-zoom';
       box().querySelector(selector)?.focus({preventScroll:true});
     }
-    if (!s.flat && s.zoom && (key==='zoom'||key==='level'||key==='arrive')) {
+    if (s.zoom && (key==='zoom'||key==='level'||key==='arrive')) {
       const view=box().querySelector('.stack-scroll');
       const chosen=[...view.querySelectorAll('[data-landmark]')].find(el=>el.dataset.landmark===s.start);
       if (chosen) {

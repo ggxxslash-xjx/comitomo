@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
-import {passageMap,floor,flowMatch,flowPanel} from '../web/passage-map.js';
+import {passageMap,floor} from '../web/passage-map.js';
 import {passageDay} from '../web/events.js';
 import {passageRoute,passageOrigin} from '../web/passages.js';
 import {passageFeed,passageBulletins} from '../worker/api.js';
@@ -16,7 +16,8 @@ test('C109 cosplay areas are reachable landmarks with daily JST schedules',()=>{
   }
   assert.deepEqual(passageRoute('antenna','east8'),['antenna','东7','link','east8']);
   assert.deepEqual(passageRoute('东1','garden',new Set(['dining'])),[]);
-  assert.deepEqual(passageRoute('东3','antenna',new Set(['link'])),[]);
+  assert.deepEqual(passageRoute('东3','antenna',new Set(['link'])),['东3','eastGate','east8','东7','antenna']);
+  assert.deepEqual(passageRoute('东3','antenna',new Set(['link','eastGate'])),[]);
   for (const day of [1,2,3]) {
     const html=passageMap({day,end:'garden'},[],new Set(),id=>id,[]);
     const close=day===3?'16:00':'16:30';
@@ -31,7 +32,7 @@ const at=Date.parse('2026-12-29T02:00:00Z');
 const sample={id:'11111',author_id:'12345',created_at:new Date(at-10000).toISOString(),text:'東西連絡通路は通行止めです'};
 const feed={data:[sample],includes:{users:[{id:'12345',username:'ComiketOfficial',protected:false}]}};
 test('C109 landmark routes exclude closed paths, renovations and re-entry shortcuts',()=>{
-  assert.deepEqual(passageRoute('东7','南1'),['东7','link','gallery','bridge','central','concourse','atrium','crossing','南1']);
+  assert.deepEqual(passageRoute('东7','南1'),['东7','link','gallery','bridge','central','concourse','atrium','西2','crossing','南1']);
   assert.deepEqual(passageRoute('西1','exit'),['西1','atrium','concourse','central','exit']);
   for (const gate of ['bridge','gallery','concourse','central']) {
     assert.deepEqual(passageRoute('南2','东3',new Set([gate])),[]);
@@ -55,8 +56,8 @@ test('separate transport exits, upper floors and alternative transfers respect d
   assert.deepEqual(passageRoute('exit','central'),[]);
   assert.deepEqual(passageRoute('atrium','west4'),['atrium','roof','west4']);
   assert.deepEqual(passageRoute('west4','atrium'),['west4','upperWest','concourse','atrium']);
-  assert.deepEqual(passageRoute('南1','upperSouth'),['南1','near','upperSouth']);
-  assert.deepEqual(passageRoute('南1','upperSouth',new Set(['near'])),['南1','middle','upperSouth']);
+  assert.deepEqual(passageRoute('南1','upperSouth'),['南1','南2','far','south4','upperSouth']);
+  assert.deepEqual(passageRoute('南1','upperSouth',new Set(['far'])),['南1','middle','upperSouth']);
   assert.deepEqual(passageRoute('南2','south4'),['南2','far','south4']);
   assert.deepEqual(passageRoute('near','exit'),['near','connector','event','exit']);
   assert.deepEqual(passageRoute('event','roof'),['event','roof']);
@@ -114,20 +115,31 @@ test('JST window, fixed query, shared lease and failure cooldown',async()=>{
   sqlite.close();
 });
 
-test('C109 first-day references distinguish directions and never route through a temporary exit',()=>{
-  for (const [from,to,n] of [
-    ['东7','东1',1],['东3','东7',2],['东2','east8',2],['东7','西2',3],['东1','南1',3],
-    ['西1','东1',4],['西2','南1',5],['南1','西2',0],['南2','south4',8],['upperSouth','南1',8],
-    ['西2','roof',9],['南2','东2',10],['东7','exit',0],['东1','东3',0],['','西2',0]
-  ]) assert.equal(flowMatch(from,to),n,from+' to '+to);
-  for (const day of [1,2,3]) {
-    const state={day,flat:true,start:'东2',end:'南1'};
-    const html=flowPanel(state,new Set(['bridge','crossing']));
-    assert.match(html,/12\/29|Dec 29/);
-    assert.equal((html.match(/data-flow-line=/g)||[]).length,10);
-    for (const n of [3,5,10]) assert.match(html,new RegExp('data-flow-line="'+n+'" [^>]+></g>'));
-    assert.match(html,/data-flow-line="4" [^>]+><polyline/);
-    assert.doesNotMatch(html,/data-guide-segment/);
-    assert.deepEqual(passageRoute('东7','exit',new Set(['bridge'])),[]);
+test('C109 exterior legs follow the reported direction and keep indoor choices separate',()=>{
+  const trips=[
+    ['东3','eastGate','east8','东7'],['东7','link','gallery','东1'],
+    ['西1','westWalk','东1'],['西2','crossing','南1'],
+    ['南2','far','southWalk','bridge','gallery','东2'],
+    ['南1','南2','far','south4','upperSouth'],['south4','upperSouth','near','南1'],
+    ['东7','temporary']
+  ];
+  for (const trip of trips) {
+    for (let i=0;i<trip.length-1;i++) {
+      const path=passageRoute(trip[i],trip.at(-1));
+      assert.equal(path.at(-1),trip.at(-1));
+      if (!i) assert.deepEqual(path,trip);
+      assert.ok(path.every(id=>floor(id)));
+    }
+    const html=passageMap({day:2,start:trip[0],end:trip.at(-1)},trip,new Set(),id=>id,[]);
+    assert.equal((html.match(/data-guide-segment=/g)||[]).length,trip.length-1);
+    assert.doesNotMatch(html,/NaN|undefined|flow-map/);
   }
+  const indoor=['东1','gallery','link','东7'];
+  assert.deepEqual(passageRoute('东1','东7',new Set(),true),indoor);
+  assert.deepEqual(passageRoute('东1','东7',new Set(['eastGate'])),indoor);
+  assert.deepEqual(passageRoute('东1','东7',new Set(['eastGate','gallery'])),[]);
+  assert.deepEqual(passageRoute('南2','东1',new Set(['southWalk'])),[]);
+  assert.deepEqual(passageRoute('西1','东1',new Set(['westWalk'])),[]);
+  assert.deepEqual(passageRoute('东7','temporary',new Set(['exit'])),[]);
+  assert.deepEqual(passageRoute('temporary','东1'),[]);
 });
